@@ -350,39 +350,20 @@ class ProviderProbeRunner(
         val termsLabel = includeTerms.joinToString { term ->
             "${term.sourceNamespace?.let { "$it:" }.orEmpty()}${term.value}"
         }
-        return when {
-            posts.isEmpty() -> probeCase.steps().result(
-                status = ProviderHealthStatus.DEGRADED,
-                checkName = "seeded-search",
-                itemCount = 0,
-                message = "Reachable but returned no posts for $termsLabel",
-            )
-            !tagEchoMatches -> probeCase.steps().result(
-                status = ProviderHealthStatus.DEGRADED,
-                checkName = "seeded-search",
-                itemCount = posts.size,
-                samplePostId = posts.firstOrNull()?.id?.sourcePostId,
-                message = "Returned posts, but none echoed required terms $termsLabel",
-            )
-            !groupedEchoMatches -> probeCase.steps().result(
-                status = ProviderHealthStatus.DEGRADED,
-                checkName = "seeded-search",
-                itemCount = posts.size,
-                samplePostId = posts.firstOrNull()?.id?.sourcePostId,
-                message = "$groupedEchoMatchCount/${posts.size} posts satisfied required OR groups",
-            )
-            else -> probeCase.steps().result(
-                status = ProviderHealthStatus.OK,
-                checkName = "seeded-search",
-                itemCount = posts.size,
-                samplePostId = posts.firstOrNull()?.id?.sourcePostId,
-                message = if (probeCase.requiredAnyTagGroups.isEmpty()) {
-                    "Returned ${posts.size} seeded posts"
-                } else {
-                    "Returned ${posts.size} seeded posts; all satisfied required OR groups"
-                },
-            )
+        val problem = when {
+            posts.isEmpty() -> "Reachable but returned no posts for $termsLabel"
+            !tagEchoMatches -> "Returned posts, but none echoed required terms $termsLabel"
+            !groupedEchoMatches -> "$groupedEchoMatchCount/${posts.size} posts satisfied required OR groups"
+            else -> null
         }
+        val groupsNote = if (probeCase.requiredAnyTagGroups.isEmpty()) "" else "; all satisfied required OR groups"
+        return probeCase.steps().result(
+            status = statusOf(problem),
+            checkName = "seeded-search",
+            itemCount = posts.size,
+            samplePostId = posts.firstOrNull()?.id?.sourcePostId,
+            message = problem ?: "Returned ${posts.size} seeded posts$groupsNote",
+        )
     }
 
     private suspend fun runTrending(
@@ -418,23 +399,13 @@ class ProviderProbeRunner(
                 requestUrl = { resolveRequestUrl(sample) },
             ) {
                 val resolved = adapter.resolvePost(sample.id)
-                if (resolved == null) {
-                    probeCase.steps().result(
-                        status = ProviderHealthStatus.DEGRADED,
-                        checkName = "resolve-post",
-                        samplePostId = sample.id.sourcePostId,
-                        requestUrl = resolveRequestUrl(sample),
-                        message = "Resolve returned null for ${sample.id.sourcePostId}",
-                    )
-                } else {
-                    probeCase.steps().result(
-                        status = ProviderHealthStatus.OK,
-                        checkName = "resolve-post",
-                        samplePostId = resolved.id.sourcePostId,
-                        requestUrl = resolveRequestUrl(resolved),
-                        message = "Resolved ${resolved.id.sourcePostId}",
-                    )
-                }
+                probeCase.steps().result(
+                    status = if (resolved == null) ProviderHealthStatus.DEGRADED else ProviderHealthStatus.OK,
+                    checkName = "resolve-post",
+                    samplePostId = (resolved ?: sample).id.sourcePostId,
+                    requestUrl = resolveRequestUrl(resolved ?: sample),
+                    message = if (resolved == null) "Resolve returned null for ${sample.id.sourcePostId}" else "Resolved ${resolved.id.sourcePostId}",
+                )
             }
         }
     }
@@ -501,25 +472,15 @@ class ProviderProbeRunner(
                 posts.size == posts.map(Post::id).distinct().size &&
                 posts.none { post -> post.id == seed || post.id.source != probeCase.source } &&
                 posts.all { post -> mediaUrls(post).isNotEmpty() }
-            if (valid) {
-                probeCase.steps().result(
-                    status = ProviderHealthStatus.OK,
-                    checkName = "related-posts",
-                    itemCount = posts.size,
-                    samplePostId = posts.first().id.sourcePostId,
-                    requestUrl = relatedRequestUrl(probeCase.source, seedId),
-                    message = "Returned ${posts.size} unique usable related posts",
-                )
-            } else {
-                probeCase.steps().result(
-                    status = ProviderHealthStatus.DEGRADED,
-                    checkName = "related-posts",
-                    itemCount = posts.size,
-                    samplePostId = posts.firstOrNull()?.id?.sourcePostId,
-                    requestUrl = relatedRequestUrl(probeCase.source, seedId),
-                    message = "Related posts were empty, duplicated, cross-source, seeded, or lacked media",
-                )
-            }
+            val problem = if (valid) null else "Related posts were empty, duplicated, cross-source, seeded, or lacked media"
+            probeCase.steps().result(
+                status = statusOf(problem),
+                checkName = "related-posts",
+                itemCount = posts.size,
+                samplePostId = posts.firstOrNull()?.id?.sourcePostId,
+                requestUrl = relatedRequestUrl(probeCase.source, seedId),
+                message = problem ?: "Returned ${posts.size} unique usable related posts",
+            )
         }
     }
 
@@ -589,31 +550,22 @@ class ProviderProbeRunner(
                             suggestion.sourceNamespace == autocompleteProbe.sourceNamespace
                         )
             }
-            when {
-                suggestions.isEmpty() -> probeCase.steps().result(
-                    status = ProviderHealthStatus.DEGRADED,
-                    checkName = checkName,
-                    autocompletePrefix = prefix,
-                    itemCount = 0,
-                    message = "Reachable but returned no autocomplete suggestions",
-                )
-                matchingSuggestion == null -> probeCase.steps().result(
-                    status = ProviderHealthStatus.DEGRADED,
-                    checkName = checkName,
-                    autocompletePrefix = prefix,
-                    itemCount = suggestions.size,
-                    message = "Returned suggestions, but none matched the configured prefix and taxonomy",
-                )
-                else -> probeCase.steps().result(
-                    status = ProviderHealthStatus.OK,
-                    checkName = checkName,
-                    autocompletePrefix = prefix,
-                    itemCount = suggestions.size,
-                    message = "Returned ${suggestions.size} autocomplete suggestions",
-                )
+            val problem = when {
+                suggestions.isEmpty() -> "Reachable but returned no autocomplete suggestions"
+                matchingSuggestion == null -> "Returned suggestions, but none matched the configured prefix and taxonomy"
+                else -> null
             }
+            probeCase.steps().result(
+                status = statusOf(problem),
+                checkName = checkName,
+                autocompletePrefix = prefix,
+                itemCount = suggestions.size,
+                message = problem ?: "Returned ${suggestions.size} autocomplete suggestions",
+            )
         }
     }
+
+    private fun statusOf(problem: String?): ProviderHealthStatus = if (problem == null) ProviderHealthStatus.OK else ProviderHealthStatus.DEGRADED
 
     private fun ProviderProbeCase.steps() = ProbeSteps(
         source = source,

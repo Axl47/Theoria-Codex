@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -30,6 +29,7 @@ import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
+import com.theoriacodex.app.testing.captureFromDevice
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -219,7 +219,7 @@ class ViewerGifPlayerDeviceTest {
 
     private fun isFrame(colour: Int) = colour in ARGB
 
-    private fun centre(): Int = compose.onNodeWithTag(TAG).captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
+    private fun centre(): Int = compose.onNodeWithTag(TAG).captureFromDevice().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
 
     private companion object {
         const val TAG = "gif"

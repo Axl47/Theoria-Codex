@@ -80,7 +80,7 @@ class DataStoreRepositoryContractsTest(
         repository.setEnabledSources(emptySet())
         repository.setEnabledSources(linkedSetOf(SourceKey.GELBOORU, SourceKey.PIXIV))
         assertEquals(pairWeights, repository.observeSettings().first().runtime.sourceWeights)
-        repository.setCacheFullImageOnSave(true)
+        repository.updateSettings { settings -> settings.copy(cache = settings.cache.copy(cacheFullImageOnSave = true)) }
         repository.setEnabledSources(triple)
         assertEquals(tripleWeights, repository.observeSettings().first().runtime.sourceWeights)
     }
@@ -117,6 +117,12 @@ class DataStoreRepositoryContractsTest(
         repository.updateLeftUnfiled { it + "a" + "b" }
         repository.updateLeftUnfiled { it - "a" }
         assertEquals(setOf("b"), repository.observeLeftUnfiled().first())
+        assertEquals(false, repository.wereNotificationsAsked())
+        repository.setNotificationsAsked()
+        assertEquals(true, repository.wereNotificationsAsked())
+        repository.setInboxSectionOpen("ANIME", false)
+        repository.setInboxSectionOpen("SKIPPED", true)
+        assertEquals(mapOf("ANIME" to false, "SKIPPED" to true), repository.observeInboxSectionsOpen().first())
     }
 
     @Test

@@ -110,7 +110,7 @@ private class ChecksPhases(private val context: Context, private val container: 
         val now = System.currentTimeMillis()
         val results = fixtureFollows().associate { follow ->
             val found = if (follow.creator.followKey() == linked.followKey()) listOf("checks-$phase") else emptyList()
-            follow.membershipId to CheckResult((found + follow.latestPostIds).map { post(follow.creator, it) }, now)
+            follow.membershipId to CheckResult((found + follow.marks.latestPostIds).map { post(follow.creator, it) }, now)
         }
         follows.recordChecks(results, now)
     }

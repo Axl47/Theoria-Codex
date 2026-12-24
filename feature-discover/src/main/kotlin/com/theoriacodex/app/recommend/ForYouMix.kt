@@ -87,6 +87,8 @@ internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
 
     val waiting: Int get() = buffer.size + unvetted.size
 
+    val spent: Boolean get() = waiting == 0 && cursor == null && !failed && !loading
+
     private companion object {
         const val EMPTY_PAGE_LIMIT = 3
     }
@@ -114,6 +116,8 @@ internal class ForYouMix(
     private var short: Int? = null
 
     val wanted: Boolean get() = short != 0
+
+    val dry: Boolean get() = steering.pending.isEmpty() && lanes.all(MixLane::spent)
 
     fun owed(whole: Int): Int = short ?: whole
     private val dealt = leading.mapTo(mutableSetOf(), Post::id)
@@ -203,7 +207,7 @@ internal class ForYouMix(
 
     fun snapshot(): TriageFeedSnapshot {
         val loading = lanes.any { it.loading }
-        val stranded = if (lanes.isEmpty()) replan else Replan.Idle
+        val stranded = if (dry) replan else Replan.Idle
         val buffered = steering.pending.isNotEmpty() || lanes.any { it.buffer.isNotEmpty() }
         val vetting = lanes.any { it.unvetted.isNotEmpty() }
         return TriageFeedSnapshot(

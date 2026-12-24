@@ -15,15 +15,9 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -43,7 +37,6 @@ import com.theoriacodex.app.ui.routes.BrowsingDestinationState
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.theoriacodex.app.BuildConfig
@@ -82,12 +75,8 @@ import com.theoriacodex.app.ui.routes.ViewerRouteEffectCallbacks
 import com.theoriacodex.app.ui.routes.ViewerRouteLiveSourceState
 import com.theoriacodex.app.ui.routes.virtualCodexUi
 import com.theoriacodex.app.ui.trails.forLevel
-import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.rememberViewerLevel
-import com.theoriacodex.app.viewer.LocalViewerEntryId
 import com.theoriacodex.app.viewer.PixivUgoiraClient
-import com.theoriacodex.app.viewer.ViewerCoveredLifecycle
-import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.app.viewer.ViewerScreenCallbacks
@@ -120,12 +109,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
             }
         }
     }
-    composable(
-        route = AppRoute.CodexDetail,
-        arguments = listOf(navArgument("codexId") { type = NavType.StringType }),
-    ) { entry ->
-        CodexDetailEntry(shell, entry, sharedScope, this)
-    }
+    codexScreen(shell.navController, sharedScope) { entry, codexId -> CodexDetailEntry(shell, entry, codexId) }
     opaqueScreen(AppRoute.LibrarySearch, listOf(navArgument("profileId") { type = NavType.StringType })) { entry ->
         LibrarySearchDestination(shell, entry)
     }
@@ -134,15 +118,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
         SearchDestination(shell, shell.routes.searchFor(entry), initial)
     }
     opaqueScreen(AppRoute.CreatorProfile) { entry -> CreatorDestination(shell, shell.routes.searchFor(entry)) }
-    composable(AppRoute.Viewer) { entry ->
-        val top by shell.navController.currentBackStackEntryAsState()
-        CompositionLocalProvider(LocalViewerEntryId provides entry.id) {
-            ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
-            ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && (it.destination.route == AppRoute.Viewer || it.destination.route == AppRoute.BranchSearch) }) {
-                Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) { ViewerDestination(shell, entry) }
-            }
-        }
-    }
+    viewerScreen(shell.navController) { entry -> ViewerDestination(shell, entry) }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
     opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
     opaqueScreen(AppRoute.SeriesSourceResults, seriesSourceResultsArguments) { entry -> SeriesSourceResultsDestination(shell, entry) }
@@ -153,42 +129,29 @@ internal fun NavGraphBuilder.theoriaDestinations(
 }
 
 @Composable
-private fun CodexDetailEntry(
-    shell: TheoriaShell,
-    entry: NavBackStackEntry,
-    sharedScope: SharedTransitionScope,
-    entryScope: AnimatedContentScope,
-) {
-    BackHandler { shell.navController.popBackStack() }
-    val codexId = requireNotNull(entry.arguments?.getString("codexId"))
+private fun BoxScope.CodexDetailEntry(shell: TheoriaShell, entry: NavBackStackEntry, codexId: String) {
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, activeProfileId)
     RecordCodexEntryEffect(entry, statisticsProfileId, codexId, shell.data.statisticsRepository, shell.data.codexRepository)
-    val codexMorph = remember { CodexMorphScope(sharedScope, entryScope) }
-    Box(
-        Modifier.fillMaxSize().codexMorph(codexId, codexMorph).background(MaterialTheme.colorScheme.background)
-            .padding(screenBottomInsets.asPaddingValues()),
-    ) {
-        if (codexId == SAVED_CODEX_ID) {
-            SavedCodexRoute(
-                data = shell.data,
-                sources = shell.sources,
-                features = shell.features,
-                restoreRegistry = shell.feedFabRestoreRegistry,
-                header = { SavedBackHeader { shell.navController.popBackStack() } },
-                onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-                onOpenViewer = shell::openCodexViewer,
-                onOpenCodexActions = shell.overlays::openCollectionActions,
-                onMoreLike = shell::moreLikeCodex,
-                resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
-                onGoToSearch = { shell.showSearch() },
-            )
-            CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
-        } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
-            SmartCodexDestination(shell, entry, codexId)
-        } else {
-            CodexDetailDestination(shell, codexId, entry.codexTagSheetRequest())
-        }
+    if (codexId == SAVED_CODEX_ID) {
+        SavedCodexRoute(
+            data = shell.data,
+            sources = shell.sources,
+            features = shell.features,
+            restoreRegistry = shell.feedFabRestoreRegistry,
+            header = { SavedBackHeader { shell.navController.popBackStack() } },
+            onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
+            onOpenViewer = shell::openCodexViewer,
+            onOpenCodexActions = shell.overlays::openCollectionActions,
+            onMoreLike = shell::moreLikeCodex,
+            resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
+            onGoToSearch = { shell.showSearch() },
+        )
+        CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
+    } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
+        SmartCodexDestination(shell, entry, codexId)
+    } else {
+        CodexDetailDestination(shell, codexId, entry.codexTagSheetRequest())
     }
 }
 

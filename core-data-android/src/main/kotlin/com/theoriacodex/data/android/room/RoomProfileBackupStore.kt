@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.SERIES_ENTRY_MOVED_ORDER
+import com.theoriacodex.data.repository.movedEntries
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.storage.RecentSearchPayloadCodec
 import com.theoriacodex.domain.model.Codex
@@ -109,21 +110,26 @@ class RoomProfileBackupStore(
     private fun mergeSeries(backup: BackupSeries) {
         val stored = backup.series
         val id = stored.series.id
+        val listing = series.entries(id.source.id, id.address).map { it.toStored().entry }
+        val moved = movedEntries(listing, backup.entries.associateBy { it.entry.address })
+        val movedAddresses = moved.values.mapTo(HashSet()) { it.entry.address }
+        val opened = moved.entries.firstOrNull { it.value.entry.address == stored.lastOpenedEntry }?.key ?: stored.lastOpenedEntry
         if (series.insertSeries(stored.toEntity()) == -1L) {
             series.mergeRestoredSeries(
-                id.source.id, id.address, stored.followed, stored.readingMode?.name, stored.lastOpenedEntry, stored.downloadNewChapters,
+                id.source.id, id.address, stored.followed, stored.readingMode?.name, opened, stored.downloadNewChapters,
                 stored.followedAtEpochMs, stored.series.memo, stored.preferredGroup, stored.pageLayout?.name,
             )
         }
         shelves.insertMembers(backup.shelves.map { SeriesShelfMemberEntity(shelfId(it), id.source.id, id.address) })
         val onDevice = series.allEntries(id.source.id, id.address).mapTo(HashSet()) { it.address }
         val (known, missing) = backup.entries.partition { it.entry.address in onDevice }
-        known.forEach {
-            series.mergeRestoredEntry(id.source.id, id.address, it.entry.address, it.read, it.position, it.length, it.lastReadAtEpochMs, it.entry.memo, it.pageOffset, it.entry.season)
+        val restored = known.associate { it.entry.address to it } + moved.mapValues { (_, row) -> row.copy(entry = row.entry.copy(memo = null, season = null)) }
+        restored.forEach { (address, row) ->
+            series.mergeRestoredEntry(id.source.id, id.address, address, row.read, row.position, row.length, row.lastReadAtEpochMs, row.entry.memo, row.pageOffset, row.entry.season)
         }
         series.insertEntries(
             missing.map {
-                val restoredOrder = if (it.sourceOrder == SERIES_ENTRY_MOVED_ORDER) SERIES_ENTRY_MOVED_ORDER else NOT_LISTED
+                val restoredOrder = if (it.moved || it.entry.address in movedAddresses) SERIES_ENTRY_MOVED_ORDER else NOT_LISTED
                 (if (onDevice.isEmpty()) it else it.copy(sourceOrder = restoredOrder)).toEntity(id)
             },
         )

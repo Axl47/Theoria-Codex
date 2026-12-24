@@ -5,6 +5,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SeriesEntryMovesTest {
+    @Test
+    fun `a moved episode never answers as another season's, even once its own season is dropped (ADR 0256)`() {
+        fun row(address: String, number: Float, order: Int, season: String? = null) =
+            StoredSeriesEntry(SeriesEntry(address, "Episode", number, season = season), sourceOrder = order, firstSeenAtEpochMs = 0)
+        val moved = row("/e1", 1f, SERIES_ENTRY_MOVED_ORDER)
+        for (episode in listOf("/x1", "/e1")) {
+            val first = row("/s1\n$episode", 1f, 0, "Season 1")
+            val second = row("/s2\n$episode", 1f, 0, "Season 2")
+            assertEquals(first, listOf(moved, first).progressHolders()["/e1"])
+            assertEquals(moved, listOf(moved, first.copy(sourceOrder = -1), second).progressHolders()["/e1"])
+        }
+    }
+
     private fun shown(entry: SeriesEntry) = StoredSeriesEntry(entry, sourceOrder = 0, firstSeenAtEpochMs = 0)
 
     @Test

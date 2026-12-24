@@ -1,6 +1,7 @@
 package com.theoriacodex.app.acceptance
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.data.repository.CodexPostOpen
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
@@ -12,7 +13,6 @@ import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.DataStoreUiRestoreRepository
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.FollowedCreator
-import com.theoriacodex.data.repository.ProviderHealthSnapshotStatus
 import com.theoriacodex.data.repository.SITE_PROFILES_FILE_NAME
 import com.theoriacodex.data.repository.SearchAnimationFilterRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
@@ -158,7 +158,6 @@ private fun verifyCurrentKeys(current: File) {
 private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
     val settings = DataStoreSettingsRepository(shipped, scope).apply { awaitReady() }.observeSettings().first()
     check(settings.oldSearchBar && settings.followedCreators.single().membershipId == "follow-1") { "oldSearchBar=${settings.oldSearchBar} followed creators=${settings.followedCreators}" }
-    check(settings.providerHealth.getValue(SourceKey.PIXIV).status == ProviderHealthSnapshotStatus.DEGRADED) { "pixiv provider health was ${settings.providerHealth[SourceKey.PIXIV]}" }
     DataStoreUiRestoreRepository(shipped, scope).apply {
         awaitReady()
         val lastTab = getLastTab()
@@ -225,14 +224,16 @@ private val linkedCreators = listOf("artist", "alt").map { name ->
 private val followedCreator = FollowedCreator(
     creator = linkedCreators.first(),
     membershipId = "follow-current",
-    seenPostIds = listOf("1"),
-    latestPostIds = listOf("2", "1"),
-    checkedAtEpochMs = 30,
+    marks = NewPostMarks(
+        knownPostIds = listOf("1"),
+        latestPostIds = listOf("2", "1"),
+        checkedAtEpochMs = 30,
+        addedAtEpochMs = 10,
+        unannouncedPostIds = listOf("2"),
+        comeback = true,
+        baselineAtEpochMs = 20,
+    ),
     attemptedAtEpochMs = 31,
-    addedAtEpochMs = 10,
-    unannouncedPostIds = listOf("2"),
-    comeback = true,
-    baselineAtEpochMs = 20,
 )
 
 private const val ALERT_UNIT = "creator:follow-current"

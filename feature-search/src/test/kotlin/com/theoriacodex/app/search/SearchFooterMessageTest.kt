@@ -7,6 +7,7 @@ import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
@@ -17,7 +18,7 @@ import org.junit.Test
 class SearchFooterMessageTest {
     private val ended = SearchUiState(
         content = SearchContentUiState(
-            results = listOf(testPost(SourceKey.GELBOORU, "1")),
+            cards = FeedCards(listOf(testPost(SourceKey.GELBOORU, "1"))),
             statuses = listOf(SourceRunStatus(SourceKey.GELBOORU, SourceRunState.SUCCESS)),
             canLoadMore = false,
             hasExecutedSearch = true,

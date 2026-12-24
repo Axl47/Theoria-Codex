@@ -22,6 +22,7 @@ import com.theoriacodex.app.testing.ScreenPostActions
 import com.theoriacodex.app.testing.countCompositions
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.FeedMarks
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
@@ -38,7 +39,7 @@ class SearchCardRecompositionTest {
 
     private val shown = (0 until 4).map(::post)
     private val state = mutableStateOf(
-        SearchUiState(content = SearchContentUiState(results = shown, hasExecutedSearch = true, canLoadMore = true)),
+        SearchUiState(content = SearchContentUiState(cards = FeedCards(shown), hasExecutedSearch = true, canLoadMore = true)),
     )
 
     private val screen = ScreenPostActions()
@@ -75,7 +76,7 @@ class SearchCardRecompositionTest {
         val page = (4 until 8).map(::post)
         compose.runOnIdle {
             state.value = state.value.copy(
-                content = state.value.content.copy(results = shown + page),
+                content = state.value.content.copy(cards = FeedCards(shown + page)),
                 execution = SearchExecutionUiState(),
             )
         }

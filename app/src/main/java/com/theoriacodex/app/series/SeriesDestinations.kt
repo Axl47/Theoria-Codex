@@ -25,7 +25,9 @@ import com.theoriacodex.app.ui.TheoriaShell
 import com.theoriacodex.app.ui.findArt
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.launchViewer
+import com.theoriacodex.app.ui.openExtensionsPage
 import com.theoriacodex.app.ui.openSettings
+import com.theoriacodex.app.ui.replaceSeriesPage
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
@@ -112,6 +114,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
             download = { id, choice -> series.downloads.download(id, choice) },
             shelves = series.shelves,
             handover = series.sourceResults,
+            downloadQueue = series.downloadQueue,
         ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) }
     }
     val tabShown = LocalTabShown.current
@@ -180,7 +183,7 @@ private fun TheoriaShell.switchSources(series: SeriesDependencies): (SeriesId) -
     { id -> switchSourceViewModel(series, id) { source, to -> series.switchSource(id, source, to) } }
 
 internal fun TheoriaShell.openExtensions(page: ExtensionsSubpage? = null, extension: String? = null) {
-    navController.navigate(AppRoute.extensions(page, extension = extension)) { launchSingleTop = extension == null }
+    navController.openExtensionsPage(page, extension)
 }
 
 @Composable
@@ -227,11 +230,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
         onOpenExtensions = shell::openExtensions,
         switchSource = switchSource,
         onOpenSeries = { opened -> shell.navController.navigate(AppRoute.series(opened, shared = carriedFocus())) },
-        onSwitched = { moved ->
-            if (shell.navController.currentBackStackEntry == entry) {
-                shell.navController.navigate(AppRoute.series(moved, shared = carriedFocus())) { popUpTo(entry.destination.id) { inclusive = true } }
-            }
-        },
+        onSwitched = { moved -> shell.navController.replaceSeriesPage(entry, moved, carriedFocus()) },
         onOpenEntry = openEntry,
         onFindArt = shell::findArt,
         onSearchGenre = { genre -> if (onPage()) shell.navController.navigate(AppRoute.seriesGenre(id.source, genre)) },

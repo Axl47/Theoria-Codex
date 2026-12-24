@@ -14,6 +14,7 @@ import com.theoriacodex.app.media.PerceptualHash
 import com.theoriacodex.app.recommend.ForYouInterests
 import com.theoriacodex.app.recommend.pictureAffinity
 import com.theoriacodex.app.source.requestHeaders
+import com.theoriacodex.app.triage.HideRules
 import com.theoriacodex.app.triage.hiddenBy
 import com.theoriacodex.app.viewer.FrameSample
 import com.theoriacodex.app.viewer.NetworkBudget
@@ -395,7 +396,7 @@ private class VisionPhases(
 
     private suspend fun hidden(): String {
         check(untagged.canonicalTags.isEmpty() && untagged.rawTags.isEmpty())
-        val rules = mapOf(SourceKey.DANBOORU to setOf(normalizeMatchToken("no_humans")))
+        val rules = HideRules(mapOf(SourceKey.DANBOORU to setOf(normalizeMatchToken("no_humans"))))
         check(!untagged.hiddenBy(rules)) { "hidden without the tagger" }
         check(pictures.tagger.look(untagged) is PictureLook.Seen) { "picture not seen" }
         val predicted = pictures.tagger.known(untagged.id).orEmpty()
