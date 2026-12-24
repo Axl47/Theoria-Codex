@@ -15,6 +15,9 @@
 
 - For You no longer stays on "No recommendations yet" the day after you snooze every lane: it plans again when you return.
 - When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
+### Fixed
+
+- After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
 
 ## [2.4.0] - 2026-12-24
 
