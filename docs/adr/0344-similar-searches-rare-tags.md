@@ -20,7 +20,9 @@ search, from its typed lookup for character, series and namespaced tags, so type
 store; elsewhere a character is counted as the plain tag it is there. Tags on at least 10 posts come
 first, rarest first; then tags on 2 to 9 posts, largest first; then uncounted tags, the post's own before predictions,
 then those the tagger finds on fewer pictures, characters before general tags before series. A short result widens to
-each of the two tags alone, and a failed search only fails Similar when every search failed. The tagger looks at a post
+each of the two tags alone, both at once, and a failed search only fails Similar when every search failed. The whole
+search has 12 seconds (`BUDGET_MS`), less than its callers allow, and then returns the posts found so far; with none it
+fails as timed out. The tagger looks at a post
 only when it has fewer than two tags of its own, and its predictions are spelled the source's way. Similar gives up
 after `TRAIL_PAGE_TIMEOUT_MS`.
 
@@ -30,7 +32,8 @@ Similar already gave.
 ## Consequences
 
 A new source gets Similar from `search` alone; tag counts make its choice better. Asking costs up to three searches,
-a count lookup (one request per tag on sources that count through autocomplete, bounded by the lookup's timeout), and
+a count lookup (one request per tag on sources that count through autocomplete, bounded by the lookup's timeout, which
+keeps the counts that arrived), and
 for a post without tags one post read and possibly a tagger look. An artist that a source lists as a plain tag is not
 recognised as the creator. The search does not filter by media kind, so For You in Animated mode relies on the
 creator top-up more on image-heavy sources.
@@ -54,7 +57,7 @@ opens a related shelf on these sources too.
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `every tag is counted however many the post has (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a listing without tags reads them from the post itself (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `predictions are spelled for the source and keep their kind (ADR 0344)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a failed pair search still widens to each tag (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a failed pair search still widens to each tag (ADR 0344)`, `the two single tag searches run side by side (ADR 0344)`, `posts already found are kept when another search never answers (ADR 0344)`, `Similar that found nothing in time says it timed out (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a source without a count lookup ranks by how rarely the tagger sees each tag (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `typed tags are counted by their own lookup, never the plain tag store (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a character on a source without typed search is counted as a plain tag (ADR 0344)`

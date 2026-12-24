@@ -164,25 +164,21 @@ private class GelbooruFamilyAdapter(
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall {
-        tagCountsWithKinds(tags).mapValues { it.value.count }
+        buildMap { fetchTagCountsWithKinds(tags) { counts -> counts.forEach { (tag, answer) -> put(tag, answer.count) } } }
     }
 
-    override suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit) = sourceCall {
-        onCounts(tagCountsWithKinds(tags))
-    }
-
-    private suspend fun tagCountsWithKinds(tags: List<String>): Map<String, TagCount> = run {
+    override suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit): Unit = sourceCall {
         val normalizedTags = tags.map(::normalizeBooruTag).filter(String::isNotBlank).distinct()
-        val countsByName = linkedMapOf<String, TagCount>()
         normalizedTags.chunked(TAG_COUNT_BATCH_SIZE).forEach { chunk ->
             val items = requestTagList("names" to chunk.joinToString(" "), "limit" to chunk.size.toString())
-                ?: return@run autocompleteTagCounts(sourceKey, normalizedTags, ::autocompleteTags).mapValues { TagCount(it.value) }
-            items.forEach { raw ->
-                val tag = parseTag(raw, "tag") ?: return@forEach
-                tag.count?.let { count -> countsByName.putIfAbsent(tag.text, TagCount(count, raw.namesSeries())) }
+            if (items == null) {
+                autocompleteTagCounts(sourceKey, normalizedTags, { counts -> onCounts(counts.mapValues { TagCount(it.value) }) }, ::autocompleteTags)
+                return@sourceCall
             }
+            onCounts(items.mapNotNull { raw ->
+                parseTag(raw, "tag")?.let { tag -> tag.count?.let { count -> tag.text to TagCount(count, raw.namesSeries()) } }
+            }.asReversed().toMap())
         }
-        countsByName
     }
 
     override fun nativeCommentAnchor(commentId: String): String? = "c$commentId".takeIf { site.commentAnchors }

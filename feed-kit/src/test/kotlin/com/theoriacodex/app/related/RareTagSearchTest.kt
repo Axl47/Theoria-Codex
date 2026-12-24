@@ -1,5 +1,13 @@
 package com.theoriacodex.app.related
 
+import com.theoriacodex.app.source.PostResolutionFlights
+import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import java.util.Collections
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
 import com.theoriacodex.app.search.RecordingTagStore
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.domain.testing.FakeRegistry
@@ -60,7 +68,8 @@ class RareTagSearchTest {
         }
 
         assertEquals(listOf("both", "dress", "eyes"), loader(adapter).load(seed).map { it.id.sourcePostId })
-        assertEquals(listOf(listOf("rare_dress", "red_eyes"), listOf("rare_dress"), listOf("red_eyes")), adapter.searches)
+        assertEquals(listOf("rare_dress", "red_eyes"), adapter.searches.first())
+        assertEquals(setOf(listOf("rare_dress"), listOf("red_eyes")), adapter.searches.drop(1).toSet())
     }
 
     @Test
@@ -68,7 +77,38 @@ class RareTagSearchTest {
         val adapter = SearchingAdapter(counts, SearchTermLimit(maxTerms = 1)) { emptyList() }
 
         assertEquals(emptyList<Post>(), loader(adapter).load(seed))
-        assertEquals(listOf(listOf("rare_dress"), listOf("red_eyes")), adapter.searches)
+        assertEquals(setOf(listOf("rare_dress"), listOf("red_eyes")), adapter.searches.toSet())
+    }
+
+    @Test
+    fun `the two single tag searches run side by side (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts) { tags ->
+            if (tags.size == 1) delay(5_000)
+            tags.filter { tags.size == 1 }.map { post(it) }
+        }
+
+        assertEquals(listOf("rare_dress", "red_eyes"), search(adapter).posts(adapter, seed).map { it.id.sourcePostId })
+        assertEquals(5_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `posts already found are kept when another search never answers (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts) { tags ->
+            if (tags == listOf("rare_dress")) awaitCancellation()
+            listOf(post(tags.joinToString("+")))
+        }
+
+        assertEquals(listOf("rare_dress+red_eyes", "red_eyes"), search(adapter).posts(adapter, seed).map { it.id.sourcePostId })
+        assertTrue(testScheduler.currentTime < DEFAULT_RELATED_POSTS_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `Similar that found nothing in time says it timed out (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts) { awaitCancellation() }
+
+        val failure = runCatching { search(adapter).posts(adapter, seed) }.exceptionOrNull()
+
+        assertEquals(SourceFailureReason.TIMED_OUT, (failure as SourceAdapterException).reason)
     }
 
     @Test
@@ -206,6 +246,12 @@ class RareTagSearchTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { loader(failing).load(seed) } }
     }
 
+    private fun TestScope.search(adapter: SearchingAdapter): RareTagSearch {
+        val registry = FakeRegistry(listOf(adapter))
+        val tagCounts = TagCountCoordinator(registry, RecordingTagStore(), dispatcher = StandardTestDispatcher(testScheduler))
+        return RareTagSearch(registry, tagCounts, PictureTags.None, PostResolutionFlights())
+    }
+
     private fun loader(adapter: SearchingAdapter, pictures: PictureTags = PictureTags.None): RelatedPostsLoader {
         val registry = FakeRegistry(listOf(adapter))
         return RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore()), pictures = pictures)
@@ -220,12 +266,12 @@ class RareTagSearchTest {
         private val resolved: Post? = null,
         private val resolveFails: Boolean = false,
         override val sourceKey: SourceKey = SourceKey.DANBOORU,
-        private val results: (List<String>) -> List<Post>,
+        private val results: suspend (List<String>) -> List<Post>,
     ) : SourceAdapter, TagCountLookupSourceAdapter {
-        val searches = mutableListOf<List<String>>()
+        val searches: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
         val counted = mutableListOf<String>()
-        val facets = mutableListOf<List<SearchFacet>>()
-        val sorts = mutableListOf<SortMode>()
+        val facets: MutableList<List<SearchFacet>> = Collections.synchronizedList(mutableListOf())
+        val sorts: MutableList<SortMode> = Collections.synchronizedList(mutableListOf())
         override val capabilities = SourceCapabilities(
             supportsSortNewest = true,
             supportsSortPopular = false,

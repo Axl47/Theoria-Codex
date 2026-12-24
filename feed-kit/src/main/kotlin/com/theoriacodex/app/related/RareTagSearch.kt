@@ -4,12 +4,14 @@ import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapter
+import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchFacet
@@ -29,6 +31,10 @@ import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagUse
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class RareTagSearch(
     private val registry: SourceAdapterRegistry,
@@ -37,25 +43,28 @@ internal class RareTagSearch(
     private val resolutions: PostResolutionFlights,
 ) {
     suspend fun posts(adapter: SourceAdapter, seed: Post): List<Post> {
+        val pages = ConcurrentHashMap<Int, List<Post>>()
+        val finished = withTimeoutOrNull(BUDGET_MS) { search(adapter, seed, pages) }
+        val found = pages.toSortedMap().values.flatten().distinctBy(Post::id)
+        if (finished == null && found.isEmpty()) throw SourceAdapterException(SourceFailureReason.TIMED_OUT, "Related posts timed out. Try again.")
+        return found
+    }
+
+    private suspend fun search(adapter: SourceAdapter, seed: Post, pages: ConcurrentHashMap<Int, List<Post>>) {
         val tags = rarest(adapter, seed)
         val queries = listOf(tags, tags.take(1), tags.drop(1))
             .filter(List<SearchTerm>::isNotEmpty)
             .map { terms -> query(adapter, terms) }
             .distinct()
-        val found = LinkedHashMap<PostId, Post>()
-        var failure: Throwable? = null
-        var answered = false
-        for (query in queries) {
-            if (found.size >= ENOUGH) break
-            runCatchingPreservingCancellation { registry.unifiedOrchestrator().searchSource(adapter, query, null) }
-                .onSuccess { page ->
-                    answered = true
-                    page.items.forEach { post -> found.putIfAbsent(post.id, post) }
-                }
-                .onFailure { error -> failure = failure ?: error }
+        val ask: suspend (Int) -> Throwable? = { index ->
+            runCatchingPreservingCancellation { registry.unifiedOrchestrator().searchSource(adapter, queries[index], null) }
+                .onSuccess { page -> pages[index] = page.items }
+                .exceptionOrNull()
         }
-        if (!answered) failure?.let { throw it }
-        return found.values.toList()
+        val failures = mutableListOf<Throwable?>()
+        if (queries.isNotEmpty()) failures += ask(0)
+        if (pages[0].orEmpty().distinctBy(Post::id).size < ENOUGH) failures += queries.indices.drop(1).mapConcurrent { ask(it) }
+        if (pages.isEmpty()) failures.firstNotNullOfOrNull { it }?.let { throw it }
     }
 
     private fun query(adapter: SourceAdapter, terms: List<SearchTerm>): Query = Query(
@@ -104,10 +113,15 @@ internal class RareTagSearch(
         val known = post.taxonomy.mapNotNull { term -> term.count?.let { term.toSearchTerm().key() to it } }.toMap()
         val unknown = terms.filter { it.key() !in known }
         val (general, typed) = unknown.partition { it.isGeneralTag || adapter !is FacetedSearchSourceAdapter }
-        val generalCounts = if (general.isEmpty() || adapter !is TagCountLookupSourceAdapter) emptyMap() else {
-            tagCounts.fetch(post.id.source, general.map(SearchTerm::value))
+        val (generalCounts, typedCounts) = coroutineScope {
+            val counting = async {
+                if (general.isEmpty() || adapter !is TagCountLookupSourceAdapter) emptyMap() else {
+                    tagCounts.fetch(post.id.source, general.map(SearchTerm::value))
+                }
+            }
+            val typedCounting = if (typed.isEmpty()) emptyMap() else tagCounts.fetchTerms(post.id.source, typed)
+            counting.await() to typedCounting
         }
-        val typedCounts = if (typed.isEmpty()) emptyMap() else tagCounts.fetchTerms(post.id.source, typed)
         return known + general.mapNotNull { term -> generalCounts[term.value.trim()]?.let { term.key() to it } } +
             typed.mapNotNull { term -> typedCounts[term]?.let { term.key() to it } }
     }
@@ -131,6 +145,7 @@ internal class RareTagSearch(
     private data class TermKey(val facet: SearchFacet, val namespace: String?, val value: String)
 
     private companion object {
+        const val BUDGET_MS = 12_000L
         const val TAGS = 2
         const val ENOUGH = 6
         const val FILLING_COUNT = 10
