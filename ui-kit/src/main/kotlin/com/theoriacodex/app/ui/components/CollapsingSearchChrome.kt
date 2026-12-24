@@ -49,6 +49,7 @@ fun CollapsingSearchChrome(
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 0.dp,
     contentHorizontalPadding: Dp = horizontalPadding,
+    leadingControl: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var toolbarHeight by rememberSaveable { mutableIntStateOf(0) }
@@ -74,7 +75,7 @@ fun CollapsingSearchChrome(
                     enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
                     exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
                 ) { inputField() }
-                SearchCornerControls(collapsed, horizontalPadding, onExpand, trailingControl)
+                SearchCornerControls(collapsed, horizontalPadding, onExpand, leadingControl, trailingControl)
             }
         }
     }
@@ -85,6 +86,7 @@ private fun SearchCornerControls(
     collapsed: Boolean,
     horizontalPadding: Dp,
     onExpand: () -> Unit,
+    leadingControl: @Composable () -> Unit,
     trailingControl: @Composable () -> Unit,
 ) {
     Row(
@@ -96,6 +98,7 @@ private fun SearchCornerControls(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        leadingControl()
         if (collapsed) {
             IconButton(onClick = onExpand) {
                 Icon(Icons.Default.Search, "Expand Search", tint = MaterialTheme.colorScheme.primary)
