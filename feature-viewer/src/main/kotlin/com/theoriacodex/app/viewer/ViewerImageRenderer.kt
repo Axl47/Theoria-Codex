@@ -73,6 +73,7 @@ internal fun ViewerImageRenderer(
     onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    awaitsVideo: Boolean = false,
     description: String = post.title ?: post.id.sourcePostId,
 ) {
     val context = LocalContext.current
@@ -123,7 +124,7 @@ internal fun ViewerImageRenderer(
                         },
                         onError = { onError(it.result.throwable) },
                     )
-                    if (state.loading && !state.visible) CircularProgressIndicator(spinnerModifier)
+                    if (state.spins(awaitsVideo)) CircularProgressIndicator(spinnerModifier)
                 }
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(post.id.source.displayName(), style = MaterialTheme.typography.titleLarge)
@@ -174,6 +175,8 @@ private class ViewerImageState {
     var index by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
     var visible by mutableStateOf(false)
+
+    fun spins(awaitsVideo: Boolean) = awaitsVideo || loading && !visible
 
     fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents, previewFallback: Boolean) {
         loading = false

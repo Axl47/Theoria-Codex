@@ -8,6 +8,7 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.extensionSourceKey
+import kotlinx.coroutines.Deferred
 
 object FixtureSeries {
     const val TITLE = "Fixture Saga"
@@ -42,6 +43,8 @@ object FixtureSeries {
     }
 
     @Volatile var animeSourceDown = false
+
+    @Volatile var episodeLookup: Deferred<Unit>? = null
 
     val searches = AtomicInteger()
 

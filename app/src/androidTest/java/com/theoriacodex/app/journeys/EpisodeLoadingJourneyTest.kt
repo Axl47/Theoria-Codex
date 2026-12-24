@@ -1,0 +1,91 @@
+package com.theoriacodex.app.journeys
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.fixtures.series.FixtureSeries
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
+    private val spinner get() = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate))
+    private var lookup = CompletableDeferred<Unit>()
+
+    @After fun answerLookups() {
+        lookup.complete(Unit)
+        FixtureSeries.episodeLookup = null
+    }
+
+    @Test
+    fun aLoadingEpisodeIsBlackUnderASpinnerFromItsPageAndFromContinueAfterARestart_adr_0181() {
+        giveTheAnimeARedCover()
+        holdLookups()
+        launch()
+        openFixtureEpisode()
+        assertLoadsBlackUnderASpinner("opened from its page")
+        pressSystemBack()
+
+        coldGraphRelaunch {
+            giveTheAnimeARedCover()
+            io { checkNotNull(container.series).repository.recordProgress(FixtureSeries.anime.id, FixtureSeries.episode.address, LEFT_AT_MS, LENGTH_MS, null) }
+            holdLookups()
+        }
+        openFixtureSeriesPage(FixtureSeries.anime)
+        val carryOn = compose.onNode(hasText("Continue watching", substring = true) and hasClickAction())
+        waitFor("the series page offers to continue") { carryOn.isDisplayed() }
+        assertTrue("the series page shows the cover", coverShare() > SHOWN)
+        activate(carryOn)
+        awaitViewer()
+        assertLoadsBlackUnderASpinner("continued after a restart")
+    }
+
+    private fun assertLoadsBlackUnderASpinner(how: String) {
+        waitFor("the episode $how spins while its address is looked up") { spinner.isDisplayed() }
+        waitFor("the series page leaves the screen") { coverShare() < SHOWN }
+        repeat(HELD_LOOKS) {
+            assertTrue("the episode $how stopped spinning while it was looked up", spinner.isDisplayed())
+            assertNoCover(how)
+        }
+        lookup.complete(Unit)
+        waitFor("the episode $how plays", timeoutMillis = 30_000) {
+            assertNoCover(how)
+            (timelineFraction() ?: 0f) > 0f && !spinner.isDisplayed()
+        }
+    }
+
+    private fun assertNoCover(how: String) = assertTrue("the episode $how shows its cover while it loads", coverShare() < SHOWN)
+
+    private fun coverShare(): Float {
+        val screen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val sample = Bitmap.createScaledBitmap(screen, SAMPLE_SIDE, SAMPLE_SIDE, false)
+        val pixels = IntArray(SAMPLE_SIDE * SAMPLE_SIDE).also { sample.getPixels(it, 0, SAMPLE_SIDE, 0, 0, SAMPLE_SIDE, SAMPLE_SIDE) }
+        return pixels.count { Color.red(it) > 80 && Color.green(it) < 40 && Color.blue(it) < 40 } / pixels.size.toFloat()
+    }
+
+    private fun giveTheAnimeARedCover() = io {
+        checkNotNull(container.series).repository.store(
+            FixtureSeries.anime.copy(coverUrl = solidPoster("episode-cover", Color.RED).url), listOf(FixtureSeries.episode),
+        )
+    }
+
+    private fun holdLookups() {
+        lookup = CompletableDeferred()
+        FixtureSeries.episodeLookup = lookup
+    }
+
+    private companion object {
+        const val LEFT_AT_MS = 9_000L
+        const val LENGTH_MS = 30_000L
+        const val HELD_LOOKS = 10
+        const val SAMPLE_SIDE = 100
+        const val SHOWN = 0.005f
+    }
+}
