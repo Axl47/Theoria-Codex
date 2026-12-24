@@ -253,7 +253,7 @@ class JourneyAppContainer(
         try {
             data.flushPendingWrites()
             features.mediaDurationCoordinator.close()
-            tags.close()
+            tags.flush()
             ownerJob.cancelAndJoin()
             try {
                 settings.close()
