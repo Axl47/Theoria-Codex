@@ -97,7 +97,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ### Admission
 
-- Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
+- Downloads take a turn per step (a spool chunk of at most 1 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
   turns, each counted for at most a 4 s lease from its grant, with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md) [0339](../adr/0339-admission-lease-starts-at-grant.md)
 - Cancelling a step frees its turn, an abandoned download's turns, steps and reservation leave with it, only the

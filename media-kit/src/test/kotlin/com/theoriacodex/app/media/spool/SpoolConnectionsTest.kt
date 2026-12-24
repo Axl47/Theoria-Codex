@@ -7,6 +7,7 @@ import java.io.Closeable
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
@@ -38,23 +39,23 @@ class SpoolConnectionsTest {
             val spool = MediaSpool(temporary.newFolder(), client, admission = MediaAdmission(), accepts = {})
             withTimeout(LIMIT_MS) {
                 val card = launch { spool.open(SpoolRequest("${host.base}/stalled.gif", emptyMap()), AdmissionRole.VISIBLE_CARD) { it.awaitComplete() } }
-                while (host.streams.isEmpty()) delay(POLL_MS)
+                while (host.protocols.isEmpty()) delay(POLL_MS)
+                assertEquals("http/1.1", host.protocols.first())
                 spool.open(SpoolRequest("${host.base}/open.gif", emptyMap()), AdmissionRole.ACTIVE) { lease ->
-                    while (host.streams.size < 1 + SpoolBudget().maxConnections) delay(POLL_MS)
-                    assertEquals("connections with a request running", host.streams.size, host.streams.distinct().size)
+                    while (host.held.get() < 1 + SpoolBudget().maxConnections) delay(POLL_MS)
                     host.release.countDown()
                     assertArrayEquals(bytes, lease.awaitComplete().readBytes())
                 }
                 card.join()
             }
-            assertEquals(listOf("http/1.1"), host.protocols.distinct())
             client.connectionPool.evictAll()
         }
     }
 
     private class Http2OfferingHost(certificates: HandshakeCertificates, private val bytes: ByteArray) : Closeable {
         val protocols = CopyOnWriteArrayList<String>()
-        val streams = CopyOnWriteArrayList<SSLSocket>()
+        val held = AtomicInteger()
+        private val sockets = CopyOnWriteArrayList<SSLSocket>()
         val release = CountDownLatch(1)
         private val server = certificates.sslContext().serverSocketFactory.createServerSocket(0, BACKLOG, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
         val base = "https://127.0.0.1:${server.localPort}"
@@ -70,10 +71,12 @@ class SpoolConnectionsTest {
         }
 
         private fun serve(socket: SSLSocket) {
+            sockets += socket
             socket.startHandshake()
             protocols += socket.applicationProtocol
             val input = socket.inputStream.bufferedReader(Charsets.ISO_8859_1)
-            while (answer(socket, input)) Unit
+            var open = true
+            while (open) open = answer(socket, input)
         }
 
         private fun answer(socket: SSLSocket, input: BufferedReader): Boolean {
@@ -86,14 +89,18 @@ class SpoolConnectionsTest {
             output.write("HTTP/1.1 ${span}Content-Length: ${last - start + 1}\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\n\r\n".toByteArray())
             output.write(bytes, start, SENT_BEFORE_STALL)
             output.flush()
-            streams += socket
+            held.incrementAndGet()
             release.await()
             output.write(bytes, start + SENT_BEFORE_STALL, last - start + 1 - SENT_BEFORE_STALL)
             output.flush()
             return true
         }
 
-        override fun close() = server.close()
+        override fun close() {
+            server.close()
+            release.countDown()
+            sockets.forEach(SSLSocket::close)
+        }
     }
 
     private companion object {

@@ -6,7 +6,7 @@ Status: Accepted
 
 A big GIF in the Viewer started within seconds and then waited about ten seconds for each tenth of a second of motion, on a phone on home Wi-Fi. Its image host speaks HTTP/2, over which OkHttp sends every request to a host on one connection. The open page's GIF, every visible feed card, the neighbours and the pictures of that host therefore shared one TCP connection, and one lost packet stopped all of them until it was sent again. Parallel ranges could not help, so the spool did not send any there (ADR 0226). Videos already ask for HTTP/1.1 for the same reason (`videoHttpClient`).
 
-On a computer on the same Wi-Fi, one connection to that host was usually fast and sometimes not: a 51.8 MB GIF took 4.6 s on one connection, 23.6 s on another and 4.6 s over four. A simulated link reproduced the fault with the real spool: 80 ms round trip, 10 MB/s, a window that halves on loss, and a 20 MB GIF of 5.12 s opened while three 20 MB cards of the same host load. Times are the range over three to seven runs, in seconds:
+On a computer on the same Wi-Fi, one connection to that host was usually fast and sometimes not: a 51.8 MB GIF took 4.6 s on one connection, 23.6 s on another and 4.6 s over four. A simulated link reproduced the fault with the real spool: 80 ms round trip, 10 MB/s, a window that halves on loss, and a 20 MB GIF of 5.12 s opened while three 20 MB cards of the same host load. Times are the range over three to seven runs, in seconds; where the loss differs, the rows pair the nearest rates that were run:
 
 | Packet loss | Connections | First motion | Holds in the first loop | Whole file |
 | --- | --- | --- | --- | --- |
