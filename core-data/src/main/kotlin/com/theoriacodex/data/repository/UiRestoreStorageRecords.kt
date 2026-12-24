@@ -29,6 +29,8 @@ internal data class UiRestoreStoreRecord(
     val leftUnfiled: List<String> = emptyList(),
     @SerialName("inboxSectionsOpen")
     val inboxSectionsOpen: Map<String, Boolean> = emptyMap(),
+    @SerialName("notificationsAsked")
+    val notificationsAsked: Boolean = false,
 ) {
     fun toMemoryState(): PersistedUiRestoreState {
         return PersistedUiRestoreState(
@@ -47,6 +49,7 @@ internal data class UiRestoreStoreRecord(
             inProgressHidden = inProgressHidden,
             leftUnfiled = leftUnfiled.toCollection(LinkedHashSet()),
             inboxSectionsOpen = inboxSectionsOpen,
+            notificationsAsked = notificationsAsked,
         )
     }
 
@@ -66,6 +69,7 @@ internal data class UiRestoreStoreRecord(
                 inProgressHidden = state.inProgressHidden,
                 leftUnfiled = state.leftUnfiled.toList(),
                 inboxSectionsOpen = state.inboxSectionsOpen,
+                notificationsAsked = state.notificationsAsked,
             )
         }
     }
@@ -83,6 +87,7 @@ internal data class PersistedUiRestoreState(
     val inProgressHidden: Map<String, String> = emptyMap(),
     val leftUnfiled: Set<String> = emptySet(),
     val inboxSectionsOpen: Map<String, Boolean> = emptyMap(),
+    val notificationsAsked: Boolean = false,
 )
 
 @Serializable

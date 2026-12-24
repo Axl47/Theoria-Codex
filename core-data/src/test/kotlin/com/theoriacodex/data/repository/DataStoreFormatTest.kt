@@ -110,6 +110,7 @@ class DataStoreFormatTest {
             golden("ui-restore-inbox-sections.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(inboxSectionsOpen = mapOf("ANIME" to false)),
             ),
+            golden("ui-restore-notifications-asked.json") to UiRestoreDataStoreFile(state = UiRestoreStoreRecord(notificationsAsked = true)),
             golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
             ),

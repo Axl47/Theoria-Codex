@@ -645,6 +645,9 @@ interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHid
     suspend fun setLibrarySection(section: String)
     suspend fun getLibrarySection(): String?
 
+    suspend fun setNotificationsAsked()
+    suspend fun wereNotificationsAsked(): Boolean
+
     fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts>
     suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts)
     suspend fun followSavedSearches(queries: Map<String, String>)

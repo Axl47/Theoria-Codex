@@ -22,6 +22,12 @@ internal class CellUiRestoreRepository(private val cell: StateCell<PersistedUiRe
 
     override suspend fun getLibrarySection(): String? = cell.value().librarySection
 
+    override suspend fun setNotificationsAsked() {
+        mutateState { current -> current.copy(notificationsAsked = true) }
+    }
+
+    override suspend fun wereNotificationsAsked(): Boolean = cell.value().notificationsAsked
+
     override fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts> = observe { it.savedSearchNewPosts }
 
     override suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts) {
