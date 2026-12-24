@@ -165,8 +165,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The spool's finished file is a GIF's only stored copy, patched in place only when finished, before the platform
   image decoder reads it (the Viewer's fallback re-times its bytes in memory), and feed cards decode it there so every card still autoplays.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md)
-- A Viewer GIF, saved ones too, plays while it arrives from the streamed player's frame 1; it reports readiness, length
-  and completion only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md) [0336](../adr/0336-local-viewer-gifs-stream.md)
+- A Viewer GIF, saved ones too, plays while it arrives; when it runs out it shows the spinner until 1.5 s more, or the
+  end, is in. It reports readiness, length and completion only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md) [0336](../adr/0336-local-viewer-gifs-stream.md)
 - Ugoira archives hold per-frame and total limits on declared and inflated bytes, publish frames in list order, start
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)

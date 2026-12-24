@@ -5,7 +5,6 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.diagnostics.MediaKind
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
@@ -101,8 +100,6 @@ class MediaStartupBenchmarkTest {
     }
 
     private fun gifStartup(scenario: String, name: String, prefix: String) = runBlocking {
-        val policy = arguments.getString("gifMotionStart")?.let(MediaMotionStart::valueOf) ?: MediaMotionStart.ADAPTIVE_GATE
-        ViewerGifMotionStart.chooseForDebug(policy)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val renderThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         try {
@@ -141,7 +138,7 @@ class MediaStartupBenchmarkTest {
                     .put("${prefix}_peak_rss_mb", megabytes(peak.peakRssBytes))
                     .put("${prefix}_peak_heap_delta_mb", megabytes(peak.peakBytes - peak.baselineBytes))
                     .put("diagnostics", JSONObject().put("fileMb", megabytes(fileBytes)).put("frames", played.frames)
-                        .put("motionStart", event.motionStart?.name).put("motionRule", gif.motionOpening?.rule?.name).put("motionOpenBytes", gif.motionOpening?.arrivedBytes).put("motionOpenPlayMs", gif.motionOpening?.arrivedPlayMs).put("motionOpenRate", gif.motionOpening?.bytesPerSecond).put("decoder", event.decoder?.name).put("streamRejection", event.streamRejection?.name)
+                        .put("motionRule", gif.motionOpening?.rule?.name).put("motionOpenBytes", gif.motionOpening?.arrivedBytes).put("motionOpenPlayMs", gif.motionOpening?.arrivedPlayMs).put("motionOpenRate", gif.motionOpening?.bytesPerSecond).put("decoder", event.decoder?.name).put("streamRejection", event.streamRejection?.name)
                         .put("connections", server.connectionCount()).put("server", served)),
             )
         } finally {
@@ -160,6 +157,7 @@ class MediaStartupBenchmarkTest {
             val now = checkNotNull(gif.timeline.value)
             playback.durationMs = now.durationMs
             val ended = playback.advanceTo(System.nanoTime(), 1f, loop = false, availableUntilMs = now.playableUntilMs, durationFinal = now.complete)
+            gif.playheadMs = playback.positionMs
             if (now.stalled(playback.positionMs, playing = true) != stalled) {
                 stalled = !stalled
                 if (stalled) start.stallStarted() else start.stallEnded()

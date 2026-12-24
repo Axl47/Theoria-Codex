@@ -284,13 +284,16 @@ private fun ViewerGifStreamed(
         durationFinal = timeline.settled && painted, lengthKnown = timeline.complete && painted,
         lengthFinal = timeline.settled && painted && finalDrawn,
     )
+    LaunchedEffect(gif, frames) { snapshotFlow { frames.positionMs }.collect { gif.playheadMs = it } }
     ViewerGifStallEffect(frames, timeline, start, controls)
+    val playing = controls.isActive && controls.isPlaying
+    val waiting by remember(frames, timeline, playing) { derivedStateOf { timeline.waiting(frames.positionMs, playing) } }
     AnimatedFramesPlayer(
         frames, controls, events, viewerAspectRatio(timeline.width, timeline.height), modifier,
         preview = { target -> ViewerGifStreamedPreview(gif, timeline, target) },
     ) {
         val backing = if (painted) Modifier.background(Color.Black) else Modifier
-        ViewerGifMainCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif)
+        ViewerGifMainCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif, waiting = waiting)
     }
 }
 
@@ -337,10 +340,10 @@ private fun ViewerGifStallEffect(frames: AnimatedFrames, timeline: ViewerGifTime
 
 @Composable
 private fun ViewerGifMainCanvas(
-    renderer: ViewerGifFrameRenderer, positionMs: () -> Long, modifier: Modifier, refresh: StreamedViewerGif? = null,
+    renderer: ViewerGifFrameRenderer, positionMs: () -> Long, modifier: Modifier, refresh: StreamedViewerGif? = null, waiting: Boolean = false,
 ) {
     ViewerGifCanvas(renderer, positionMs, modifier, refresh)
-    if (!renderer.painted) CircularProgressIndicator()
+    if (!renderer.painted || waiting) CircularProgressIndicator()
 }
 
 @Composable

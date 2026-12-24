@@ -51,9 +51,6 @@ class MediaStart(
         @Synchronized get
         @Synchronized set
     private var prefixFrame: Boolean? = null
-    var motionStart: MediaMotionStart? = null
-        @Synchronized get
-        @Synchronized set
     var decoder: MediaDecoder? = null
         @Synchronized get
         @Synchronized set
@@ -240,7 +237,6 @@ class MediaStart(
                 failure = failure,
                 promoted = promoted,
                 prefixFrame = prefixFrame,
-                motionStart = motionStart,
                 decoder = decoder,
                 streamRejection = streamRejection,
                 responseStatus = rejected?.status,

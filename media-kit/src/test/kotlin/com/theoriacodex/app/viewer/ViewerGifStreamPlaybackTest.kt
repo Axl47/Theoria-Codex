@@ -3,7 +3,6 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaStreamRejection
@@ -91,7 +90,6 @@ class ViewerGifStreamPlaybackTest {
             val partial = checkNotNull(streamed.timeline.value)
             assertFalse(partial.complete)
             assertTrue(partial.frames.frameCount < played.size)
-            assertEquals(MediaMotionStart.ADAPTIVE_GATE, start.motionStart)
             assertEquals(MediaDecoder.STREAMING, start.decoder)
             assertArrayEquals(played[0].pixels, streamed.decodeFrame(0))
             assertArrayEquals(played[1].pixels, streamed.decodeFrame(1))
@@ -349,8 +347,8 @@ class ViewerGifStreamPlaybackTest {
     fun `two candidates over equal transfers tag their players apart, so a frame one paints never counts as the other's (ADR 0238)`() =
         playback(gif, holdAt = Long.MAX_VALUE) { _, lease ->
             val transfer = lease.view.transferId
-            val first = ViewerGifStream(lease).streamed(transfer, MediaMotionStart.ADAPTIVE_GATE)
-            val second = ViewerGifStream(lease).streamed(transfer, MediaMotionStart.ADAPTIVE_GATE)
+            val first = ViewerGifStream(lease).streamed(transfer)
+            val second = ViewerGifStream(lease).streamed(transfer)
             assertEquals(first.transferId, second.transferId)
 
             paint(first)
