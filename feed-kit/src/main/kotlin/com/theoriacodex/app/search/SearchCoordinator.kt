@@ -11,6 +11,7 @@ import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.app.search.state.modeKey
 import com.theoriacodex.app.search.state.queryMode
 import com.theoriacodex.app.source.inPresentationOrder
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.QueryRepository
 import com.theoriacodex.data.repository.RecentSearchKind
@@ -57,6 +58,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -85,11 +87,12 @@ class SearchCoordinator(
     seenTagScope: CoroutineScope = CoroutineScope(SupervisorJob() + computationDispatcher),
     private val postResolutions: PostResolutionFlights = PostResolutionFlights(),
     private val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
+    openedSettings: Flow<AppSettings> = settingsRepository.observeSettings(),
 ) : SearchExecutionService {
     private val seenTags = SeenTagRecorder(statisticsRepository, tagSuggestionStore, computationDispatcher, seenTagScope)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val searchCounts: StateFlow<Pair<String, Map<SearchedTagKey, Long>>> = settingsRepository.observeSettings()
+    private val searchCounts: StateFlow<Pair<String, Map<SearchedTagKey, Long>>> = openedSettings
         .map { settings -> settings.activeProfileId }
         .distinctUntilChanged()
         .flatMapLatest { profileId ->
