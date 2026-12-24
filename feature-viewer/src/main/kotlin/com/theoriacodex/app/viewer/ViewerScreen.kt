@@ -316,7 +316,6 @@ private fun rememberViewerTouch(screen: ViewerScreenState, uiState: ViewerUiStat
     val dispatch by rememberUpdatedState(onAction)
     return remember(screen) {
         { down ->
-            screen.touching = down
             screen.activityClock.tick()
             if (advancing) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
         }
