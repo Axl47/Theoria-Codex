@@ -7,13 +7,14 @@ import com.theoriacodex.domain.series.inSeason
 fun changesGrouping(shown: List<StoredSeriesEntry>, listing: List<SeriesEntry>): Boolean =
     shown.isNotEmpty() && shown.all { it.entry.inSeason } != listing.all(SeriesEntry::inSeason)
 
-fun movedEntries(listing: List<SeriesEntry>, known: Map<String, StoredSeriesEntry>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
-    val (kept, added) = listing.partition { known[it.address]?.let { row -> row.sourceOrder != SERIES_ENTRY_MOVED_ORDER } == true }
-    return movedEntries(kept, added, dropped)
+fun movedEntries(listing: List<SeriesEntry>, known: Map<String, StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
+    val (kept, added) = listing.partition { known[it.address]?.moved == false }
+    val listed = listing.mapTo(HashSet()) { it.address }
+    return movedEntries(kept, added, known.values.filter { !it.moved && it.entry.address !in listed })
 }
 
 internal fun movedEntries(kept: List<SeriesEntry>, added: List<SeriesEntry>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
-    val sameShape = pairedOnce(kept, added, dropped) { entry -> entry.release?.let { entry.inSeason to it } }
+    val sameShape = pairedOnce(kept, added, dropped) { it.shaped(it.release) }
     val paired = sameShape.values.toHashSet()
     val (seasonal, flat) = added.filter { it.address !in sameShape }.partition(SeriesEntry::inSeason)
     val (wasSeasonal, wasFlat) = dropped.filter { it !in paired }.partition { it.entry.inSeason }
@@ -21,6 +22,30 @@ internal fun movedEntries(kept: List<SeriesEntry>, added: List<SeriesEntry>, dro
     val numbersRepeat = numbers.size != numbers.toSet().size
     return sameShape + regroupedEntries(kept, seasonal, wasFlat, numbersRepeat) + regroupedEntries(kept, flat, wasSeasonal, numbersRepeat)
 }
+
+fun List<StoredSeriesEntry>.progressHolders(): Map<String, StoredSeriesEntry> {
+    val (moved, own) = partition { it.moved }
+    val holders = own.associateBy { it.entry.address }
+    if (moved.isEmpty()) return holders
+    val listed = own.filter { it.sourceOrder >= 0 }
+    val numbers = listed.mapNotNull { it.entry.releaseInAnySeason() }
+    val numbersRepeat = numbers.size != numbers.toSet().size
+    val sameShape = listed.once { it.shaped(it.release) }
+    val byAddress = listed.once { it.inSeason to it.addressInSeason }
+    val byNumber = if (numbersRepeat) emptyMap() else listed.once { it.shaped(it.releaseInAnySeason()) }
+    return holders + moved.associate { row ->
+        val entry = row.entry
+        val holder = sameShape[entry.shaped(entry.release)]
+            ?: byAddress[!entry.inSeason to entry.addressInSeason]
+            ?: byNumber[entry.shaped(entry.releaseInAnySeason(), !entry.inSeason)]
+        entry.address to (holder ?: row)
+    }
+}
+
+private fun SeriesEntry.shaped(release: Release?, seasonal: Boolean = inSeason): Pair<Boolean, Release>? = release?.let { seasonal to it }
+
+private fun <K : Any> List<StoredSeriesEntry>.once(key: (SeriesEntry) -> K?): Map<K?, StoredSeriesEntry> =
+    groupBy { key(it.entry) }.filter { (shared, rows) -> shared != null && rows.size == 1 }.mapValues { it.value.single() }
 
 private fun regroupedEntries(
     kept: List<SeriesEntry>,

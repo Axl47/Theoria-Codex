@@ -72,8 +72,9 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     ): ViewerSession? {
         val stored = series.repository.series(id) ?: return null
         val listed = series.repository.entries(id)
-        val entries = listed.readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
-        val start = entries.indexOfFirst { it.entry.address == entryAddress }.takeIf { it >= 0 } ?: return null
+        val opened = series.repository.listedEntry(id, entryAddress)?.entry?.address ?: return null
+        val entries = listed.readingChapters(stored, anchor = opened, present = series.downloads.downloaded(id)).map { it.entry }
+        val start = entries.indexOfFirst { it.entry.address == opened }.takeIf { it >= 0 } ?: return null
         val explicitStart = sessionId == null || forcePeek
         val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))
         val context = ViewerLaunchContext(seriesQueryHash(id, trackProgress), start, ViewerStreamSource.SERIES, scrollOffsetHint = 0)
@@ -146,7 +147,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                         episodePost(stored.series, entry.entry, cover, media.streams).also { check(it.media.isNotEmpty()) { NO_STREAM } }
                     }
                 }
-            },
+            }.map { post -> post?.copy(id = postId) },
         )
     }
 
