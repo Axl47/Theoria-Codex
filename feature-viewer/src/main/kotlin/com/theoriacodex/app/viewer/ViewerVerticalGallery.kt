@@ -368,7 +368,7 @@ private fun VerticalGalleryPage(
     val media = pageState.media[index]
     val key = ViewerMediaKey(post.id, index)
     val generation = media.loadGeneration
-    val load = remember(key, generation, media.ref) { VerticalPageLoad(key, generation) }
+    val load = remember(key, generation, media.displayLocation) { VerticalPageLoad(key, generation) }
     var sharpSource by remember(load, load.attempt) { mutableStateOf<ViewerSharpSource?>(null) }
     LaunchedEffect(load, active, load.painted, load.failed) {
         if (active) load.report(selectedEvents(key, generation))

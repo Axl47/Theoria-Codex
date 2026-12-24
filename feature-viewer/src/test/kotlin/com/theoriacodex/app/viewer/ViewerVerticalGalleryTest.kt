@@ -46,6 +46,8 @@ import coil.Coil
 import androidx.test.core.app.ApplicationProvider
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.Color
 import android.graphics.BitmapFactory
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -574,6 +576,27 @@ class ViewerVerticalGalleryTest {
         val sizes = (1..2).map { compose.onNodeWithContentDescription("Page $it").fetchSemanticsNode().size }
         assertEquals(listOf(true, true), sizes.mapIndexed { index, size -> abs(size.height - size.width * (index + 1) / 3) <= 1 })
     }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a strip stays sharp when a refresh changes only its page's details (ADR 0313)`() {
+        val file = folder.newFile("strip.png").apply { outputStream().use { filled(800, 1200, Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        installDrawableLoader(sampled = true) { BitmapDrawable(null, filled(200, 300, Color.RED)) }
+        val ref = page.copy(localPath = file.path, mime = "image/png")
+        val strip = gallery.copy(media = listOf(ref, ref))
+        val session = ViewerSessionIdentity("strip")
+        state.value = createViewerUiState(session, listOf(strip, next))
+        show()
+        fun sharp() = compose.onRoot().captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() } == Color.BLUE
+        compose.waitUntilSettled(5_000) { sharp() }
+
+        val detailed = ref.copy(width = 800, height = 1200)
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, strip.copy(media = listOf(detailed, detailed)))) }
+        compose.waitForIdle()
+        assertEquals(800, state.value.currentMedia?.ref?.width)
+        assertTrue("the strip is sharp after the refresh", sharp())
+    }
+
+    private fun filled(width: Int, height: Int, color: Int) = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
 
     @Test fun `the selected page offers TalkBack the gallery's zoom and information`() {
         show()
