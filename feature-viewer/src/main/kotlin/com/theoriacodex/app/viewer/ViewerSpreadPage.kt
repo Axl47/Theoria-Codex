@@ -41,6 +41,7 @@ internal fun ViewerPageImages(
     modifier: Modifier,
     onRequestMediaRecovery: ViewerMediaRecoveryRequest?,
     onDecodedMotion: (Boolean?) -> Unit,
+    awaitsVideo: Boolean = false,
 ) {
     val lead = SpreadHalf(media, key, events, controls, spread?.aspectRatios?.first() ?: 1f, onDecodedMotion)
     val halves = spread?.halves(lead, controls) ?: listOf(lead)
@@ -54,7 +55,7 @@ internal fun ViewerPageImages(
                             mediaModifier = if (spread == null) modifier else Modifier.fillMaxSize(), controls = half.controls,
                             events = half.events, imageSession = imageSession,
                             onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
-                            onDecodedMotion = half.onDecodedMotion,
+                            onDecodedMotion = half.onDecodedMotion, awaitsVideo = awaitsVideo,
                             description = pageDescription(post, half.key, spread),
                         )
                     }
