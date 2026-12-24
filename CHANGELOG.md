@@ -12,7 +12,7 @@
 ### Changed
 
 - With the phone sideways, a For You card fills the height and shows the whole picture. Its title, its tags and the buttons sit beside it.
-- With the phone sideways, Info in the Viewer opens beside the picture instead of covering it.
+- With the phone sideways, Info in the Viewer opens beside the picture instead of covering it. While you type in its tag filter, the matching tags show instead of your search.
 - The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.
 - The app asks to send notifications once if you follow or saved something before it could, and no longer asks while Check for updates is off.
 - An episode shows black while it loads, instead of the anime's cover.
@@ -35,6 +35,7 @@
 - A big GIF in the Viewer no longer creeps forward a few frames at a time on a slow connection: when it runs out, it waits until 1.5 seconds more have arrived, or the end, and shows the loading spinner meanwhile.
 - GIFs and Pixiv animations download faster and more steadily when other posts from the same site are loading, on sites that sent everything over one connection.
 - GIFs in a feed start sooner: a card asks for its GIF right away instead of after its still picture, and on Wi-Fi the next few GIFs load once the ones on screen are done.
+- Animated WebP pictures no longer fail to load now and then when the file is fine.
 - GIFs larger than 8 megapixels, up to 12, now have a timeline and can be sought in the Viewer.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 
