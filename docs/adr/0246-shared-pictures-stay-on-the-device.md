@@ -58,7 +58,8 @@ shares again.
 Latest-wins is enforced across three holders (`LatestDelivery`, the shell's saved
 pending link and the Codex import prompt), with known limits, all shared with earlier releases or not competing for
 the screen. The Codex import prompt lives in the shell's graph, so a newer delivery that arrives while the app is
-locked withdraws it only when the shell next runs. A file arriving while an import is running is dropped. A link handed back after adding a Custom Site is held outside all three and still opens. Locking
+locked withdraws it only when the shell next runs. A file arriving while an import is running is dropped. A link handed back after adding a Custom Site is held outside all three and still opens, unless a newer site
+waits for that save. Locking
 closes an open lookup.
 Holding the shared picture in code that has a network client or image loader would need this
 record revisited. Moving the lookup into a module with no network dependency would make the boundary a compile-time one;

@@ -163,7 +163,7 @@ internal class CustomSitesControllerImpl(
             withTimeoutOrNull(LIVE_SOURCE_WAIT_MS) {
                 sites.first { live -> live.any { it.sourceId == profile.sourceId && it.hasCredentials == (draft.credentials != null) } }
             }
-            pendingLink.value = link
+            if (pendingSetup.value == null) pendingLink.value = link
         }
         return CustomSiteMutation.Success
     }
