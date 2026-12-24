@@ -5,15 +5,12 @@ import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 import androidx.room.Upsert;
-import com.theoriacodex.data.repository.SeriesRepositoryKt;
 import java.util.List;
 import kotlinx.coroutines.flow.Flow;
 
 @Dao
 public interface SeriesDao {
-    String NOT_MOVED = "series_entries.source_order <> " + SeriesRepositoryKt.SERIES_ENTRY_MOVED_ORDER;
-
-    String ENTRY_HAS_PROGRESS = "(" + NOT_MOVED + " AND (series_entries.read = 1 OR series_entries.last_page > 0))";
+    String ENTRY_HAS_PROGRESS = "(series_entries.source_order <> -2 AND (series_entries.read = 1 OR series_entries.last_page > 0))";
 
     String COPIES = "NOT (e.source GLOB 'custom_aniyomi_[0-9]*' AND SUBSTR(e.source, 16) NOT GLOB '*[^0-9]*') "
             + "AND COUNT(*) > 1 AND COUNT(NULLIF(TRIM(e.translator_group), '')) = COUNT(*) "
@@ -100,7 +97,8 @@ public interface SeriesDao {
             + "ORDER BY source ASC, address ASC")
     List<SeriesEntity> keptSeries();
 
-    String READ_IN_RANGE = NOT_MOVED + " AND series_entries.read = 1 AND series_entries.last_read_at_epoch_ms >= :startEpochMs "
+    String READ_IN_RANGE = "series_entries.source_order <> -2 AND series_entries.read = 1 "
+            + "AND series_entries.last_read_at_epoch_ms >= :startEpochMs "
             + "AND series_entries.last_read_at_epoch_ms < :endEpochMs";
 
     @Query("SELECT * FROM series_entries WHERE " + READ_IN_RANGE + " "
@@ -112,7 +110,8 @@ public interface SeriesDao {
             + "AND " + READ_IN_RANGE + ") ORDER BY source ASC, address ASC")
     List<SeriesEntity> seriesReadInRange(long startEpochMs, long endEpochMs);
 
-    @Query("SELECT DISTINCT last_read_at_epoch_ms FROM series_entries WHERE " + NOT_MOVED + " AND read = 1 AND last_read_at_epoch_ms IS NOT NULL "
+    @Query("SELECT DISTINCT last_read_at_epoch_ms FROM series_entries WHERE source_order <> -2 AND read = 1 "
+            + "AND last_read_at_epoch_ms IS NOT NULL "
             + "ORDER BY last_read_at_epoch_ms ASC")
     Flow<List<Long>> observeReadActivityTimestamps();
 
