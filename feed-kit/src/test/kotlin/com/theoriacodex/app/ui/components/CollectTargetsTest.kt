@@ -53,7 +53,7 @@ class CollectTargetsTest {
     }
 
     @Config(qualifiers = "w891dp-h363dp-land-mdpi")
-    @Test fun `a column of targets wraps on a short screen so none is cut off, large text included`() {
+    @Test fun `a column of targets wraps on a short screen so none is cut off, large text included (ADR 0353)`() {
         val menu = listOf("sky", "sea", "city", "new", "more").map { CollectTarget(it, it, CollectTargetVisual.Icon(Icons.Outlined.CollectionsBookmark), it) }
         val shown = mutableStateOf<CollectTargetsLayout>(CollectTargetsLayout.EdgeColumn())
         val fontScale = mutableStateOf(1f)

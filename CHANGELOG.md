@@ -15,6 +15,11 @@
 
 ### Fixed
 
+- With the phone sideways, holding a card or the Viewer's save button shows every Codex and More. They were cut off at the edge of the screen or hidden behind the card.
+- With the phone sideways, short swipes on a For You or Triage card count again. A swipe could light up a Codex or a tag to hide and then do nothing when you let go.
+- Post info and other menus no longer keep bouncing after you swipe up on them with the phone sideways.
+- Turning the phone sideways with a post's info open keeps its tags readable: the tag search folds away.
+- With the phone sideways, Save to Codex no longer sits under the navigation buttons or the camera.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.

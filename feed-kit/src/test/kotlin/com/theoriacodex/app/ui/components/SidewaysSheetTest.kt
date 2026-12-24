@@ -31,7 +31,7 @@ class SidewaysSheetTest {
     val compose = createComposeRule()
 
     @Test
-    fun `a sheet that ends just under the status bar comes to rest after an upward swipe`() {
+    fun `a sheet that ends just under the status bar comes to rest after an upward swipe (ADR 0353)`() {
         lateinit var sheet: View
         compose.setContent {
             ExpandedBottomSheet(onDismiss = {}) {

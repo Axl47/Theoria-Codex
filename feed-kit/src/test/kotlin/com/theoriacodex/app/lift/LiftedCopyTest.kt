@@ -54,7 +54,7 @@ class LiftedCopyTest {
     @Config(qualifiers = "w891dp-h411dp-land-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
-    fun `on a sideways screen the targets stay in front of a card that fills it`() {
+    fun `on a sideways screen the targets stay in front of a card that fills it (ADR 0353)`() {
         val tall = LiftSession(touchSlopPx = 8f).also { it.start(testPost(), Rect(0f, 0f, 891f, 411f), Offset(100f, 100f)) }
         compose.setContent {
             MaterialTheme(lightColorScheme(surfaceContainerHigh = Color.Red)) { LiftOverlay(tall, {}, { _, _, _ -> }, {}, { false }) }
