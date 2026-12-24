@@ -10,7 +10,7 @@ Turning past a chapter's last page went straight into the next chapter, so a rea
 
 A paged series chapter has one extra page after its last, which names the chapter just finished, the next one and any whole numbers missing between them, or says there is no next chapter. It is a place in the media pager only. The reducer keeps selecting a real page; `ViewerScreenState.chapterCard` says the pager stands past it, keyed by post and selected page, so any other selection drops it. Turns treat it as one more page: forward from it enters the next chapter, back from a chapter's first page reaches the previous chapter's transition page, and a chapter already passed rests on it. Nothing about it is stored, reported as progress, or prefetched. A chapter being swiped or turned into is put on the page it will land on, the transition page included, as soon as the swipe picks it, so it never slides in on the page it was left on.
 
-A number is missing only when no listing the source gives carries it, under any translator group (`missingChapters`); a gap of more than 50 numbers says nothing, since sources renumber by season. A vertical reader has no transition page: its next-chapter card carries the missing line, and the last chapter ends with "No next chapter".
+A number is missing only when no listing the source gives carries it, under any translator group (`missingChapters`); a gap of more than 50 numbers says nothing, since sources renumber by season. An entry numbered by its volume ("Vol. 3", with no chapter number: MangaDex extras, Madokami, Manga Dot, Poseidon Scans, MangaFire) may hold any chapters, so no gap is claimed on either side of it (`numberedByVolume`); its number, order and Continue stay as they are, and it still counts as listed, so a doubtful gap stays unsaid. A vertical reader has no transition page: its next-chapter card carries the missing line, and the last chapter ends with "No next chapter".
 
 ## Consequences
 
@@ -19,10 +19,11 @@ Reaching the next chapter costs one more turn. The pager's page count is the med
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransition.kt`: `ViewerChapterCard`, `ViewerChapterCardSpot`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/series/ChapterGaps.kt`: `missingChapters`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/series/ChapterGaps.kt`: `missingChapters`, `numberedByVolume`
 
 ## Guarded by
 
+- `app/src/test/java/com/theoriacodex/app/series/SeriesReaderTest.kt`: `a listing that mixes volumes with chapters claims no gap beside a volume (ADR 0312)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `turns walk every page and one transition page after each chapter, however fast they come (ADR 0312)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `the transition page names both chapters and the gap, and keeps the next chapter's first page prefetched (ADR 0312)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `turning back onto an unread chapter's transition page records no progress there (ADR 0312)`

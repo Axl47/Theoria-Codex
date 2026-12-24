@@ -3,10 +3,7 @@ package com.theoriacodex.app.media
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 
-data class DurationFilterReadiness(
-    val pendingCount: Int,
-    val candidateCount: Int,
-) {
+data class DurationFilterReadiness(val pendingCount: Int) {
     val isResolving: Boolean
         get() = pendingCount > 0
 
@@ -21,12 +18,11 @@ fun durationFilterReadiness(
     durationFilterActive: Boolean,
     stateByPostId: Map<PostId, MediaDurationState>,
 ): DurationFilterReadiness {
-    if (!durationFilterActive) return DurationFilterReadiness(0, 0)
-    val candidates = posts.asSequence()
+    if (!durationFilterActive) return DurationFilterReadiness(0)
+    val pending = posts.asSequence()
         .filter(::isAnimatedPost)
         .filter { post -> animatedDurationMs(post) == null }
         .distinctBy(Post::id)
-        .toList()
-    val pending = candidates.count { post -> stateByPostId[post.id].isUndecided }
-    return DurationFilterReadiness(pendingCount = pending, candidateCount = candidates.size)
+        .count { post -> stateByPostId[post.id].isUndecided }
+    return DurationFilterReadiness(pending)
 }

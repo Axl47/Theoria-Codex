@@ -13,17 +13,8 @@ class LibrarySectionStoreTest {
         advanceUntilIdle()
 
         val restarted = LibrarySectionStore(disk, this)
-        restarted.restore(legacy = null)
+        restarted.restore()
         assertEquals(LibrarySection.History, restarted.section.value)
-    }
-
-    @Test fun `a retired tab's section replaces the stored one and is persisted`() = runTest {
-        val disk = InMemoryUiRestoreRepository().apply { setLibrarySection(LibrarySection.Saved.name) }
-        val store = LibrarySectionStore(disk, this)
-        store.restore(legacy = LibrarySection.History)
-        advanceUntilIdle()
-        assertEquals(LibrarySection.History, store.section.value)
-        assertEquals(LibrarySection.History.name, disk.getLibrarySection())
     }
 
     @Test fun `rapid choices persist the last one`() = runTest {
@@ -38,7 +29,7 @@ class LibrarySectionStoreTest {
     @Test fun `unknown stored names keep the default`() = runTest {
         val disk = InMemoryUiRestoreRepository().apply { setLibrarySection("Recents") }
         val store = LibrarySectionStore(disk, this)
-        store.restore(legacy = null)
+        store.restore()
         assertEquals(LibrarySection.Codices, store.section.value)
     }
 }

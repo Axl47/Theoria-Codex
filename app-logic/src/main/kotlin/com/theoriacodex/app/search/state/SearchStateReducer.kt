@@ -411,7 +411,7 @@ object SearchStateReducer {
     private fun cancelRequest(state: SearchUiState, requestId: Long): SearchReduction {
         if (state.activeRequest(requestId) == null) return SearchReduction(state)
         return SearchReduction(
-            state.copy(execution = state.execution.copy(request = null, lastCancelledRequestId = requestId)),
+            state.copy(execution = state.execution.copy(request = null)),
         )
     }
 }
