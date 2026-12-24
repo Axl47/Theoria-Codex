@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.DownloadChoice
 import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.RemovedShelf
+import com.theoriacodex.data.repository.SeriesDownloadQueue
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesShelf
 import com.theoriacodex.data.repository.SeriesShelfRepository
@@ -171,6 +172,7 @@ class SeriesTabViewModel(
     private val download: (suspend (SeriesId, DownloadChoice) -> Unit)? = null,
     val shelves: SeriesShelfRepository = NoSeriesShelves,
     private val handover: SourceResultsHandover? = null,
+    val downloadQueue: SeriesDownloadQueue? = null,
     private val checkFollowed: suspend (only: Set<SeriesId>?, onProgress: (CheckProgress) -> Unit) -> FollowedCheck,
 ) : ViewModel() {
     private var finishedShown: Job? = null
@@ -269,6 +271,14 @@ class SeriesTabViewModel(
     fun download(id: SeriesId, choice: DownloadChoice) {
         val download = download ?: return
         viewModelScope.changeDownloads { download(id, choice) }
+    }
+
+    fun cancelDownload(id: SeriesId, entry: String) {
+        viewModelScope.changeDownloads { downloadQueue?.cancel(id, entry) }
+    }
+
+    fun cancelDownloads() {
+        viewModelScope.changeDownloads { downloadQueue?.cancelAll() }
     }
 
     fun markAllRead(id: SeriesId, read: Boolean, onUndo: (BulkReadUndo) -> Unit) {
