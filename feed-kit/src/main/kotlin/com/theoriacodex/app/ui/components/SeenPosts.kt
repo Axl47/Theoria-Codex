@@ -8,19 +8,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.domain.model.PostId
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.withContext
 
 @Composable
 fun SeenPostsEffect(
     grid: LazyStaggeredGridState,
     tracked: Set<PostId>,
-    onSeen: suspend (Set<PostId>) -> Unit,
-    visit: Any?,
+    onSeen: SeenPostsReport,
     copies: Map<PostId, Set<PostId>> = emptyMap(),
     covered: () -> Boolean = { false },
 ) {
@@ -30,9 +31,8 @@ fun SeenPostsEffect(
     val targets by rememberUpdatedState(byKey)
     val report by rememberUpdatedState(onSeen)
     val standsFor by rememberUpdatedState(copies)
-    val memory = viewModel(key = "seen-posts") { SeenPostsMemory() }
-    LaunchedEffect(grid, memory, visit) {
-        val shown = memory.of(visit)
+    val seen = onSeen.seen
+    LaunchedEffect(grid, seen) {
         val reported = mutableMapOf<PostId, Set<PostId>>()
         val pending = mutableSetOf<PostId>()
         suspend fun flush() {
@@ -40,7 +40,7 @@ fun SeenPostsEffect(
             val batch = pending.toSet()
             pending.clear()
             batch.filter { feedPostItemKey(it) in targets }.forEach { reported[it] = standsFor[it].orEmpty() }
-            withContext(NonCancellable) { report(batch) }
+            withContext(NonCancellable) { report.write(batch) }
         }
         try {
             snapshotFlow {
@@ -52,8 +52,8 @@ fun SeenPostsEffect(
                 .collect { (scrolling, visible, tracking, record) ->
                     reported.entries.removeAll { (id, had) -> feedPostItemKey(id) !in tracking || record[id].orEmpty() != had }
                     if (visible != null) {
-                        shown.addAll(visible)
-                        pending += tracking.filterKeys(shown::contains).values.filterNot(reported::containsKey)
+                        seen.items.addAll(visible)
+                        pending += tracking.filterKeys(seen.items::contains).values.filterNot(reported::containsKey)
                     }
                     if (!scrolling) flush()
                 }
@@ -70,20 +70,22 @@ private data class SeenFrame(
     val copies: Map<PostId, Set<PostId>>,
 )
 
-private class SeenPostsMemory : ViewModel() {
-    private var visit: Any? = Unvisited
-    private val shown = mutableSetOf<Any>()
+class SeenPosts {
+    internal val items: MutableSet<Any> = ConcurrentHashMap.newKeySet()
+    private val openedByFeed = MutableStateFlow<Map<String, Set<PostId>>>(emptyMap())
+    val opened = openedByFeed.asStateFlow()
 
-    fun of(next: Any?): MutableSet<Any> {
-        if (next != visit) {
-            visit = next
-            shown.clear()
-        }
-        return shown
+    fun show(posts: Iterable<PostId>) {
+        posts.mapTo(items, ::feedPostItemKey)
     }
 
-    private object Unvisited
+    fun open(post: PostId, feedKey: String): Set<PostId> {
+        show(listOf(post))
+        return openedByFeed.updateAndGet { feeds -> feeds + (feedKey to feeds[feedKey].orEmpty() + post) }.getValue(feedKey)
+    }
 }
+
+class SeenPostsReport(val seen: SeenPosts, val write: suspend (Set<PostId>) -> Unit)
 
 internal fun LazyStaggeredGridLayoutInfo.mostlyVisibleKeys(): Set<Any> = visibleItemsInfo.filter { item ->
     val visible = minOf(item.offset.y + item.size.height, viewportEndOffset) - maxOf(item.offset.y, viewportStartOffset)

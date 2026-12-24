@@ -2,7 +2,6 @@ package com.theoriacodex.app.ui
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.savedNewPosts
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.fixtures.JourneyAppContainer
@@ -64,7 +63,7 @@ class SwipeNewSeenTest {
             )
         }
 
-        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, mapOf(pixiv.id to setOf(iwara.id))))(setOf(pixiv.id))
+        data.markFeedPostsSeen(setOf(pixiv.id), mapOf(pixiv.id to setOf(iwara.id)))
 
         assertEquals(emptyMap<String, Set<String>>(), followedUnread())
     }
@@ -79,7 +78,7 @@ class SwipeNewSeenTest {
             SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = listOf(pixiv.id.markKey()), checkedAtEpochMs = 1)))
         }
 
-        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, emptyMap()))(setOf(pixiv.id))
+        data.markFeedPostsSeen(setOf(pixiv.id), emptyMap())
 
         assertEquals(emptyMap<String, Set<String>>(), followedUnread())
         assertEquals(emptyList<String>(), data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.values.flatMap { it.newPostIds })

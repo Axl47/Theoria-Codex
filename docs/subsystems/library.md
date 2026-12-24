@@ -37,7 +37,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
    mark a card new when a copy in it is new and none, nor a site copy it mirrors, was seen (`CardMarks`); a post another unit only listed when it began does not count as seen.
 4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing it (`markViewedNewPost`) or a deck decision there,
-   in Search or on a creator page marks it and its copies seen, in Followed and in every saved search at once.
+   in Search or on a creator page marks it and its copies, later ones too (`SeenPosts`), seen in Followed and every saved search at once.
 
 ### Keeping offline and downloading
 
@@ -233,7 +233,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   `codexOfflineStates`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/codex/`: `QuickSave`, `QuickSaveRecord`, `ChosenCodex`,
   `CodexSaveRelevanceLoader`, `codexTakesSaves`
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SeenPosts.kt`: `SeenPostsEffect`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SeenPosts.kt`: `SeenPostsEffect`, `SeenPosts`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/codex/`: `rankSaveTargets`, `SaveTargets`, `SearchSaveMemory`,
   `CodexSaveRelevance`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/resume/`: `inProgressItems`
