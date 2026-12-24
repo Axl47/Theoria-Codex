@@ -118,7 +118,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A page's stream follows the network until the page is current, then stays while it plays; the poster stands in only
   for a start at 0, never for an episode, which spins on black from its lookup on. [0181](../adr/0181-viewer-video-surface-rules.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
 - Subtitles draw outside the video frame, so zoom never clips them. Dialogue rests 4 % of the video up and lifts
-  above the controls; a cue its file places stays there. [0181](../adr/0181-viewer-video-surface-rules.md)
+  above the controls or Unlock; a cue its file places stays there. [0181](../adr/0181-viewer-video-surface-rules.md)
 - A decoder error retries in place once, an episode stream asks for fresh links once per ask, and a load falls back
   at most three times, never off a stream picked by hand (`ViewerVideoRecovery`).
   [0167](../adr/0167-viewer-episode-playback.md)
