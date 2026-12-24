@@ -355,16 +355,16 @@ class OfflineMediaCoordinatorTest {
     }
 
     @Test
-    fun `kept failures leave the automatic queue room for new saves (ADR 0110)`() = runTest {
+    fun `the automatic queue keeps its newest 1,000 failures, leaving room for new saves (ADR 0110)`() = runTest {
         val coordinator = OfflineMediaCoordinator(
             OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler)), backgroundScope,
             { throw IOException("offline") }, { it.media }, { _, _, _ -> },
         )
-        suspend fun failures() = coordinator.jobs.first { it[AUTOMATIC_OFFLINE_OWNER]?.isRunning == false }.getValue(AUTOMATIC_OFFLINE_OWNER).failedPosts.size
-        repeat(1_000) { coordinator.saveOnCollectionSave(post("dead-$it")) }
-        assertEquals(1_000, failures())
-        repeat(2) { coordinator.saveOnCollectionSave(post("new-$it")) }
-        assertEquals(1_002, failures())
+        suspend fun failures() = coordinator.jobs.first { it[AUTOMATIC_OFFLINE_OWNER]?.isRunning == false }.getValue(AUTOMATIC_OFFLINE_OWNER).failedPosts
+        repeat(1_500) { coordinator.saveOnCollectionSave(post("dead-$it")) }
+        assertEquals(1_500, failures().size)
+        repeat(1_000) { coordinator.saveOnCollectionSave(post("new-$it")) }
+        assertEquals((500 until 1_500).map { post("dead-$it").id } + (0 until 1_000).map { post("new-$it").id }, failures().toList())
     }
 
     @Test

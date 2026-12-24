@@ -104,12 +104,12 @@ class OfflineMediaCoordinator(
         }
         val scanned = store.snapshot.value
         when {
-            job?.isRunning == true || scanned != null && owner in scanned.postsByOwner -> enqueueOffline(owner, posts, start = true, keepFailures = true)
+            job?.isRunning == true || scanned != null && owner in scanned.postsByOwner -> enqueueOffline(owner, posts, start = true, keptFailures = Int.MAX_VALUE)
             scanned == null -> scope.launch { store.load(); keepOffline(owner, posts) }
         }
     }
 
-    private fun enqueueOffline(owner: String, posts: List<Post>, start: Boolean, keepFailures: Boolean = false): Job? {
+    private fun enqueueOffline(owner: String, posts: List<Post>, start: Boolean, keptFailures: Int = 0): Job? {
         require(owner.isNotBlank())
         synchronized(lock) {
             if (clearing > 0 || owner in removing) return null
@@ -118,8 +118,8 @@ class OfflineMediaCoordinator(
                 return null
             }
             val unique = posts.distinctBy(Post::id)
-            val earlier = mutableJobs.value[owner]?.takeIf { keepFailures }
-            val kept = earlier?.failedPosts.orEmpty() - unique.mapTo(mutableSetOf(), Post::id)
+            val earlier = mutableJobs.value[owner]
+            val kept = (earlier?.failedPosts.orEmpty() - unique.mapTo(mutableSetOf(), Post::id)).toList().takeLast(keptFailures).toSet()
             requests[owner] = requests[owner].orEmpty().filter { it.id in kept } + unique
             update(owner, OfflineMediaJob(kept.size + unique.size, failedPosts = kept, rateLimited = kept.isNotEmpty() && earlier?.rateLimited == true))
             val previous = active[owner]
@@ -158,7 +158,7 @@ class OfflineMediaCoordinator(
         val merged = (requests[owner].orEmpty() + posts).distinctBy(Post::id)
         val failed = job.failedPosts - posts.mapTo(mutableSetOf(), Post::id)
         if (merged.size == job.totalPosts && failed.size == job.failedPosts.size) return
-        if (owner == AUTOMATIC_OFFLINE_OWNER) check(merged.size - failed.size <= MAX_AUTOMATIC_OFFLINE_POSTS) { "The offline save queue is full" }
+        if (owner == AUTOMATIC_OFFLINE_OWNER) check(merged.size <= MAX_AUTOMATIC_OFFLINE_POSTS) { "The offline save queue is full" }
         requests[owner] = merged
         update(owner, job.copy(totalPosts = merged.size, failedPosts = failed))
         checkpointInBackground(owner)
@@ -223,7 +223,7 @@ class OfflineMediaCoordinator(
 
     fun withoutOfflineLocations(post: Post): Post = store.withoutOfflineLocations(post)
 
-    fun saveOnCollectionSave(post: Post) { enqueueOffline(AUTOMATIC_OFFLINE_OWNER, listOf(post), start = true, keepFailures = true) }
+    fun saveOnCollectionSave(post: Post) { enqueueOffline(AUTOMATIC_OFFLINE_OWNER, listOf(post), start = true, keptFailures = MAX_AUTOMATIC_KEPT_FAILURES) }
 
     private suspend fun savePost(post: Post, owner: String): Post {
         val admission = store.admit(owner)
@@ -306,5 +306,6 @@ class OfflineAwareCacheRepository(
 }
 
 const val AUTOMATIC_OFFLINE_OWNER = "saved-posts"
-private const val MAX_AUTOMATIC_OFFLINE_POSTS = 1_000
+private const val MAX_AUTOMATIC_OFFLINE_POSTS = 2_000
+private const val MAX_AUTOMATIC_KEPT_FAILURES = 1_000
 private const val OFFLINE_POST_TIMEOUT_MS = 10 * 60_000L
