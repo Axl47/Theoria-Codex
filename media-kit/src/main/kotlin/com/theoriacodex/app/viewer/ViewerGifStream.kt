@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Movie
 import android.os.SystemClock
 import com.theoriacodex.app.diagnostics.MediaDecoder
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.admission.AdmissionRole
@@ -138,20 +137,18 @@ private suspend fun streamTransfers(
     display: ViewerGifRecord,
     show: (StreamedViewerGif?) -> Unit,
 ): GifRejection {
-    val policy = ViewerGifMotionStart.policy
-    start?.motionStart = policy
     start?.decoder = MediaDecoder.STREAMING
     return stream.views.map { it.transferId }.distinctUntilChanged().transformLatest { transferId ->
-        runTransfer(stream, transferId, policy, pages, complete, start, display, show)?.let { emit(it) }
+        runTransfer(stream, transferId, pages, complete, start, display, show)?.let { emit(it) }
     }.first()
 }
 
 private suspend fun runTransfer(
-    stream: ViewerGifStream, transferId: Long, policy: MediaMotionStart, pages: StateFlow<Boolean>,
+    stream: ViewerGifStream, transferId: Long, pages: StateFlow<Boolean>,
     complete: Deferred<Result<ReadyGif>>, start: MediaStart?, display: ViewerGifRecord, show: (StreamedViewerGif?) -> Unit,
 ): GifRejection? {
     display.streaming()
-    val gif = stream.streamed(transferId, policy)
+    val gif = stream.streamed(transferId)
     val rejected = AtomicBoolean(false)
     var failed = false
     return try {
@@ -271,8 +268,8 @@ internal class ViewerGifStream(
     val view: SpoolView get() = currentView()
     val attempt: Long = ViewerGifSource.nextAttempt()
 
-    fun streamed(transferId: Long, policy: MediaMotionStart): StreamedViewerGif =
-        StreamedViewerGif(ViewerGifSource(attempt, transferId), currentView, readSpool, policy, clock)
+    fun streamed(transferId: Long): StreamedViewerGif =
+        StreamedViewerGif(ViewerGifSource(attempt, transferId), currentView, readSpool, clock)
 
     suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T =
         lease.let { active -> if (active != null) active.timingFirstBytes(start, block) else block() }

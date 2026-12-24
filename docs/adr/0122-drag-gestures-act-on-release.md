@@ -9,6 +9,7 @@ Lifting a card or swiping a triage card shows save, like and hide targets under 
 ## Decision
 
 - What the user sees highlighted is what a release acts on (`session.targetAt`); triage reads the armed targets at release, before the lifted pointer clears them. A triage drag past the commit distance with nothing hovered keeps the target last armed on that card, or else arms the default target (top Codex up, first hide tag down), through `releasePick`, the same rule the release reads; dropping back below the distance forgets it, and each card starts from the default. The edge rows follow the finger only while the drag is mostly vertical and hover nothing otherwise, so a sideways turn cannot carry a hovered target past that reset. A fling that commits from below that distance still takes the default without a highlight.
+- The commit distance is a share of the deck's shorter side, so a sideways phone needs no longer drag than an upright one.
 - Only a release commits. A cancelled drag springs back however far it went; a release that outlives its card is cancelled (`cancelRelease`) so it cannot decide for the next card.
 - Letting go on no target is each surface's call: the Viewer's hold opens the picker, a lift is a pick-up and cancels, the deck's upward swipe saves to the top suggestion. A save swiped before targets load waits for them.
 - A finger within touch slop of the pick-up hovers nothing and releasing opens the post menu. The end edge takes no hover until the first ranking arrives, since its targets shift then.

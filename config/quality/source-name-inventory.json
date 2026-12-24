@@ -9,7 +9,7 @@
   "feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchDirectGallery.kt": {"count": 1, "adr": "0139"},
   "feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFeed.kt": {"count": 1, "adr": "0080"},
   "feature-search/src/main/kotlin/com/theoriacodex/app/search/SourceFailureUiText.kt": {"count": 1, "adr": "0123"},
-  "feature-search/src/main/kotlin/com/theoriacodex/app/search/TagSuggestionStore.kt": {"count": 1, "adr": "0141"},
+  "feature-search/src/main/kotlin/com/theoriacodex/app/search/TagSuggestionStore.kt": {"count": 3, "adr": "0141"},
   "feed-kit/src/main/kotlin/com/theoriacodex/app/search/SearchCoordinator.kt": {"count": 2, "adr": "0139"},
   "feed-kit/src/main/kotlin/com/theoriacodex/app/search/SourceStatusRow.kt": {"count": 1, "adr": "0123"},
   "media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt": {"count": 3, "adr": "0074"},

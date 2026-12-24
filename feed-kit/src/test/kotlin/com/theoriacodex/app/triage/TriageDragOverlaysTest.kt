@@ -15,6 +15,7 @@ import com.theoriacodex.app.ui.components.CollectTarget
 import com.theoriacodex.app.ui.components.CollectTargetVisual
 import com.theoriacodex.app.ui.components.CollectTargetsState
 import com.theoriacodex.app.testing.countCompositions
+import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,7 +38,7 @@ class TriageDragOverlaysTest {
         MaterialTheme {
             TriageDragOverlays(
                 drag,
-                TriageTargets(save, listOf(CollectTarget("long_hair", "long hair", CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), "long_hair"))),
+                TriageTargets(save, listOf(CollectTarget("long_hair", "long hair", CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), HideTarget.Tag(SourceKey.PIXIV, "long_hair")))),
                 saveState,
                 CollectTargetsState(),
                 SwipeThresholds(commitPx = 100f, flingPx = 100f, cuePx = 10f),

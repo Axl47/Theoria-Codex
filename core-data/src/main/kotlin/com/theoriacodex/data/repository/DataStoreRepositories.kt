@@ -5,6 +5,7 @@ import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.JsonDataStore
 import com.theoriacodex.data.storage.openDecodedJsonDataStore
 import com.theoriacodex.data.storage.StateCell
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.util.UUID
@@ -57,29 +58,6 @@ internal class CellSettingsRepository(
         }
     }
 
-    override suspend fun setCacheFullImageOnSave(enabled: Boolean) {
-        updateSettings { current ->
-            current.copy(cache = current.cache.copy(cacheFullImageOnSave = enabled))
-        }
-    }
-
-    override suspend fun setResolveUnknownAnimatedDurations(enabled: Boolean) {
-        updateSettings { current ->
-            current.copy(
-                contentFilters = current.contentFilters.copy(resolveUnknownAnimatedDurations = enabled),
-            )
-        }
-    }
-
-    override suspend fun setInvertMultiImageScrollDirection(enabled: Boolean) {
-        updateSettings { current ->
-            current.copy(
-                viewer = current.viewer.copy(invertMultiImageScrollDirection = enabled),
-            )
-        }
-    }
-
-
     override suspend fun setActiveProfile(profileId: String) {
         updateSettings { current ->
             profileWriteGuard.requireProfileWritable(profileId)
@@ -126,6 +104,20 @@ internal class CellSettingsRepository(
         return mutateSettings { current ->
             profileWriteGuard.requireProfileWritable(profileId)
             RepositoryPolicies.removeBlacklistEntry(current, profileId, source, tags)
+        }
+    }
+
+    override suspend fun hideCreators(profileId: String, creators: List<CreatorProfile>): Boolean {
+        return mutateSettings { current ->
+            profileWriteGuard.requireProfileWritable(profileId)
+            RepositoryPolicies.hideCreators(current, profileId, creators)
+        }
+    }
+
+    override suspend fun unhideCreators(profileId: String, creators: List<CreatorProfile>): Boolean {
+        return mutateSettings { current ->
+            profileWriteGuard.requireProfileWritable(profileId)
+            RepositoryPolicies.unhideCreators(current, profileId, creators)
         }
     }
 

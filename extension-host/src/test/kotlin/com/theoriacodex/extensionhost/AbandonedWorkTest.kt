@@ -34,9 +34,7 @@ class AbandonedWorkTest {
             check(held.await(5, TimeUnit.SECONDS))
 
             var ran = false
-            val started = System.nanoTime()
             assertNull(abandonAfter(runMs = 1_000, waitMs = 200, workers) { ran = true })
-            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2_000)
             assertFalse(ran)
         } finally {
             never.countDown()

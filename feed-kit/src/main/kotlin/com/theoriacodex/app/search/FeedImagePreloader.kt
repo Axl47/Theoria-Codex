@@ -12,12 +12,22 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import coil.imageLoader
 import coil.request.Disposable
 import coil.request.ImageRequest
+import com.theoriacodex.app.media.MediaDeliveryActivation
+import com.theoriacodex.app.media.MediaDeliveryCandidate
+import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.mediaNetworkMeteredChanges
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
 import com.theoriacodex.app.media.spool.ProgressiveGif
+import com.theoriacodex.app.viewer.FEED_VIDEO_LOOKAHEAD_SETTLE_MS
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -38,7 +48,7 @@ internal fun FeedImagePreloadEffect(entries: List<Post?>, gridState: LazyStagger
                         (lastVisible + 1).coerceAtMost(currentEntries.size),
                         (lastVisible + 1 + PRELOAD_CARDS_AHEAD).coerceAtMost(currentEntries.size),
                     ).filterNotNull().filter { post -> considered.add(post.id) }
-                    inFlight += preloadPostPreviews(context, ahead, screenWidthPx)
+                    inFlight += preloadPostPreviews(context, ahead.filterNot(::startsAnimated), screenWidthPx)
                 }
         } finally {
             inFlight.forEach(Disposable::dispose)
@@ -46,15 +56,47 @@ internal fun FeedImagePreloadEffect(entries: List<Post?>, gridState: LazyStagger
     }
 }
 
-fun preloadPostPreviews(context: Context, posts: List<Post>, screenWidthPx: Int): List<Disposable> {
-    if (posts.isEmpty() || context.isMediaNetworkMetered()) return emptyList()
-    return posts.mapNotNull { post -> preloadRequest(context, post, screenWidthPx)?.let(context.imageLoader::enqueue) }
+@OptIn(FlowPreview::class)
+@Composable
+internal fun FeedAnimationLookaheadEffect(previews: Flow<List<Post>>, feedLoaded: Flow<Boolean>, isRateLimited: (url: String) -> Boolean) {
+    val context = LocalContext.current
+    val screenWidthPx = LocalWindowInfo.current.containerSize.width
+    LaunchedEffect(previews, feedLoaded, screenWidthPx) {
+        val done = HashSet<String>()
+        combine(previews, feedLoaded, context.mediaNetworkMeteredChanges()) { ahead, loaded, metered ->
+            ahead.takeIf { loaded && !metered }.orEmpty()
+        }.distinctUntilChanged().debounce(FEED_VIDEO_LOOKAHEAD_SETTLE_MS).collectLatest { ahead ->
+            if (ahead.isEmpty()) return@collectLatest
+            val animations = ahead.mapNotNull { post -> cardAnimation(post)?.let { post to it } }
+            done.retainAll(animations.mapTo(HashSet()) { (_, animation) -> animation.location })
+            animations.forEach { (post, animation) ->
+                if (animation.location in done || isRateLimited(animation.location)) return@forEach
+                context.imageLoader.execute(preloadRequest(context, post, animation, screenWidthPx))
+                done += animation.location
+            }
+        }
+    }
 }
 
-private fun preloadRequest(context: Context, post: Post, screenWidthPx: Int): ImageRequest? {
-    val primary = previewMediaDeliveryPlan(post).primary ?: return null
+private fun cardAnimation(post: Post): MediaDeliveryCandidate? {
+    val plan = previewMediaDeliveryPlan(post)
+    return plan.candidates.firstOrNull { it.activation == MediaDeliveryActivation.ANIMATION_UPGRADE }
+        ?: plan.primary?.takeIf { isAnimatedImageMediaRef(it.ref) }
+}
+
+private fun startsAnimated(post: Post): Boolean =
+    previewMediaDeliveryPlan(post).primary?.let { isAnimatedImageMediaRef(it.ref) } == true
+
+fun preloadPostPreviews(context: Context, posts: List<Post>, screenWidthPx: Int): List<Disposable> {
+    if (posts.isEmpty() || context.isMediaNetworkMetered()) return emptyList()
+    return posts.mapNotNull { post ->
+        previewMediaDeliveryPlan(post).primary?.let { primary -> context.imageLoader.enqueue(preloadRequest(context, post, primary, screenWidthPx)) }
+    }
+}
+
+private fun preloadRequest(context: Context, post: Post, candidate: MediaDeliveryCandidate, screenWidthPx: Int): ImageRequest {
     val decodeSize = feedPreviewDecodeSize(screenWidthPx, previewAspectRatio(post))
-    return buildFeedImageRequest(context, primary.location, post.id.source, decodeSize, progressiveGif = ProgressiveGif.FEED_PRELOAD.takeIf { isGifMediaRef(primary.ref) })
+    return buildFeedImageRequest(context, candidate.location, post.id.source, decodeSize, progressiveGif = ProgressiveGif.FEED_PRELOAD.takeIf { isGifMediaRef(candidate.ref) })
         .newBuilder()
         .setParameter(FEED_PRELOAD_PARAMETER, true, memoryCacheKey = null)
         .build()

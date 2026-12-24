@@ -1,5 +1,9 @@
 package com.theoriacodex.app.ui
 
+import androidx.compose.runtime.snapshots.Snapshot
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.testing.TestScreenHost
 import android.app.Application
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -18,9 +22,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +39,7 @@ class ScreenExitFramesTest {
 
     @Test fun `leaving a screen with the back arrow never blends it with the screen underneath (ADR 0220)`() {
         val navigation = openScreen()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         assertFramesNeverBlend("Back arrow", 30)
         assertHomeShown()
     }
@@ -58,18 +59,14 @@ class ScreenExitFramesTest {
     }
 
     @Test fun `a back gesture out of the Viewer leaves it in place instead of sliding it like a screen (ADR 0220)`() {
-        lateinit var navigation: NavHostController
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
             Box(Modifier.fillMaxSize().background(BEHIND).testTag("root")) {
-                TheoriaScreenHost(navigation, AppRoute.Home) {
-                    opaqueScreen(AppRoute.Home) { Box(Modifier.fillMaxSize().background(HOME)) }
-                    composable(AppRoute.Viewer) { Box(Modifier.fillMaxSize().background(TEXT)) }
-                }
+                TestScreenHost(navigation) { Box(Modifier.fillMaxSize().background(if (it.screen == AppScreen.Viewer) TEXT else HOME)) }
             }
         }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.navigate(AppRoute.Viewer) }
+        compose.runOnIdle { navigation.push(AppScreen.Viewer) }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         val dispatcher = compose.activity.onBackPressedDispatcher
@@ -81,26 +78,24 @@ class ScreenExitFramesTest {
             assertTrue("Gesture frame $frame moved the Viewer: $pixel", TEXT.matches(pixel))
         }
         compose.runOnIdle { dispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
         assertHomeShown()
     }
 
-    private fun openScreen(): NavHostController {
-        lateinit var navigation: NavHostController
+    private fun openScreen(): AppBackStack {
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
             MaterialTheme(colorScheme = darkColorScheme(background = SCREEN)) {
                 Box(Modifier.fillMaxSize().background(BEHIND).testTag("root")) {
-                    TheoriaScreenHost(navigation, AppRoute.Home) {
-                        opaqueScreen(AppRoute.Home) { Box(Modifier.fillMaxSize().background(HOME)) }
-                        opaqueScreen(AppRoute.Settings) {
-                            Box(Modifier.fillMaxSize()) { Box(Modifier.size(40.dp).align(Alignment.Center).background(TEXT)) }
-                        }
+                    TestScreenHost(navigation) {
+                        if (it.screen == AppScreen.Home) Box(Modifier.fillMaxSize().background(HOME))
+                        else Box(Modifier.fillMaxSize()) { Box(Modifier.size(40.dp).align(Alignment.Center).background(TEXT)) }
                     }
                 }
             }
         }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.navigate(AppRoute.Settings) }
+        compose.runOnIdle { navigation.push(AppScreen.Settings()) }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         return navigation

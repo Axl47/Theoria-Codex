@@ -158,11 +158,10 @@ class MediaTimingTest {
     }
 
     @Test
-    fun `a streamed GIF records its motion policy, decoder path and frontier stalls as numbers and enums (ADR 0227, 0238)`() {
+    fun `a streamed GIF records its decoder path and frontier stalls as numbers and enums (ADR 0227, 0238)`() {
         var now = 0L
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = RecordingTrace(), demandedAtMs = 0L)
-        start.motionStart = MediaMotionStart.INSTANT
         start.decoder = MediaDecoder.STREAMING
         now = 300L
         start.firstFrame()
@@ -177,12 +176,11 @@ class MediaTimingTest {
         start.finish()
 
         val record = log.snapshot().single()
-        assertEquals(MediaMotionStart.INSTANT, record.event.motionStart)
         assertEquals(MediaDecoder.STREAMING, record.event.decoder)
         assertEquals(2 to 450L, record.event.stallCount to record.event.stallMs)
         assertEquals(450L, record.event.firstMotionMs)
         val line = log.report()
-        listOf("firstMotion=450ms", "stalls=2/450ms", "motionStart=INSTANT", "decoder=STREAMING").forEach { assertTrue(line, it in line) }
+        listOf("firstMotion=450ms", "stalls=2/450ms", "decoder=STREAMING").forEach { assertTrue(line, it in line) }
     }
 
     @Test

@@ -72,7 +72,7 @@ class SmartCodexRuleCodecTest {
         assertEquals(listOf("cat", "dog"), rule.apply(SmartRuleEdit.AddTag("dog")).tags)
         assertEquals(rule, rule.apply(SmartRuleEdit.AddTag("cat")))
         assertEquals(emptyList<String>(), rule.apply(SmartRuleEdit.RemoveTag("cat")).tags)
-        assertEquals(null, rule.apply(SmartRuleEdit.RemoveLookAlike).lookAlike)
+        assertEquals(null, rule.apply(SmartRuleEdit.SetLookAlike(null)).lookAlike)
         val filtered = listOf(
             SmartRuleEdit.SetAnimatedOnly(true), SmartRuleEdit.SetSource(SourceKey.PIXIV),
             SmartRuleEdit.SetLanguage(CodexLanguageFilter.JAPANESE), SmartRuleEdit.SetFullColorOnly(true),

@@ -23,12 +23,14 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -358,26 +360,27 @@ class PixivUgoiraClientTest {
     fun `frames already playing outlive the loading deadline and finish decoding (ADR 0112)`() = runIo {
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         val deadlineStarted = CompletableDeferred<Unit>()
-        val firstShown = CompletableDeferred<Unit>()
+        val firstSeen = CompletableDeferred<Unit>()
         val deadlinePassed = CompletableDeferred<Unit>()
         val client = temporaryFolder.fixtureClient(
             decode = { _, _, _, publish ->
                 deadlineStarted.await()
                 publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
-                firstShown.complete(Unit)
                 deadlinePassed.await()
                 UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
             },
             firstFrameDeadline = {
                 deadlineStarted.complete(Unit)
                 withContext(NonCancellable) {
-                    firstShown.await()
+                    firstSeen.await()
                     deadlinePassed.complete(Unit)
                 }
             },
         )
 
-        val updates = client.observeLoad("slow", UgoiraSizeBucket.CARD).toList()
+        val updates = client.observeLoad("slow", UgoiraSizeBucket.CARD)
+            .onEach { if (!it.getOrThrow().isComplete) firstSeen.complete(Unit) }
+            .toList()
 
         assertEquals(listOf(1, 2), updates.map { it.getOrThrow().frames.size })
         assertTrue(updates.last().getOrThrow().isComplete)

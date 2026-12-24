@@ -27,6 +27,7 @@ import com.theoriacodex.data.repository.InMemoryReadingPositionRepository
 import com.theoriacodex.data.repository.InMemoryRecentsRepository
 import com.theoriacodex.data.repository.RecentsRepository
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
@@ -56,7 +57,7 @@ class SearchAutoplayTest {
             override fun observeWatchedPosts() = flow<Nothing> { awaitCancellation() }
         }
         val pending = SearchUiState(
-            content = SearchContentUiState(results = posts, hasExecutedSearch = true, canLoadMore = true),
+            content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, canLoadMore = true),
             restoration = SearchRestorationUiState.Restored(SearchScrollState(120, 0), 1L),
         )
         val page = SearchRequest(1L, SearchRequestKind.PAGE, pending.query.applied)

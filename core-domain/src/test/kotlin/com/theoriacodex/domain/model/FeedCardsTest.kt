@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class DistinctByFileTest {
+class FeedCardsTest {
     private fun post(source: SourceKey, id: String, hash: String? = null, picture: Long? = null, pages: Int? = null) = Post(
         id = PostId(source, id),
         preview = ImageRef(url = null, localPath = null, mime = null),
@@ -38,7 +38,7 @@ class DistinctByFileTest {
 
         assertEquals(
             listOf(SourceKey.DANBOORU to "1", SourceKey.GELBOORU to "8", SourceKey.PIXIV to "7", SourceKey.IWARA to "7"),
-            posts.distinctByFile().map { it.id.source to it.id.sourcePostId },
+            posts.foldedByFile().posts.map { it.id.source to it.id.sourcePostId },
         )
     }
 
@@ -53,7 +53,7 @@ class DistinctByFileTest {
             post(SourceKey.RULE34XXX, "5", HASH_C),
         )
 
-        assertEquals(listOf("1", "3"), posts.distinctByFile().map { it.id.sourcePostId })
+        assertEquals(listOf("1", "3"), posts.foldedByFile().posts.map { it.id.sourcePostId })
     }
 
     @Test
@@ -71,7 +71,7 @@ class DistinctByFileTest {
             post(SourceKey.GELBOORU, "7", HASH_B),
         )
 
-        assertEquals(listOf("1", "2", "3", "6"), shown.plusDistinctFiles(incoming).map { it.id.sourcePostId })
+        assertEquals(listOf("1", "2", "3", "6"), (FeedCards(shown) + incoming).posts.map { it.id.sourcePostId })
     }
 
     @Test
@@ -106,9 +106,9 @@ class DistinctByFileTest {
         val far = post(SourceKey.RULE34XXX, "5", picture = PICTURE xor 0xFFL)
         val between = post(SourceKey.GELBOORU, "6", picture = PICTURE xor 0x0FL)
 
-        val groups = listOf(kept, sameFile, samePicture, pictureTwin, far, between).groupedByFile()
+        val groups = listOf(kept, sameFile, samePicture, pictureTwin, far, between).foldedByFile()
 
-        assertEquals(listOf(kept, samePicture, far).map { it.id }, groups.kept.map { it.id })
+        assertEquals(listOf(kept, samePicture, far).map { it.id }, groups.posts.map { it.id })
         assertEquals(setOf(sameFile.id), groups.copies[kept.id])
         assertTrue(pictureTwin.id in groups.copies.getValue(samePicture.id))
         assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.copies[it].orEmpty() })
@@ -120,9 +120,9 @@ class DistinctByFileTest {
         val near = post(SourceKey.GELBOORU, "2", picture = PICTURE xor 0x0FL)
         val chained = post(SourceKey.PIXIV, "3", picture = PICTURE xor 0xFFL)
 
-        val groups = listOf(card, near, chained).groupedByFile()
+        val groups = listOf(card, near, chained).foldedByFile()
 
-        assertEquals(listOf(card.id), groups.kept.map { it.id })
+        assertEquals(listOf(card.id), groups.posts.map { it.id })
         assertEquals(setOf(near.id, chained.id), groups.copies[card.id])
         assertEquals(listOf(near, chained), groups.folded)
     }
@@ -134,7 +134,7 @@ class DistinctByFileTest {
         val rule34 = post(SourceKey.RULE34XXX, "11", HASH_A)
 
         assertEquals(HASH_A, paheal.contentHash)
-        assertEquals(listOf(paheal), listOf(paheal, rule34).distinctByFile())
+        assertEquals(listOf(paheal), listOf(paheal, rule34).foldedByFile().posts)
     }
 
     @Test
@@ -145,11 +145,11 @@ class DistinctByFileTest {
         val hitomi = gallery(SourceKey.HITOMI, "4", PICTURE xor 0b11L, pages = 22)
         val pixivWork = gallery(SourceKey.PIXIV, "5", PICTURE, pages = 3)
 
-        val groups = listOf(english, chinese, listedOnly, hitomi, pixivWork, english).groupedByFile()
+        val groups = listOf(english, chinese, listedOnly, hitomi, pixivWork, english).foldedByFile()
 
-        assertEquals(listOf("1", "2", "3", "4", "5"), groups.kept.map { it.id.sourcePostId })
+        assertEquals(listOf("1", "2", "3", "4", "5"), groups.posts.map { it.id.sourcePostId })
         assertTrue(groups.folded.isEmpty())
-        assertEquals(listOf(english, chinese), listOf(english).plusDistinctFiles(listOf(chinese, english)))
+        assertEquals(listOf(english, chinese), (FeedCards(listOf(english)) + listOf(chinese, english)).posts)
     }
 
     @Test
@@ -160,9 +160,9 @@ class DistinctByFileTest {
         val sameFileGallery = gallery(SourceKey.HITOMI, "5", PICTURE xor 0xFF00L).copy(contentHash = HASH_A)
         val sameFilePost = post(SourceKey.DANBOORU, "6", HASH_A)
 
-        val groups = listOf(danbooru, gelbooru, cover, cover, sameFilePost, sameFileGallery).groupedByFile()
+        val groups = listOf(danbooru, gelbooru, cover, cover, sameFilePost, sameFileGallery).foldedByFile()
 
-        assertEquals(listOf("1", "3", "6"), groups.kept.map { it.id.sourcePostId })
+        assertEquals(listOf("1", "3", "6"), groups.posts.map { it.id.sourcePostId })
         assertEquals(setOf(gelbooru.id), groups.copies[danbooru.id])
         assertEquals(setOf(sameFileGallery.id), groups.copies[sameFilePost.id])
     }
@@ -174,12 +174,12 @@ class DistinctByFileTest {
         val chinese = gallery(SourceKey.HITOMI, "3", PICTURE xor 0x0FL xor 0xF0L)
         val shownRepost = post(SourceKey.GELBOORU, "4", picture = PICTURE)
 
-        assertEquals(listOf(english, coverRepost, chinese), listOf(english, coverRepost, chinese).distinctByFile())
-        assertEquals(listOf(shownRepost, english), listOf(shownRepost).plusDistinctFiles(listOf(english)))
-        assertEquals(listOf(english, shownRepost), listOf(english).plusDistinctFiles(listOf(shownRepost)))
+        assertEquals(listOf(english, coverRepost, chinese), listOf(english, coverRepost, chinese).foldedByFile().posts)
+        assertEquals(listOf(shownRepost, english), (FeedCards(listOf(shownRepost)) + listOf(english)).posts)
+        assertEquals(listOf(english, shownRepost), (FeedCards(listOf(english)) + listOf(shownRepost)).posts)
         val samePageFile = post(SourceKey.DANBOORU, "5", HASH_A, picture = PICTURE xor 0xFFFFL)
-        val folded = listOf(samePageFile, english.copy(contentHash = HASH_A), coverRepost).groupedByFile()
-        assertEquals(listOf(samePageFile, coverRepost), folded.kept)
+        val folded = listOf(samePageFile, english.copy(contentHash = HASH_A), coverRepost).foldedByFile()
+        assertEquals(listOf(samePageFile, coverRepost), folded.posts)
     }
 
     @Test
@@ -190,10 +190,54 @@ class DistinctByFileTest {
         val repostCopy = post(SourceKey.GELBOORU, "4", picture = PICTURE xor 0b11L)
         val cachedCards = listOf(english)
 
-        val refreshed = cachedCards.plusDistinctFiles(listOf(english, chinese, repost, repostCopy))
+        val refreshed = (FeedCards(cachedCards) + listOf(english, chinese, repost, repostCopy)).posts
 
         assertEquals(listOf(english, chinese, repost), refreshed)
-        assertEquals(refreshed, (cachedCards + chinese + repost + repostCopy).distinctByFile())
+        assertEquals(refreshed, (cachedCards + chinese + repost + repostCopy).foldedByFile().posts)
+    }
+
+    @Test
+    fun `a snapshot replaces its own post in place, folded or not, admits nothing and keeps the listing's data (ADR 0074)`() {
+        val card = post(SourceKey.DANBOORU, "1", HASH_A).copy(commentHint = CommentHint(count = 7))
+        val copy = post(SourceKey.GELBOORU, "2", HASH_A)
+        val other = post(SourceKey.PIXIV, "3")
+        val shown = listOf(card, copy, other).foldedByFile()
+
+        val updated = shown.refreshedBy(listOf(post(SourceKey.DANBOORU, "1").copy(title = "card"), post(SourceKey.GELBOORU, "2").copy(title = "copy"),
+            post(SourceKey.IWARA, "9")))
+
+        assertEquals(FeedCards(listOf(card.copy(title = "card"), other), listOf(copy.copy(title = "copy")), shown.copies), updated)
+        assertEquals(shown, shown.refreshedBy(listOf(post(SourceKey.IWARA, "9"))))
+    }
+
+    @Test
+    fun `a post put into the feed becomes a card once, and a copy of a shown or folded file never does (ADR 0077)`() {
+        val card = post(SourceKey.DANBOORU, "1", HASH_A)
+        val copy = post(SourceKey.GELBOORU, "2", HASH_A)
+        val tail = post(SourceKey.PIXIV, "3")
+        val related = post(SourceKey.PIXIV, "4")
+        val shown = listOf(card, copy, tail).foldedByFile()
+
+        assertEquals(listOf(card, related, tail), shown.inserting(related, 1).posts)
+        assertEquals(shown, shown.inserting(card, 1))
+        assertEquals(shown, shown.inserting(copy, 1))
+        val newCopy = post(SourceKey.RULE34XXX, "5", HASH_A)
+        val inserted = shown.inserting(newCopy, 2)
+        assertEquals(listOf(card, tail), inserted.posts)
+        assertEquals(setOf(copy.id, newCopy.id), (inserted + listOf(post(SourceKey.IWARA, "6"))).copies[card.id])
+    }
+
+    @Test
+    fun `a filter shows the copy that passes it in its card's place (ADR 0248)`() {
+        val still = post(SourceKey.DANBOORU, "1", HASH_A)
+        val moving = post(SourceKey.GELBOORU, "2", HASH_A)
+        val other = post(SourceKey.PIXIV, "3")
+        val cards = listOf(still, moving, other).foldedByFile()
+
+        assertEquals(listOf(moving, other), cards.preferring { it.id == moving.id })
+        assertEquals(cards.posts, cards.preferring { it.id == still.id })
+        assertEquals(listOf(still, moving, other), cards.listed)
+        assertEquals(setOf(still.id), cards.copies[moving.id])
     }
 
     private companion object {

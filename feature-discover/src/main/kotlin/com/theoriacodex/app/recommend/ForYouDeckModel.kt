@@ -11,6 +11,7 @@ import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.triage.TriageFeedSnapshot
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
@@ -73,6 +74,7 @@ data class ForYouDeckUiState(
     val availableSources: List<SourceKey> = emptyList(),
     val selectedSources: Set<SourceKey> = emptySet(),
     val lanes: List<ForYouLaneChoice> = emptyList(),
+    val snoozed: Set<ForYouLaneDialKey> = emptySet(),
     val failures: List<SourceRunStatus> = emptyList(),
     val mix: ForYouMixState = ForYouMixState.Dealing,
     val failure: String? = null,

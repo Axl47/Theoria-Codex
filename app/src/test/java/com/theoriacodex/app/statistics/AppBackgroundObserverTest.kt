@@ -12,6 +12,9 @@ import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -61,6 +64,22 @@ class AppBackgroundObserverTest {
         runCurrent()
 
         assertEquals(listOf("usage", "flush", "backup 2000"), calls)
+    }
+
+    @Test
+    fun `an observer whose container has shut down leaves the process at its next start (ADR 0215)`() = runTest {
+        val container = CoroutineScope(backgroundScope.coroutineContext + Job())
+        val tracker = AppUsageTracker(InMemoryStatisticsRepository(), container, { 0L }, tickIntervalMs = 0L)
+        val process = ProcessLifecycle()
+        process.registry.addObserver(AppBackgroundObserver(tracker, {}, autoBackup = null, container))
+        process.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        process.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        assertEquals(1, process.registry.observerCount)
+
+        container.cancel()
+        process.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+
+        assertEquals(0, process.registry.observerCount)
     }
 
     private class ProcessLifecycle : LifecycleOwner {

@@ -53,7 +53,6 @@ internal class ScriptedMediaHost(
     @Volatile var bytes: ByteArray,
     @Volatile var etag: String? = VERSION,
     private val acceptsRanges: Boolean = true,
-    private val protocol: Protocol = Protocol.HTTP_1_1,
     private val declaresLength: Boolean = true,
     private val bytesPerSecond: Long? = null,
 ) {
@@ -152,7 +151,7 @@ internal class ScriptedMediaHost(
     private fun response(request: Request, call: Call, code: Int, body: ByteArray, pacing: Pacing, contentRange: String? = null, tag: String?) =
         Response.Builder()
             .request(request)
-            .protocol(protocol)
+            .protocol(Protocol.HTTP_1_1)
             .code(code)
             .message("")
             .header("Content-Type", "image/gif")

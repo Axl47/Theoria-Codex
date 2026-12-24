@@ -38,6 +38,10 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
     private val server = BenchMediaServer(root, bytesPerSecond = UNTHROTTLED, ttfbMs = 0L)
     private val frames = FrameStepper(compose)
     private val requests = CopyOnWriteArrayList<ImageRequest>()
+    private val appImageLoader = instrumentation.targetContext.imageLoader
+
+    @After
+    fun stopRecordingRequests() = Coil.setImageLoader(appImageLoader)
 
     @After
     fun stopServer() {
@@ -54,8 +58,7 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
 
     @Test
     fun theHoldMenuAndTheViewerDrawAnAnimatedCoverFromItsNamedStillWhileItsCardAnimates_adr_0105() {
-        val context = instrumentation.targetContext
-        Coil.setImageLoader(context.imageLoader.newBuilder().eventListener(object : EventListener {
+        Coil.setImageLoader(appImageLoader.newBuilder().eventListener(object : EventListener {
             override fun onStart(request: ImageRequest) {
                 requests += request
             }

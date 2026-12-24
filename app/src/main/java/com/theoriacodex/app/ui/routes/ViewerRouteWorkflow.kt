@@ -278,7 +278,7 @@ internal class ViewerRouteWorkflow(
         session: ViewerSession?,
     ) = withContext(NonCancellable) {
         recordings.withLock {
-            data.markViewedNewPost(post, session)
+            data.markViewedNewPost(post, session, session?.let(::feedCopies).orEmpty())
             if (recordSeriesPage(post, viewedMediaNumber, session)) return@withLock
             val activeProfileId = runCatchingPreservingCancellation {
                 data.settingsRepository.observeSettings().first().activeProfileId
@@ -341,6 +341,9 @@ internal class ViewerRouteWorkflow(
     suspend fun recordPlaybackProgress(post: Post, progress: ViewerPlaybackProgress, session: ViewerSession) {
         recordSeriesProgress(session) { recordPlaybackProgress(it, post, progress) }
     }
+
+    private fun feedCopies(session: ViewerSession): Map<PostId, Set<PostId>>? =
+        feedOwner(session.context.streamSource)?.viewerFeed?.takeIf { it.queryHash == session.context.queryHash }?.copies
 
     private fun recordSeriesPage(post: Post, page: Int, session: ViewerSession?, pageOffset: Float? = null): Boolean =
         recordSeriesProgress(session) { recordPageProgress(it, post, page, pageOffset) }

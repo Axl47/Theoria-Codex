@@ -1,6 +1,8 @@
 package com.theoriacodex.app.journeys
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
+import com.theoriacodex.app.DEVICE_WAITS_TAG
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.domain.model.Post
@@ -20,6 +23,7 @@ import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerReadingModeJourneyTest : AppJourneyFixture() {
@@ -66,6 +70,68 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
         }
     }
 
+    @Test
+    fun aFeedGalleryKeepsTwoPagesThroughARelaunch() {
+        openGallery()
+        showControlsInLandscape()
+        activate(compose.onNodeWithContentDescription("Open media overview"))
+        val spread = compose.onNodeWithText("Two pages")
+        waitFor("landscape offers a gallery two pages") { spread.isDisplayed() }
+        activate(spread)
+        activate(compose.onNodeWithContentDescription("Close media overview"))
+        waitFor("the first two pages are shown together") { pairShown() }
+
+        coldGraphRelaunch()
+        showGallery()
+        showControlsInLandscape()
+        waitFor("the pair is kept after a relaunch") { pairShown() }
+    }
+
+    @Test
+    fun aTapOnAnEdgeThatStopsASlideshowStaysOnItsPage() {
+        openGallery()
+        listOf(RIGHT_EDGE, LEFT_EDGE).forEach { edge ->
+            activate(compose.onNodeWithContentDescription("Start slideshow"))
+            waitFor("the slideshow hides the controls") { !controlsShown() }
+            tapAt(edge)
+            waitFor("the tap stops the slideshow and shows the controls") { compose.onNodeWithContentDescription("Start slideshow").isDisplayed() }
+            tapAt(CENTRE)
+            waitFor("a centre tap hides the controls") { !controlsShown() }
+            tapAt(CENTRE)
+            waitFor("the gallery is still on its first page") { compose.onNodeWithContentDescription("Page 1 of $PAGES").isDisplayed() }
+        }
+    }
+
+    @Test
+    fun aSlideshowGivesEachTwoPageSpreadOneStay() {
+        openGallery()
+        showControlsInLandscape()
+        activate(compose.onNodeWithContentDescription("Open media overview"))
+        activate(compose.onNodeWithText("Two pages"))
+        activate(compose.onNodeWithContentDescription("Close media overview"))
+        waitFor("the first two pages are shown together") { pairShown() }
+        activate(compose.onNodeWithContentDescription("Start slideshow"))
+        val turns = listOf(3, 5, 7).map { page ->
+            waitFor("the slideshow shows the spread that starts with page $page", timeoutMillis = SPREAD_WAIT_MS, clockStepMillis = CHANNEL_CLOCK_STEP_MS) {
+                compose.onNodeWithContentDescription(", page $page", substring = true).isDisplayed()
+            }
+            System.nanoTime() / 1_000_000L
+        }
+        val stays = turns.zipWithNext { from, to -> to - from }
+        Log.i(DEVICE_WAITS_TAG, "spread stays $stays ms")
+        assertTrue("a spread stays about five seconds, not ten: $stays ms", stays.all { it in 4_500L..8_500L })
+    }
+
+    private fun showControlsInLandscape() {
+        waitFor("the Viewer is open") { controlsShown() }
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitForIdle()
+        if (!controlsShown()) tapAt(CENTRE)
+        waitFor("the controls show") { controlsShown() }
+    }
+
+    private fun pairShown() = compose.onNodeWithText("1–2 / $PAGES", substring = true, useUnmergedTree = true).isDisplayed()
+
     private fun controlsShown() = compose.onNodeWithContentDescription("Back").isDisplayed()
 
     private fun tapAt(fraction: Float) {
@@ -105,6 +171,7 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
         const val CENTRE = 0.5f
         const val RIGHT_EDGE = 0.92f
         const val TAP_SETTLE_MS = 600L
+        const val SPREAD_WAIT_MS = 30_000L
         const val RECENT_SEARCH = "journey:modes"
     }
 }

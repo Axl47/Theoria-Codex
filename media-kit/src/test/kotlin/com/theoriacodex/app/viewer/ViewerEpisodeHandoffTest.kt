@@ -7,10 +7,14 @@ import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
+import com.theoriacodex.domain.model.MediaTrack
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
-import com.theoriacodex.domain.model.MediaTrack
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,9 +67,8 @@ class ViewerEpisodeHandoffTest {
     @Test fun `the next episode buffers behind the current one and plays on in the same player without asking again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two, rollsOn = false)
+        queueBuffered(lease, two)
         assertEquals(2, player.mediaItemCount)
-        until { "/two.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
         assertEquals(0, player.currentMediaItemIndex)
@@ -88,8 +91,7 @@ class ViewerEpisodeHandoffTest {
     @Test fun `an ended episode its page pauses again is still handed on, without asking for the next one again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two, rollsOn = false)
-        until { "/two.wav" in server.paths() }
+        queueBuffered(lease, two)
         player.play()
         until { !player.playWhenReady }
         val asked = server.paths()
@@ -108,10 +110,10 @@ class ViewerEpisodeHandoffTest {
     @Test fun `a track choice the next episode does not offer leaves it its own tracks, without dropping what it buffered (ADR 0228)`() {
         val lease = pool.acquire(episode("/16khz.wav"), loop = false)
         val player = lease.player
-        pool.queueNext(lease, two, rollsOn = false)
-        until { player.playbackState == Player.STATE_READY && "/two.wav" in server.paths() }
+        until { player.playbackState == Player.STATE_READY }
         val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
+        queueBuffered(lease, two)
         player.play()
         until { !player.playWhenReady }
         val asked = server.paths()
@@ -130,10 +132,10 @@ class ViewerEpisodeHandoffTest {
     @Test fun `an override for a track group the next episode shares keeps applying to it, without asking for it again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two, rollsOn = false)
-        until { player.playbackState == Player.STATE_READY && "/two.wav" in server.paths() }
+        until { player.playbackState == Player.STATE_READY }
         val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
+        queueBuffered(lease, two)
         player.play()
         until { !player.playWhenReady }
         val asked = server.paths()
@@ -172,10 +174,10 @@ class ViewerEpisodeHandoffTest {
         val second = subtitled("/two.wav")
         val lease = pool.acquire(first, loop = false)
         val player = lease.player
-        pool.queueNext(lease, second, rollsOn = false)
         until { player.playbackTracks().subtitles.isNotEmpty() && player.playbackState == Player.STATE_READY }
         player.selectSubtitle(player.playbackTracks().subtitles.single().id)
         player.setSubtitleDelay(500L)
+        queueBuffered(lease, second)
         player.play()
         until { !player.playWhenReady }
         val asked = server.paths()
@@ -376,6 +378,23 @@ class ViewerEpisodeHandoffTest {
 
     private fun dubbed(path: String, audio: String) =
         episode(path).copy(audioTracks = listOf(MediaTrack("${server.base}$audio", "Japanese")))
+
+    private fun queueBuffered(lease: VideoPlayerLease, next: VideoPlaybackRequest, rollsOn: Boolean = false) {
+        var ended = 0
+        val counter = object : AnalyticsListener {
+            override fun onLoadCompleted(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) = countNext(eventTime)
+
+            override fun onLoadCanceled(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) = countNext(eventTime)
+
+            private fun countNext(load: EventTime) {
+                if (load.windowIndex == 1) ended++
+            }
+        }
+        lease.player.addAnalyticsListener(counter)
+        pool.queueNext(lease, next, rollsOn)
+        until { ended == 1 + next.subtitles.size }
+        lease.player.removeAnalyticsListener(counter)
+    }
 
     private fun until(log: List<String> = emptyList(), condition: () -> Boolean) {
         val deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos()

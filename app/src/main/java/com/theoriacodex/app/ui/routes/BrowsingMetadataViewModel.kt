@@ -3,8 +3,8 @@ package com.theoriacodex.app.ui.routes
 import com.theoriacodex.data.repository.GalleryReadingModeRepository
 import com.theoriacodex.data.repository.InMemoryGalleryReadingModeRepository
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import kotlinx.coroutines.flow.combine
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.data.repository.AppSettings
@@ -44,6 +44,7 @@ internal data class BrowsingMetadata(
     val watchedPostIds: Set<PostId>,
     val codexPostIds: Set<PostId>,
     val galleryReadingModes: Map<PostId, GalleryReadingMode> = emptyMap(),
+    val galleryPageLayouts: Map<PostId, PageLayout> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -98,7 +99,9 @@ internal class BrowsingMetadataViewModel(
             current, mirrors.withCopies(membership.ids), mirrors.withCopies(savedIds.all), mirrors.withCopies(watchedIds),
             mirrors.withCopies(savedIds.inMadeCodices),
         )
-    }.combine(galleryReadingModes.observe()) { metadata, modes -> metadata?.copy(galleryReadingModes = modes) }.filterNotNull().flowOn(dispatcher).stateIn(scope, started, null)
+    }.combine(galleryReadingModes.observe()) { metadata, modes -> metadata?.copy(galleryReadingModes = modes) }
+        .combine(galleryReadingModes.observeLayouts()) { metadata, layouts -> metadata?.copy(galleryPageLayouts = layouts) }
+        .filterNotNull().flowOn(dispatcher).stateIn(scope, started, null)
 
     val recents = combine(
         recentsRepository.observeWatchedPosts(),

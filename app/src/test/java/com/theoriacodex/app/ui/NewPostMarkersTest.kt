@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.testing.TestScreenHost
 import android.app.Application
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.layout.Box
@@ -18,10 +21,6 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
@@ -31,6 +30,12 @@ import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.search.state.SearchQueryUiState
+import com.theoriacodex.app.search.state.SearchContentUiState
+import com.theoriacodex.app.search.SearchScreen
+import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.components.FeedDurations
@@ -46,6 +51,7 @@ import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -91,16 +97,17 @@ class NewPostMarkersTest {
                 SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = posts.map { it.id.markKey() }, checkedAtEpochMs = 1)))
             }
         }
-        lateinit var navigation: NavHostController
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "library") {
-                composable("library") { Text("library") }
-                composable("collection") { Collection(data) }
-                composable("viewer") { Text("viewer") }
+            if (show.value) TestScreenHost(navigation) {
+                when (it.screen) {
+                    AppScreen.Home -> Text("library")
+                    AppScreen.Viewer -> Text("viewer")
+                    else -> Collection(data)
+                }
             }
         }
-        compose.runOnIdle { navigation.navigate("collection") }
+        compose.runOnIdle { navigation.push(AppScreen.CreatorProfile) }
         awaitText("new: a, b, c, d, e, f")
         awaitLiveNewPosts(data, "c", "d", "e", "f")
 
@@ -108,17 +115,17 @@ class NewPostMarkersTest {
         awaitLiveNewPosts(data, "e", "f")
         compose.onNodeWithText("new: a, b, c, d, e, f").assertExists()
 
-        compose.runOnIdle { navigation.navigate("viewer") }
+        compose.runOnIdle { navigation.push(AppScreen.Viewer) }
         runBlocking {
             data.markViewedNewPost(posts[5], ViewerSession(posts, launchedFrom(FOLLOWED_CODEX_ID)))
             data.markViewedNewPost(posts[4], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID)))
         }
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         awaitText("new: a, b, c, d, f")
 
         compose.runOnIdle {
-            navigation.popBackStack()
-            navigation.navigate("collection")
+            navigation.pop()
+            navigation.push(AppScreen.CreatorProfile)
         }
         awaitText("new: none")
     }
@@ -132,7 +139,7 @@ class NewPostMarkersTest {
             }
             data.markViewedNewPost(posts[5], ViewerSession(posts, ViewerLaunchContext("search", 0, ViewerStreamSource.SEARCH, 0)))
             assertEquals(posts.take(5).map { it.id.markKey() }, liveNewPosts(data))
-            assertEquals(emptyMap<String, Set<String>>(), data.viewedNewPosts.value)
+            assertEquals(mapOf("search" to setOf(posts[5].id)), data.seenPosts.opened.value)
         }
     }
 
@@ -146,14 +153,11 @@ class NewPostMarkersTest {
                 SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[0].id.markKey()), checkedAtEpochMs = 1)))
             }
             data.settingsRepository.updateSettings { current ->
-                current.copy(followedCreators = listOf(FollowedCreator(followed, "a", latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1)))
+                current.copy(followedCreators = listOf(FollowedCreator(followed, "a", NewPostMarks(latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1))))
             }
         }
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data) }
         }
         awaitText("new: a")
 
@@ -175,10 +179,7 @@ class NewPostMarkersTest {
             }
         }
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data, cards, copies) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data, cards, copies) }
         }
         awaitText("new: a")
         awaitLiveNewPosts(data)
@@ -194,7 +195,6 @@ class NewPostMarkersTest {
             val copies = mapOf(posts[0].id to setOf(posts[1].id, posts[2].id))
             data.markViewedNewPost(posts[0], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID), foldedCopies = copies))
             assertEquals(posts.drop(3).map { it.id.markKey() }, liveNewPosts(data))
-            assertEquals(posts.take(3).mapTo(mutableSetOf()) { it.id.markKey() }, data.viewedNewPosts.value[SAVED_SEARCHES_CODEX_ID])
         }
     }
 
@@ -209,10 +209,7 @@ class NewPostMarkersTest {
             }
         }
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data, cards, copies.value) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data, cards, copies.value) }
         }
         awaitText("new: a")
         runBlocking { data.markViewedNewPost(posts[0], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID))) }
@@ -220,6 +217,77 @@ class NewPostMarkersTest {
         copies.value = mapOf(posts[0].id to setOf(posts[1].id))
         compose.waitForIdle()
         compose.onNodeWithText("new: none").assertExists()
+    }
+
+    @Test
+    fun `scrolling a Search card clears every copy the search folded into it, wherever it is new (ADR 0019, 0248)`() {
+        val data = graph.data
+        val card = posts[0]
+        val copies = mapOf(card.id to setOf(posts[1].id))
+        runBlocking {
+            val id = saveSearch()
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[1].id.markKey()), checkedAtEpochMs = 1)))
+            }
+        }
+        val state = SearchUiState(
+            query = SearchQueryUiState(appliedQueryHash = "query"),
+            content = SearchContentUiState(cards = FeedCards(listOf(card), copies = copies), hasExecutedSearch = true),
+            restoration = SearchRestorationUiState.Restored(),
+        )
+        compose.setContent {
+            if (show.value) {
+                val seen = rememberNewPostsSeen(data)
+                val newPosts = remember(seen) { seen.forCopies(state.content.cards.copies) }
+                SearchScreen(
+                    state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
+                    recoverPostMedia = { _, _ -> null },
+                    newPostIds = remember(newPosts) { newPosts.among(state.content.results) }, onNewPostsSeen = newPosts.onSeen,
+                )
+            }
+        }
+        awaitLiveNewPosts(data)
+    }
+
+    @Test
+    fun `a card only the Viewer showed clears a copy a later page folds into it, in the Viewer and in the grid (ADR 0019)`() {
+        val data = graph.data
+        val session = ViewerSession(posts, ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0))
+        val id = runBlocking { saveSearch() }
+        fun marks() = runBlocking {
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[1].id.markKey()), checkedAtEpochMs = 1)))
+            }
+        }
+        marks()
+        runBlocking {
+            data.markViewedNewPost(posts[5], session)
+            data.markViewedNewPost(posts[4], session, feedCopies = mapOf(posts[5].id to setOf(posts[1].id)))
+            assertEquals(emptyList<String>(), liveNewPosts(data))
+        }
+
+        marks()
+        compose.setContent {
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data, listOf(posts[0], posts[2], posts[3], posts[4], posts[5]), mapOf(posts[5].id to setOf(posts[1].id))) }
+        }
+        awaitLiveNewPosts(data)
+    }
+
+    @Test
+    fun `a card scrolled past while nothing is new counts as seen where a search only listed it when it began (ADR 0019)`() {
+        val data = graph.data
+        runBlocking {
+            val id = saveSearch()
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(checkedAtEpochMs = 1).listed(listOf(posts[0], posts[5]).map { it.id.markKey() })))
+            }
+        }
+        compose.setContent {
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data) }
+        }
+        compose.waitUntilSettled(10_000) {
+            runBlocking { data.uiRestoreRepository.observeSavedSearchNewPosts().first() }.marks.values.single().baselinePostIds == listOf(posts[5].id.markKey())
+        }
     }
 
     private suspend fun saveSearch(): String {
@@ -237,13 +305,13 @@ class NewPostMarkersTest {
             data, SAVED_SEARCHES_CODEX_ID, copies,
             SavedMarks(
                 mapOf(SAVED_SEARCHES_CODEX_ID to news.marks.values.flatMapTo(mutableSetOf()) { it.newPostIds }),
-                news.marks.values.flatMapTo(mutableSetOf()) { it.seenPostIds },
+                news.marks.values.flatMapTo(mutableSetOf()) { it.knownPostIds },
             ),
         )
         val feed = rememberFeedView("new-post-markers", cards, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
         val grid = rememberLazyStaggeredGridState()
         val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID, copies))
-        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen)
+        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen, copies)
         Column {
             Text("new: " + cards.filter { it.id in marks.newCards(cards.map(Post::id)) }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->

@@ -1,15 +1,6 @@
 package com.theoriacodex.app.feed
 
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.distinctByFile
 import com.theoriacodex.domain.orchestration.SourceRunStatus
-
-fun mergeFeedPosts(existing: List<Post>, incoming: List<Post>): List<Post> {
-    if (incoming.isEmpty()) return existing
-    val byId = LinkedHashMap(existing.associateBy(Post::id))
-    incoming.forEach { post -> byId[post.id] = post }
-    return byId.values.distinctByFile()
-}
 
 fun mergeFeedStatuses(previous: List<SourceRunStatus>, incoming: List<SourceRunStatus>): List<SourceRunStatus> =
     (previous.associateBy(SourceRunStatus::source) + incoming.associateBy(SourceRunStatus::source))

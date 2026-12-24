@@ -5,6 +5,7 @@ import com.theoriacodex.app.media.animatedDurationMs
 import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.domain.model.DateRange
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.MediaFilter
@@ -64,6 +65,10 @@ fun filterSearchResults(
     }
 }
 
+fun FeedCards.under(filters: SearchVisibilityFilters): List<Post> =
+    if (!filters.animatedOnly && filters.animatedDurationRange.isFullRange) posts
+    else preferring { post -> filters.animatedDurationRange.mayHold(post) && (!filters.animatedOnly || matchesAnimatedFilter(post)) }
+
 val Query.hidesStillsOnPhone: Boolean
     get() = media == MediaFilter.ANIMATED && mode != QueryMode.Source(SourceKey.NHENTAI)
 
@@ -71,7 +76,7 @@ fun List<Post>.keptByMedia(query: Query): List<Post> = if (query.hidesStillsOnPh
 
 private val ANIMATED_TAG_MARKERS = listOf("video", "animated", "animation", "animated_gif", "animated_image", "gif")
 
-private fun matchesAnimatedFilter(post: Post): Boolean =
+internal fun matchesAnimatedFilter(post: Post): Boolean =
     isAnimatedPost(post) || post.rawTags.any(::isAnimatedTag) || post.canonicalTags.any(::isAnimatedTag)
 
 private fun isAnimatedTag(tag: String): Boolean = ANIMATED_TAG_MARKERS.any { it.equals(tag, ignoreCase = true) }

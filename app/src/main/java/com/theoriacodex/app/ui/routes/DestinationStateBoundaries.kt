@@ -1,9 +1,11 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.settings.SettingsLink
 import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.domain.adapter.CreatorBrowsing
+import com.theoriacodex.domain.model.PageLayout
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -75,11 +77,11 @@ internal data class BrowsingDestinationState(
     val availableSources: Set<SourceKey>,
     val creatorBrowsing: CreatorBrowsing,
     val likedPostIds: Set<PostId>,
-    val activeProfileLikesCount: Int,
     val favoriteTags: List<FavoriteTagEntry>,
     val savedPostIds: Set<PostId>,
     val watchedPostIds: Set<PostId>,
     val galleryReadingModes: Map<PostId, GalleryReadingMode> = emptyMap(),
+    val galleryPageLayouts: Map<PostId, PageLayout> = emptyMap(),
 ) {
     fun feedMarks(pendingLikes: Set<PostId> = emptySet()) = FeedMarks(likedPostIds, savedPostIds, watchedPostIds, pendingLikes)
 }
@@ -92,7 +94,6 @@ internal data class RecentsDestinationState(
 )
 
 internal data class CodexDestinationState(
-    val allCodices: List<Codex>,
     val visibleCodices: List<Codex>,
     val activeProfile: RecommendationProfile,
     val itemCounts: Map<String, Int>,
@@ -117,7 +118,6 @@ internal data class CodexDetailDestinationState(
     val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
     val newPostIds: Set<PostId> = emptySet(),
-    val newCardCount: Int = 0,
     val copies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
@@ -165,13 +165,13 @@ internal fun BrowsingDestinationStateBoundary(
             sources.registry.creatorBrowsing(available)
         },
         likedPostIds = metadata.likedPostIds,
-        activeProfileLikesCount = metadata.likedPostIds.size,
         favoriteTags = remember(settings.favoriteTagsByProfile, activeProfile.profileId) {
             settings.favoriteTagsByProfile[activeProfile.profileId].orEmpty()
         },
         savedPostIds = metadata.savedPostIds,
         watchedPostIds = metadata.watchedPostIds,
         galleryReadingModes = metadata.galleryReadingModes,
+        galleryPageLayouts = metadata.galleryPageLayouts,
     ))
 }
 
@@ -256,7 +256,6 @@ internal fun CodexDestinationStateBoundary(
         }
         content(
             CodexDestinationState(
-                allCodices = codices,
                 visibleCodices = visible,
                 activeProfile = profile,
                 itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedUnitCount()) +
@@ -414,7 +413,7 @@ internal fun SaveToCodexDestinationStateBoundary(
 }
 
 @Composable
-internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, host: SettingsHost) {
+internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, link: SettingsLink, host: SettingsHost) {
     val state = owner.state.collectAsStateWithLifecycle()
     val statistics = owner.statistics.collectAsStateWithLifecycle()
     val wrappedState = owner.wrappedEntry.collectAsStateWithLifecycle()
@@ -422,7 +421,7 @@ internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, host: Se
         StatsWrappedEntry(wrappedState.value, owner::loadWrappedRecap, owner::loadYearShareBundle)
     }
     DestinationStateBoundary(state) {
-        SettingsScreen(state = it, onAction = owner::onAction, statistics = statistics.value, wrapped = wrapped, host = host)
+        SettingsScreen(state = it, onAction = owner::onAction, link = link, statistics = statistics.value, wrapped = wrapped, host = host)
     }
 }
 

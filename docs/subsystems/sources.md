@@ -106,10 +106,10 @@ Adding a custom site:
 - Source requests lift OkHttp's per-host limit so a burst to one host is not serialized, only GETs are retried, ranged
   requests ask for identity encoding, cancellation disconnects off the caller's thread, and stray runtime exceptions
   become IO failures. [0051](../adr/0051-source-http-transport.md)
-- A 429 is never retried: it becomes a rate limit on the host, and on its subdomains when a source owns it, lifted only by time, during which
+- A 429 is never retried: it becomes a rate limit on the host, and on its subdomains when a source owns it, lifted by time, or by a site test the user starts that the site answers without a 429, during which
   every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
   opens whose address is known still load. Source clients record a 429 as they settle it, and one met past a redirect
-  under the host that answered; media, warm-up, extension and Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
+  under the host that answered; media (not a card's own retry, ADR 0301), warm-up, extension and Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)
 
@@ -186,7 +186,7 @@ Adding a custom site:
 - The Pixiv PKCE attempt is stored encrypted until its callback is consumed.
 - A verified built-in site's browser agent is kept per host (`BuiltInAgentStore`); cookies stay in the WebView's store,
   and `SiteCookieBridge.forget` drops a removed site's.
-- Active rate limits (host and expiry) are kept in no-backup storage and restored before any startup source request, with
+- Active rate limits (host, expiry and whether subdomains count) are kept in no-backup storage and restored before any startup source request, with
   their original expiry (`persistRateLimits`). [0315](../adr/0315-rate-limits-survive-restart.md)
 - Not saved: other outages, challenge state, latched fork quirks, and Hitomi's page tokens and caches.
 

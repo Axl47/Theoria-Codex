@@ -43,6 +43,7 @@ import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
 import com.theoriacodex.app.media.MediaDurationState
 import com.theoriacodex.app.search.filterSearchResults
+import com.theoriacodex.app.search.under
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
@@ -124,7 +125,7 @@ internal data class ViewerRouteLiveSourceState(
         val snapshot = matching(session) ?: return null
         val appliesSavedAndLikedPolicy = source != ViewerStreamSource.FOR_YOU
         return filterSearchResults(
-            results = snapshot.results,
+            results = snapshot.cards.under(session.searchVisibilityFilters),
             filters = session.searchVisibilityFilters,
             likedPostIds = if (appliesSavedAndLikedPolicy) likedPostIds else emptySet(),
             retainedLikedPostIds = snapshot.retainedLikedPostIds,
@@ -170,6 +171,7 @@ internal fun ViewerRoute(
     effectCallbacks: ViewerRouteEffectCallbacks,
     screenCallbacks: ViewerScreenCallbacks,
     onOwnerChanged: (ViewerViewModel?) -> Unit = {},
+    seriesConfig: @Composable (ViewerViewModel, ViewerScreenConfig) -> ViewerScreenConfig = { _, base -> base },
     level: ViewerLevel = ViewerLevel.Root,
     returnEntryId: String? = null,
 ) {
@@ -222,7 +224,7 @@ internal fun ViewerRoute(
         uiState = viewerState,
         chrome = viewerChrome,
         host = rememberViewerScreenHost(viewerOwner, durationOwner.takeUnless { seriesSession }, screenCallbacks, latestDependencies, latestEffectCallbacks, routeScope),
-        config = config,
+        config = seriesConfig(viewerOwner, config),
         saveToCodexQuery = activeSession?.saveQuery,
         saveFromForYou = activeSession?.context?.streamSource == ViewerStreamSource.FOR_YOU,
         canLoadMoreFromSource = activeSession?.liveSearchBinding == true && sourceState?.canLoadMore == true,
@@ -311,8 +313,8 @@ private fun rememberViewerScreenHost(
             callbacks.onGoToSearch()
         },
         onOpenCreatorFallback = callbacks.onOpenCreatorFallback,
-        onGalleryReadingModeSelected = callbacks.onGalleryReadingModeSelected,
-        onPageLayoutSelected = callbacks.onPageLayoutSelected,
+        onGalleryReadingModeSelected = { post, mode -> callbacks.onGalleryReadingModeSelected(viewerOwner.session.value, post, mode) },
+        onPageLayoutSelected = { post, layout -> callbacks.onPageLayoutSelected(viewerOwner.session.value, post, layout) },
         onRequestMediaRecovery = object : ViewerMediaRecoveryRequest {
             override fun ask(post: Post, failedMedia: ImageRef) {
                 routeScope.launch { recoverAndApplyMedia(viewerOwner, post, failedMedia, latestEffectCallbacks.value) }

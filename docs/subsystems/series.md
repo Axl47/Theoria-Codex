@@ -112,7 +112,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   [0287](../adr/0287-followed-checks-read-one-projection.md)
 - A listing reports new entries only against a stored list it matches, or on a first listing those dated after the
   follow, else (or when its addresses change grouping) it is a baseline. A new address continues a dropped entry
-  only when its release, or across groupings its address in a season, is unambiguous; one source stores in order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
+  only when its release, or across groupings its address in a season, is unambiguous, and then answers for the old one; one source stores in order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md) [0256](../adr/0256-anime-seasons.md)
 - Memos are stored as the source gave them and handed back; one over `MAX_MEMO_LENGTH` is stored empty. A listing
   without a memo keeps the stored one, an empty memo clears it, and details only add.
   [0064](../adr/0064-extension-source-state.md)
@@ -142,8 +142,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   source switch still owes, settled at the next start if the app dies mid-switch.
   [0027](../adr/0027-series-download-queue.md) [0292](../adr/0292-extension-health-stored.md)
 - Two lanes share one worker, one entry at a time. The automatic lane waits for an unmetered network, and stops,
-  keeping its entry, when the user's lane has work. [0191](../adr/0191-series-background-work.md)
-  [0298](../adr/0298-episode-saves-resume-across-runs.md)
+  keeping its entry, when the user's lane has work; an entry the user asks for moves to theirs. [0027](../adr/0027-series-download-queue.md)
+  [0191](../adr/0191-series-background-work.md) [0298](../adr/0298-episode-saves-resume-across-runs.md) The Downloads sheet lists both in run order.
 - An interrupted episode keeps its finished files and resumes only onto the same rendition or the same bytes. The queue
   owns that partial and deletes it when the entry leaves; queue mutations finish even if their caller is cancelled.
   [0298](../adr/0298-episode-saves-resume-across-runs.md) [0027](../adr/0027-series-download-queue.md)
@@ -229,7 +229,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
   `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `movedEntries`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,
-  `decodeTachiyomiBackup`, `SeriesDownloads`, `MAX_HOLDS`, `MAX_HELD`, `EpisodeDownloads`, `EpisodeTracks`,
+  `decodeTachiyomiBackup`, `SeriesDownloads`, `SeriesDownloadQueue`, `MAX_HOLDS`, `MAX_HELD`, `EpisodeDownloads`, `EpisodeTracks`,
   `PartialSave`, `offlineEntryMedia`, `SeriesTransport`, `NewPostMarks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/checks/`: `UnitAlerts`, `UnitAlerts.announce`, `seriesUnits`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`,

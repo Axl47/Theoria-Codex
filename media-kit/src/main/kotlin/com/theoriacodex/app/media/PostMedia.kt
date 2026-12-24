@@ -7,6 +7,8 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.SeriesKind
+import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.sources.gelbooru.normalizeGelbooruMediaUrl
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
@@ -119,8 +121,11 @@ fun HostOutageTracker.holdsMotion(post: Post): Boolean =
 val Post.fileComesFromDetails: Boolean
     get() = full?.hasAnyLocation() != true && (isVideo || (durationMs ?: 0L) > 0L)
 
+val Post.isEpisode: Boolean
+    get() = id.source.seriesKind == SeriesKind.ANIME
+
 val Post.awaitsVideoStream: Boolean
-    get() = media.isEmpty() && fileComesFromDetails
+    get() = media.isEmpty() && (isEpisode || fileComesFromDetails)
 
 fun postDownloadMediaCandidate(post: Post): PostMediaCandidate? {
     return post.orderedPlayableRefs().firstNotNullOfOrNull { ref ->

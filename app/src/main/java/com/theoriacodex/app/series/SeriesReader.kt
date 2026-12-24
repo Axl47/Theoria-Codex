@@ -32,6 +32,7 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.missingChapters
+import com.theoriacodex.domain.series.numberedByVolume
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.seriesReadingMode
 import com.theoriacodex.domain.series.title
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,8 +73,9 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     ): ViewerSession? {
         val stored = series.repository.series(id) ?: return null
         val listed = series.repository.entries(id)
-        val entries = listed.readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
-        val start = entries.indexOfFirst { it.entry.address == entryAddress }.takeIf { it >= 0 } ?: return null
+        val opened = series.repository.listedEntry(id, entryAddress)?.entry?.address ?: return null
+        val entries = listed.readingChapters(stored, anchor = opened, present = series.downloads.downloaded(id)).map { it.entry }
+        val start = entries.indexOfFirst { it.entry.address == opened }.takeIf { it >= 0 } ?: return null
         val explicitStart = sessionId == null || forcePeek
         val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))
         val context = ViewerLaunchContext(seriesQueryHash(id, trackProgress), start, ViewerStreamSource.SERIES, scrollOffsetHint = 0)
@@ -145,7 +148,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                         episodePost(stored.series, entry.entry, cover, media.streams).also { check(it.media.isNotEmpty()) { NO_STREAM } }
                     }
                 }
-            },
+            }.map { post -> post?.copy(id = postId) },
         )
     }
 
@@ -208,30 +211,29 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         }
     }
 
-    fun readingMode(session: ViewerSession): Flow<GalleryReadingMode> {
-        val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
-        return series.repository.observeSeries(id).mapNotNull { it?.readingModeOrGuess() }
-    }
-
-    fun pageLayout(session: ViewerSession): Flow<PageLayout> {
-        val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
-        return series.repository.observeSeries(id).mapNotNull { row -> row?.let { it.pageLayout ?: PageLayout.SINGLE } }
-    }
-
-    private fun failureKinds(error: Throwable): String = generateSequence(error) { it.cause }.take(MAX_CAUSES).joinToString(" < ") { cause ->
-        cause.javaClass.simpleName + ((cause as? SourceAdapterException)?.let { "(${it.reason})" } ?: "")
+    fun choices(session: ViewerSession): Flow<SeriesChoices> {
+        val seed = session.seriesChoices() ?: return emptyFlow()
+        val id = seriesIdOf(session.context.queryHash) ?: return flowOf(seed)
+        return series.repository.observeSeries(id)
+            .mapNotNull { row -> row?.let { seed.copy(mode = it.readingModeOrGuess(), layout = it.pageLayout ?: PageLayout.SINGLE) } }
+            .onStart { emit(seed) }
     }
 
     private suspend fun source(key: SourceKey) =
         checkNotNull(series.source(key)) { "The extension for this series is not installed" }
 }
 
+internal fun failureKinds(error: Throwable): String = generateSequence(error) { it.cause }.take(MAX_CAUSES).joinToString(" < ") { cause ->
+    cause.javaClass.simpleName + ((cause as? SourceAdapterException)?.let { "(${it.reason})" } ?: "")
+}
+
 private fun viewerChapters(source: SourceKey, chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>): Map<PostId, ViewerChapter> {
     val numbers = listed.mapNotNull { it.entry.number }
     var previous: Float? = null
     return chapters.map { chapter ->
-        val missing = missingChapters(previous, chapter.entry.number, numbers)
-        previous = chapter.entry.number?.takeIf { it.isFinite() && it >= 0f } ?: previous
+        val number = chapter.entry.number.takeUnless { chapter.entry.numberedByVolume }
+        val missing = missingChapters(previous, number, numbers)
+        previous = if (chapter.entry.numberedByVolume) null else number?.takeIf { it.isFinite() && it >= 0f } ?: previous
         PostId(source, chapter.entry.address) to ViewerChapter(chapter.entry.title, missing)
     }.toMap()
 }

@@ -24,7 +24,7 @@ class ViewerPrefetchPlannerTest {
 
         assertEquals(
             listOf(flattened[4], flattened[5], flattened[6], flattened[2], flattened[1], flattened[0]),
-            planAdjacentViewerPrefetch(pages, current = flattened[3]),
+            neighbours(pages, current = flattened[3]),
         )
     }
 
@@ -33,12 +33,12 @@ class ViewerPrefetchPlannerTest {
         val pages = pages(mediaCounts = listOf(2, 3, 2))
         val flattened = pages.flatMap { page -> page.media.map { media -> media.key } }
 
-        assertEquals(flattened.slice(1..3), planAdjacentViewerPrefetch(pages, flattened.first()))
+        assertEquals(flattened.slice(1..3), neighbours(pages, flattened.first()))
         assertEquals(
             listOf(flattened[5], flattened[4], flattened[3]),
-            planAdjacentViewerPrefetch(pages, flattened.last()),
+            neighbours(pages, flattened.last()),
         )
-        assertTrue(planAdjacentViewerPrefetch(pages, flattened.first()).none { it == flattened.first() })
+        assertTrue(neighbours(pages, flattened.first()).none { it == flattened.first() })
     }
 
     @Test
@@ -46,27 +46,19 @@ class ViewerPrefetchPlannerTest {
         val pages = pages(mediaCounts = listOf(2, 2))
         val unknown = ViewerMediaKey(PostId(SourceKey.PIXIV, "missing"), 0)
 
-        assertTrue(planAdjacentViewerPrefetch(pages, current = unknown).isEmpty())
-        assertTrue(planAdjacentViewerPrefetch(pages, current = null).isEmpty())
+        assertTrue(neighbours(pages, current = unknown).isEmpty())
+        assertTrue(neighbours(pages, current = null).isEmpty())
     }
 
     @Test
     fun `duplicate canonical media keys are returned only once`() {
         val original = pages(mediaCounts = listOf(2, 2))
         val repeatedPost = original.first().copy(
-            media = original.first().media + original.last().media + original.last().media,
+            media = original.first().media + original.last().media.first() + original.last().media,
         )
         val current = repeatedPost.media.first().key
 
-        val planned = planAdjacentViewerPrefetch(
-            pages = listOf(repeatedPost),
-            current = current,
-            leftCount = 6,
-            rightCount = 6,
-        )
-
-        assertEquals(planned.distinct(), planned)
-        assertTrue(current !in planned)
+        assertEquals(listOf(repeatedPost.media[1].key, repeatedPost.media[2].key), neighbours(listOf(repeatedPost), current))
     }
 
     @Test
@@ -80,7 +72,7 @@ class ViewerPrefetchPlannerTest {
 
             assertEquals(
                 listOf(flattened[4], flattened[5], flattened[2], flattened[1]),
-                planAdjacentViewerPrefetch(pages, current = flattened[3]),
+                neighbours(pages, current = flattened[3]),
             )
         }
     }
@@ -138,6 +130,9 @@ class ViewerPrefetchPlannerTest {
         assertEquals("A", nextLabel(listOf("A", "B"), ViewerEpisodeChoice()))
         assertEquals(null, viewerPrefetchAction(pages(listOf(1, 1)), pages(listOf(1, 1))[0].media[0].key, null, picked).requests.single().streamLabel)
     }
+
+    private fun neighbours(pages: List<ViewerPageState>, current: ViewerMediaKey?) =
+        viewerPrefetchAction(pages, current, swipeTarget = null).requests.map { it.key }
 
     private fun pages(
         mediaCounts: List<Int>,

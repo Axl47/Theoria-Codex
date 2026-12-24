@@ -28,15 +28,8 @@ private fun List<ViewerPageState>.screens(pageLayout: (ViewerPageState) -> PageL
 private fun List<List<ViewerMediaState>>.screenOf(key: ViewerMediaKey): Int =
     indexOfFirst { screen -> screen.any { media -> media.key == key } }
 
-internal fun planAdjacentViewerPrefetch(
-    pages: List<ViewerPageState>,
-    current: ViewerMediaKey?,
-    leftCount: Int = VIEWER_PREFETCH_LEFT_COUNT,
-    rightCount: Int = VIEWER_PREFETCH_RIGHT_COUNT,
-): List<ViewerMediaKey> = pages.screens { PageLayout.SINGLE }.neighboursOf(current, leftCount, rightCount)
-
-private fun List<List<ViewerMediaState>>.neighboursOf(current: ViewerMediaKey?, leftCount: Int, rightCount: Int): List<ViewerMediaKey> {
-    if (current == null || leftCount < 0 || rightCount < 0) return emptyList()
+private fun List<List<ViewerMediaState>>.neighboursOf(current: ViewerMediaKey?, rightCount: Int): List<ViewerMediaKey> {
+    if (current == null) return emptyList()
     val currentScreen = screenOf(current)
     if (currentScreen < 0) return emptyList()
 
@@ -47,7 +40,7 @@ private fun List<List<ViewerMediaState>>.neighboursOf(current: ViewerMediaKey?, 
 
     return buildList {
         for (offset in 1..rightCount) addAll(neighbours(offset))
-        for (offset in 1..leftCount) addAll(neighbours(-offset))
+        for (offset in 1..VIEWER_PREFETCH_LEFT_COUNT) addAll(neighbours(-offset))
     }.distinct()
 }
 
@@ -68,7 +61,7 @@ fun viewerPrefetchAction(
     val vertical = current?.let(::pageWidthPx) != null
     val rightCount = if (vertical) VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT else VIEWER_PREFETCH_RIGHT_COUNT
     val targets = swipeTarget?.let { target -> screens.getOrNull(screens.screenOf(target))?.map(ViewerMediaState::key) ?: listOf(target) }
-    val keys = (targets.orEmpty() + screens.neighboursOf(current, VIEWER_PREFETCH_LEFT_COUNT, rightCount)).distinct()
+    val keys = (targets.orEmpty() + screens.neighboursOf(current, rightCount)).distinct()
     return ViewerAction.QueuePrefetch(
         keys.map { key ->
             val screen = screens.screenOf(key)

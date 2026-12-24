@@ -274,9 +274,10 @@ _DECLARATION_LINES = tuple(
 _JAVA_ANNOTATION = re.compile(r"@\s*[A-Za-z_][\w.]*\s*")
 _JAVA_INTERFACE = re.compile(r"\binterface\b")
 _JAVA_MEMBER_CODE = re.compile(r"\b(?:default|static)\b")
+_JAVA_NAME = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*(?![\w$.])")
 _JAVA_CONST_FIELD = re.compile(
     r"^\s*(?:(?:public|final)\s+)*(?:String|boolean|byte|short|int|long|char|float|double)\s+"
-    r"[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*"
+    r"([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*"
     r"(?:(?:\s*[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?))"
     r"(?:\s*(?:\+|-|\*|/|%|\||&|\^|<<|>>|>>>)\s*"
     r"[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?))*)\s*$"
@@ -289,9 +290,17 @@ def _java_interface_fields_are_constant(code: str) -> bool:
     if open_brace < 0 or close_brace <= open_brace:
         return False
     body = code[open_brace + 1 : close_brace]
+    constants: set[str] = set()
     for statement in body.split(";"):
-        if "=" in statement and _JAVA_CONST_FIELD.fullmatch(statement) is None:
+        declaration, equals, value = statement.partition("=")
+        if not equals:
+            continue
+        # A constant of this interface declared further up is itself compile-time, so it reads as a literal.
+        value = _JAVA_NAME.sub(lambda name: '""' if name[0] in constants else name[0], value)
+        field = _JAVA_CONST_FIELD.fullmatch(declaration + equals + value)
+        if field is None:
             return False
+        constants.add(field[1])
     return True
 
 

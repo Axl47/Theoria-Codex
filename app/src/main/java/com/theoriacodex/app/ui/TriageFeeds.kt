@@ -14,22 +14,25 @@ import com.theoriacodex.app.recommend.trainingTagsFor
 import com.theoriacodex.app.related.ViewerFeedOwner
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.search.state.SearchAction
-import com.theoriacodex.app.triage.HiddenTag
+import com.theoriacodex.app.search.under
+import com.theoriacodex.app.triage.HideRules
+import com.theoriacodex.app.triage.HideTarget
 import com.theoriacodex.app.triage.TriageActions
 import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.triage.TriageFeedSnapshot
 import com.theoriacodex.app.triage.TriageRemoval
 import com.theoriacodex.app.triage.TriageReversal
+import com.theoriacodex.app.triage.hideRules
 import com.theoriacodex.app.triage.settled
 import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +49,7 @@ import kotlinx.coroutines.withContext
 internal class SeededTriageFeed(
     override val snapshots: Flow<TriageFeedSnapshot>,
     val candidates: Flow<List<Post>>,
+    override val ofCreator: Boolean = false,
     private val nextPage: () -> Unit,
     private val retry: () -> Unit = {},
 ) : TriageFeed {
@@ -56,7 +60,7 @@ internal class SeededTriageFeed(
 internal fun TheoriaShell.triageFeed(request: TriageRequest, seed: TriageSeed, search: SearchScope): SeededTriageFeed? = when (request.source) {
     ViewerStreamSource.SEARCH, ViewerStreamSource.CREATOR_PROFILE ->
         routes.feed(request.source, search)?.takeIf { it.viewerFeed.queryHash == request.feedKey }
-            ?.seededTriageFeed(request.feedKey, seed, features.mediaDurationCoordinator.states)
+            ?.seededTriageFeed(request.feedKey, seed, request.source == ViewerStreamSource.CREATOR_PROFILE, features.mediaDurationCoordinator.states)
     ViewerStreamSource.CODEX -> request.codexId?.let { codexId ->
         val alsoIn = (request.mode as? TriageMode.RemoveFromCodex)?.alsoIn.orEmpty()
         val snapshots = if (alsoIn.isEmpty()) flowOf(TriageFeedSnapshot(seed.posts, canLoadMore = false))
@@ -90,6 +94,7 @@ private fun TriageSeed.offeringUnfiled(request: TriageRequest, left: Set<String>
 private fun ViewerFeedOwner.seededTriageFeed(
     queryHash: String,
     seed: TriageSeed,
+    ofCreator: Boolean,
     lengths: Flow<Map<MediaDurationKey, MediaDurationState>>,
 ): SeededTriageFeed {
     val owner = this
@@ -100,7 +105,8 @@ private fun ViewerFeedOwner.seededTriageFeed(
     }
     val snapshots = combine(feed, if (seed.lengthFilterActive) lengths else flowOf(emptyMap())) { current, decided ->
         if (current == null) return@combine TriageFeedSnapshot(emptyList(), canLoadMore = false)
-        val shown = seed.filter(current.results, decidedLengths(current.results, decided))
+        val posts = current.cards.under(seed.filters)
+        val shown = seed.filter(posts, decidedLengths(posts, decided))
         TriageFeedSnapshot(
             seed.posts + shown, current.canLoadMore, loaded = current.results.size,
             loadingMore = current.loadingMore, pageFailed = current.pageFailed,
@@ -108,7 +114,8 @@ private fun ViewerFeedOwner.seededTriageFeed(
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
     return SeededTriageFeed(
         snapshots,
-        feed.map { current -> current?.results.orEmpty() },
+        feed.map { current -> current?.cards?.under(seed.filters).orEmpty() },
+        ofCreator,
         nextPage = { if (owner.viewerFeed.queryHash == queryHash) owner.loadNextPage() },
         retry = { if (owner.viewerFeed.queryHash == queryHash) owner.retryPage() },
     )
@@ -135,22 +142,18 @@ internal class ShellTriageActions(private val shell: TheoriaShell) : TriageActio
     private val likes get() = shell.workflows.likesCodexSync
     private val activeProfile get() = shell.owners.settings.state.value.activeProfile
 
-    override val hiddenTags: Flow<Set<HiddenTag>> = settings.observeSettings().map { app ->
-        app.forYouBlacklistByProfile[app.activeProfileId].orEmpty()
-            .filter { entry -> entry.tags.size == 1 }
-            .mapTo(mutableSetOf()) { entry -> HiddenTag(entry.source, entry.tags.single()) }
-    }.distinctUntilChanged()
+    override val hidden: Flow<HideRules> = settings.observeSettings().map(AppSettings::hideRules).distinctUntilChanged()
 
     override suspend fun like(post: Post): TriageReversal? = like(activeProfile, post)
 
-    override suspend fun hide(source: SourceKey, tag: String): TriageReversal? = hide(activeProfile.profileId, source, tag)
+    override suspend fun hide(target: HideTarget): TriageReversal? = hide(activeProfile.profileId, target)
 
     override fun atDecision(): TriageActions {
         val profile = activeProfile
         val actions = this
         return object : TriageActions by actions {
             override suspend fun like(post: Post) = actions.like(profile, post)
-            override suspend fun hide(source: SourceKey, tag: String) = actions.hide(profile.profileId, source, tag)
+            override suspend fun hide(target: HideTarget) = actions.hide(profile.profileId, target)
         }
     }
 
@@ -160,8 +163,15 @@ internal class ShellTriageActions(private val shell: TheoriaShell) : TriageActio
         return { likes.removeLike(profile, post, like) }
     }
 
-    private suspend fun hide(profileId: String, source: SourceKey, tag: String): TriageReversal? {
-        if (!settings.addForYouBlacklistEntry(profileId, source, listOf(tag))) return null
-        return { settings.removeForYouBlacklistEntry(profileId, source, listOf(tag)) }
+    private suspend fun hide(profileId: String, target: HideTarget): TriageReversal? = when (target) {
+        is HideTarget.Tag -> {
+            val tags = listOf(target.tag)
+            if (!settings.addForYouBlacklistEntry(profileId, target.source, tags)) null
+            else suspend { settings.removeForYouBlacklistEntry(profileId, target.source, tags) }
+        }
+        is HideTarget.Creator -> {
+            val creators = listOf(target.creator)
+            if (!settings.hideCreators(profileId, creators)) null else suspend { settings.unhideCreators(profileId, creators) }
+        }
     }
 }

@@ -36,23 +36,23 @@ class CreatorFollowsRepositoryTest {
         repository.unfollow(listOf(creator))
         repository.follow(creator, emptyList())
         repository.recordChecks(mapOf(oldMembership.membershipId to CheckResult(emptyList(), 123L)), 123L)
-        assertEquals(null, repository.observe().first().single().checkedAtEpochMs)
+        assertEquals(null, repository.observe().first().single().marks.checkedAtEpochMs)
     }
 
     @Test fun `a first check leaves posts dated after the follow new, and seeds older and undated ones (ADR 0019)`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository()) { 1_000L }
         repository.follow(creator, emptyList())
         val id = repository.observe().first().single().membershipId
-        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "shown")))
+        repository.markSeen(listOf(PostId(creator.source, "shown")), listOf(creator))
         val page = listOf(post("new", at = 1_500L), post("shown", at = 1_400L), post("old", at = 500L), post("undated"))
 
         repository.recordChecks(mapOf(id to CheckResult(page, 2_000L)), 2_000L)
 
         val follow = repository.observe().first().single()
         assertEquals(listOf("new"), follow.marks.newPostIds)
-        assertEquals(listOf("new"), follow.unannouncedPostIds)
-        assertEquals(2_000L, follow.addedAtEpochMs)
-        assertEquals(false, follow.comeback)
+        assertEquals(listOf("new"), follow.marks.unannouncedPostIds)
+        assertEquals(2_000L, follow.marks.addedAtEpochMs)
+        assertEquals(false, follow.marks.comeback)
     }
 
     @Test fun `a date far past the check counts as no date (ADR 0019)`() = runTest {
@@ -62,7 +62,7 @@ class CreatorFollowsRepositoryTest {
 
         repository.recordChecks(mapOf(id to CheckResult(listOf(post("future", at = 900_000_000L)), 2_000L)), 2_000L)
 
-        assertEquals(0, repository.observe().first().single().newPostCount)
+        assertEquals(0, repository.observe().first().single().marks.newPostCount)
     }
 
     @Test fun `a follow from before follow times were stored seeds its first page (ADR 0019)`() = runTest {
@@ -72,7 +72,7 @@ class CreatorFollowsRepositoryTest {
 
         repository.recordChecks(mapOf("m" to CheckResult(listOf(post("new", at = 1_500L)), 2_000L)), 2_000L)
 
-        assertEquals(0, repository.observe().first().single().newPostCount)
+        assertEquals(0, repository.observe().first().single().marks.newPostCount)
     }
 
     @Test fun `check reports new ids and seeing them clears them`() = runTest {
@@ -80,9 +80,9 @@ class CreatorFollowsRepositoryTest {
         repository.follow(creator, listOf(post("old")))
         val follow = repository.observe().first().single()
         repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("new"), post("old"), post("new")), 42L)), 42L)
-        assertEquals(1, repository.observe().first().single().newPostCount)
-        repository.markSeen(setOf("PIXIV:new"))
-        assertEquals(0, repository.observe().first().single().newPostCount)
+        assertEquals(1, repository.observe().first().single().marks.newPostCount)
+        repository.markSeen(setOf(PostId(SourceKey.PIXIV, "new")))
+        assertEquals(0, repository.observe().first().single().marks.newPostCount)
         repository.unfollow(listOf(creator))
         repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("later")), 43L)), 43L)
         assertTrue(repository.observe().first().isEmpty())
@@ -92,7 +92,7 @@ class CreatorFollowsRepositoryTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         repository.follow(creator, listOf(post("old")))
         val follow = repository.observe().first().single()
-        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "posted after the check")))
+        repository.markSeen(listOf(PostId(creator.source, "posted after the check")), listOf(creator))
         repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("posted after the check"), post("unseen"), post("old")), 42L)), 42L)
         assertEquals(listOf("unseen"), repository.observe().first().single().newPostIds.map { it.sourcePostId })
     }
@@ -108,8 +108,8 @@ class CreatorFollowsRepositoryTest {
             ids.getValue("theirs") to setOf(partner.followKey()),
             ids.getValue("shared") to setOf(creator.followKey(), partner.followKey()),
         )
-        repository.markShownMembers(listOf(creator, partner), ids.values, suppliers)
-        val seen = repository.observe().first().associate { it.creator to it.seenPostIds.toSet() }
+        repository.markSeen(ids.values, listOf(creator, partner), suppliers)
+        val seen = repository.observe().first().associate { it.creator to it.marks.userSeenPostIds.toSet() }
         assertEquals(setOf("mine", "shared"), seen.getValue(creator))
         assertEquals(setOf("theirs", "shared"), seen.getValue(partner))
     }
@@ -121,8 +121,8 @@ class CreatorFollowsRepositoryTest {
         val follow = repository.observe().first().single()
         repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("later"), post("shown"), post("also shown")), 42L)), 42L)
 
-        assertEquals(listOf("shown", "also shown"), follow.latestPostIds)
-        assertEquals(1, repository.observe().first().single().newPostCount)
+        assertEquals(listOf("shown", "also shown"), follow.marks.latestPostIds)
+        assertEquals(1, repository.observe().first().single().marks.newPostCount)
     }
 
     @Test fun `a follow check stamps its result when it arrived and keeps its start time as the claim (ADR 0152)`() = runTest {
@@ -132,9 +132,22 @@ class CreatorFollowsRepositoryTest {
         CreatorChecks(repository, FakeRegistry(CreatorPages(listOf(post("new"), post("old")))), clock = { 120L }).run(100L, { true }, CheckLanes(perSource = 1))
 
         val follow = repository.observe().first().single()
-        assertEquals(120L, follow.checkedAtEpochMs)
+        assertEquals(120L, follow.marks.checkedAtEpochMs)
         assertEquals(100L, follow.attemptedAtEpochMs)
-        assertEquals(1, follow.newPostCount)
+        assertEquals(1, follow.marks.newPostCount)
+    }
+
+    @Test fun `cards the profile shows after a follow leave its baseline, and undo restores the follow as it was then (ADR 0019)`() = runTest {
+        val repository = CreatorFollowsRepository(InMemorySettingsRepository())
+        repository.follow(creator, listOf(post("on screen"), post("below")))
+
+        repository.markSeen(listOf(PostId(creator.source, "on screen")), listOf(creator))
+        val follow = repository.observe().first().single()
+        repository.restore(requireNotNull(repository.unfollow(listOf(creator))))
+
+        assertEquals(listOf("below"), follow.marks.baselinePostIds)
+        assertEquals(listOf("on screen"), follow.marks.userSeenPostIds)
+        assertEquals(listOf(follow), repository.observe().first())
     }
 
     @Test fun `restore puts the removed record back in place unless the creator was followed again (ADR 0019)`() = runTest {
@@ -172,12 +185,24 @@ class CreatorFollowsRepositoryTest {
     }
 
     @Test fun `follow records round trip and old settings decode empty`() {
-        val follow = FollowedCreator(creator, "membership", listOf("seen"), listOf("seen", "new"), 42L)
+        val follow = FollowedCreator(creator, "membership", NewPostMarks(listOf("seen"), listOf("seen", "new"), 42L))
         val record = SettingsStoreRecord.fromDomain(AppSettings(followedCreators = listOf(follow)))
         val decoded = DurableJson.decodeFromString<SettingsStoreRecord>(DurableJson.encodeToString(record)).toDomain()
         assertEquals(follow, decoded.followedCreators.single())
-        assertEquals(1, decoded.followedCreators.single().newPostCount)
+        assertEquals(1, decoded.followedCreators.single().marks.newPostCount)
         assertTrue(DurableJson.decodeFromString<SettingsStoreRecord>("{}").toDomain().followedCreators.isEmpty())
+    }
+
+    @Test fun `a follow stored by v2_4_0 loads every mark and is written back unchanged (ADR 0019)`() {
+        val stored = """{"source":"PIXIV","name":"Artist","profileId":"42","uploadsQuery":"user:42","membershipId":"m",""" +
+            """"seenPostIds":["2","1"],"latestPostIds":["3","2","1"],"checkedAtEpochMs":5,"attemptedAtEpochMs":6,"addedAtEpochMs":4,""" +
+            """"unannounced":["3"],"comeback":true,"baselineAtEpochMs":2,"followedAtEpochMs":1,"baselinePostIds":["1"]}"""
+
+        val follow = requireNotNull(DurableJson.decodeFromString(FollowedCreatorRecord.serializer(), stored).toDomain())
+
+        assertEquals(NewPostMarks(listOf("2", "1"), listOf("3", "2", "1"), 5, 4, listOf("3"), true, 2, listOf("1")), follow.marks)
+        assertEquals(listOf(6L, 1L), listOf(follow.attemptedAtEpochMs, follow.followedAtEpochMs))
+        assertEquals(stored, DurableJson.encodeToString(FollowedCreatorRecord.serializer(), FollowedCreatorRecord.fromDomain(follow)))
     }
 
     private class CreatorPages(private val posts: List<Post>) :

@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -33,7 +34,7 @@ class OfflineMediaCoordinator(
     private val acquire: suspend (Post, ImageRef, File) -> Unit,
     private val postTimeoutMs: Long = OFFLINE_POST_TIMEOUT_MS,
     private val pendingStore: OfflinePendingJobStore? = null,
-    private val ownerExists: suspend (String) -> Boolean = { true },
+    private val stillWanted: suspend (owner: String, ids: List<PostId>) -> Set<PostId> = { _, ids -> ids.toSet() },
     private val awaitSources: suspend () -> Unit = {},
 ) {
     private val slots = Semaphore(2)
@@ -57,7 +58,7 @@ class OfflineMediaCoordinator(
                 failureReason = "The offline queue could not be restored. Retry to try again."))
             return
         }
-        val retained = recovered.getOrThrow().filterKeys { ownerExists(it) }
+        val retained = recovered.getOrThrow().mapValues { (owner, ids) -> stillWanted(owner, ids) }.filterValues { it.isNotEmpty() }
         val restoredJobs = retained.mapNotNull { (owner, ids) ->
             enqueueOffline(owner, ids.map { id ->
                 Post(id, ImageRef(null, null, null), null, pageUrl = null, width = null, height = null,
@@ -103,12 +104,12 @@ class OfflineMediaCoordinator(
         }
         val scanned = store.snapshot.value
         when {
-            job?.isRunning == true || scanned != null && owner in scanned.postsByOwner -> enqueueOffline(owner, posts, start = true)
+            job != null || scanned != null && owner in scanned.postsByOwner -> enqueueOffline(owner, posts, start = true, keptFailures = Int.MAX_VALUE)
             scanned == null -> scope.launch { store.load(); keepOffline(owner, posts) }
         }
     }
 
-    private fun enqueueOffline(owner: String, posts: List<Post>, start: Boolean): Job? {
+    private fun enqueueOffline(owner: String, posts: List<Post>, start: Boolean, keptFailures: Int = 0): Job? {
         require(owner.isNotBlank())
         synchronized(lock) {
             if (clearing > 0 || owner in removing) return null
@@ -117,20 +118,24 @@ class OfflineMediaCoordinator(
                 return null
             }
             val unique = posts.distinctBy(Post::id)
-            requests[owner] = unique
-            update(owner, OfflineMediaJob(totalPosts = unique.size))
+            val earlier = mutableJobs.value[owner]
+            val kept = (earlier?.failedPosts.orEmpty() - unique.mapTo(mutableSetOf(), Post::id)).toList().takeLast(keptFailures).toSet()
+            requests[owner] = requests[owner].orEmpty().filter { it.id in kept } + unique
+            update(owner, OfflineMediaJob(kept.size + unique.size, failedPosts = kept, rateLimited = kept.isNotEmpty() && earlier?.rateLimited == true))
             val previous = active[owner]
             val job = scope.launch(start = CoroutineStart.LAZY) {
+                val self = currentCoroutineContext().job
                 previous?.join()
-                synchronized(lock) { update(owner, OfflineMediaJob(totalPosts = requests[owner].orEmpty().size)) }
                 val result = com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation {
+                    dropUnwanted(owner, self)
                     checkpoint()
                     awaitSources()
-                    download(owner)
+                    download(owner, self)
                 }
-                if (result.isFailure) update(owner, OfflineMediaJob(requests[owner].orEmpty().size,
-                    failedPosts = requests[owner].orEmpty().mapTo(mutableSetOf(), Post::id), isRunning = false,
-                    failureReason = "The offline queue could not be saved. Please retry."))
+                if (result.isFailure) report(owner, self) {
+                    val ids = requests[owner].orEmpty().mapTo(mutableSetOf(), Post::id)
+                    OfflineMediaJob(ids.size, failedPosts = ids, isRunning = false, failureReason = "The offline queue could not be saved. Please retry.")
+                }
             }
             active[owner] = job
             if (start) job.start()
@@ -138,15 +143,24 @@ class OfflineMediaCoordinator(
         }
     }
 
+    private suspend fun dropUnwanted(owner: String, self: Job) {
+        val ids = synchronized(lock) { requests[owner].orEmpty().map(Post::id) }
+        val unwanted = ids - stillWanted(owner, ids)
+        if (unwanted.isNotEmpty()) report(owner, self) { job ->
+            val wanted = requests[owner].orEmpty().filterNot { it.id in unwanted }
+            requests[owner] = wanted
+            job.copy(totalPosts = wanted.size, failedPosts = job.failedPosts - unwanted)
+        }
+    }
+
     private fun appendToRunningJob(owner: String, posts: List<Post>) {
+        val job = mutableJobs.value[owner] ?: return
         val merged = (requests[owner].orEmpty() + posts).distinctBy(Post::id)
-        if (merged.size == requests[owner]?.size) return
+        val failed = job.failedPosts - posts.mapTo(mutableSetOf(), Post::id)
+        if (merged.size == job.totalPosts && failed.size == job.failedPosts.size) return
         if (owner == AUTOMATIC_OFFLINE_OWNER) check(merged.size <= MAX_AUTOMATIC_OFFLINE_POSTS) { "The offline save queue is full" }
         requests[owner] = merged
-        mutableJobs.update { jobs ->
-            val current = jobs[owner] ?: return@update jobs
-            jobs + (owner to current.copy(totalPosts = merged.size))
-        }
+        update(owner, job.copy(totalPosts = merged.size, failedPosts = failed))
         checkpointInBackground(owner)
     }
 
@@ -157,10 +171,10 @@ class OfflineMediaCoordinator(
     }
 
     fun cancel(owner: String) {
-        synchronized(lock) { preparations[owner]?.cancel(); active[owner]?.cancel() }
-        mutableJobs.update { jobs ->
-            val job = jobs[owner] ?: return@update jobs
-            jobs + (owner to job.copy(isRunning = false, isCancelled = true))
+        synchronized(lock) {
+            preparations[owner]?.cancel()
+            active[owner]?.cancel()
+            mutableJobs.value[owner]?.let { update(owner, it.copy(isRunning = false, isCancelled = true)) }
         }
         checkpointInBackground(owner)
     }
@@ -209,7 +223,7 @@ class OfflineMediaCoordinator(
 
     fun withoutOfflineLocations(post: Post): Post = store.withoutOfflineLocations(post)
 
-    fun saveOnCollectionSave(post: Post) { makeAvailableOffline(AUTOMATIC_OFFLINE_OWNER, listOf(post)) }
+    fun saveOnCollectionSave(post: Post) { enqueueOffline(AUTOMATIC_OFFLINE_OWNER, listOf(post), start = true, keptFailures = MAX_AUTOMATIC_KEPT_FAILURES) }
 
     private suspend fun savePost(post: Post, owner: String): Post {
         val admission = store.admit(owner)
@@ -228,44 +242,41 @@ class OfflineMediaCoordinator(
         }
     }
 
-    private suspend fun download(owner: String) {
-        var completed = 0
-        var settled = 0
-        var drained = false
-        val failed = linkedSetOf<PostId>()
-        var rateLimited = false
+    private suspend fun download(owner: String, self: Job) {
+        val completed = mutableSetOf<PostId>()
         try {
             while (true) {
-                currentCoroutineContext().ensureActive()
-                val post = synchronized(lock) {
-                    val pending = requests[owner].orEmpty()
-                    pending.getOrNull(settled).also { next ->
-                        if (next == null) {
-                            drained = true
-                            update(owner, OfflineMediaJob(pending.size, completed, failed, isRunning = false, rateLimited = rateLimited))
-                            active.remove(owner)
-                        }
-                    }
-                } ?: return
-                runCatchingExceptionsPreservingCancellation {
-                    savePost(post, owner)
-                    completed++
-                }.onFailure { failure ->
-                    failed += post.id
-                    rateLimited = rateLimited || failure.isRateLimitHold
+                self.ensureActive()
+                val post = nextPost(owner, self, completed) ?: return
+                val failure = runCatchingExceptionsPreservingCancellation { savePost(post, owner) }.exceptionOrNull()
+                if (failure == null) completed += post.id
+                report(owner, self) { job ->
+                    if (failure == null) job.copy(completedPosts = completed.size)
+                    else job.copy(failedPosts = job.failedPosts + post.id, rateLimited = job.rateLimited || failure.isRateLimitHold)
                 }
-                settled++
                 checkpoint()
-                synchronized(lock) {
-                    update(owner, OfflineMediaJob(requests[owner].orEmpty().size, completed, failed.toSet(), rateLimited = rateLimited))
-                }
             }
         } finally {
-            if (!drained) synchronized(lock) {
-                update(owner, OfflineMediaJob(requests[owner].orEmpty().size, completed, failed, isRunning = false, isCancelled = true, rateLimited = rateLimited))
-            }
+            if (!self.isActive) report(owner, self) { it.copy(isRunning = false, isCancelled = true) }
             com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation { checkpoint() }
         }
+    }
+
+    private fun nextPost(owner: String, self: Job, completed: Set<PostId>): Post? = synchronized(lock) {
+        val failed = mutableJobs.value[owner]?.failedPosts.orEmpty()
+        val posts = requests[owner].orEmpty()
+        posts.firstOrNull { it.id !in completed && it.id !in failed }.also { next ->
+            if (next == null) report(owner, self) { it.copy(isRunning = false) }
+            if (posts.isEmpty()) mutableJobs.update { it - owner }
+        }
+    }
+
+    private fun report(owner: String, self: Job, change: (OfflineMediaJob) -> OfflineMediaJob) = synchronized(lock) {
+        val job = mutableJobs.value[owner]
+        if (job == null || active[owner] !== self) return@synchronized
+        val changed = change(job)
+        update(owner, changed)
+        if (!changed.isRunning) active.remove(owner)
     }
 
     private fun update(owner: String, job: OfflineMediaJob) { mutableJobs.update { it + (owner to job) } }
@@ -295,5 +306,6 @@ class OfflineAwareCacheRepository(
 }
 
 const val AUTOMATIC_OFFLINE_OWNER = "saved-posts"
-private const val MAX_AUTOMATIC_OFFLINE_POSTS = 1_000
+private const val MAX_AUTOMATIC_OFFLINE_POSTS = 2_000
+private const val MAX_AUTOMATIC_KEPT_FAILURES = 1_000
 private const val OFFLINE_POST_TIMEOUT_MS = 10 * 60_000L

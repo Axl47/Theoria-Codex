@@ -41,6 +41,10 @@ interface VisualSignatureDao {
             + "WHERE source = :source AND source_post_id = :sourcePostId AND model_id = :modelId")
     void addFrameAttempts(String source, String sourcePostId, String modelId, int attempts);
 
+    @Query("SELECT EXISTS (SELECT 1 FROM post_visual_signatures "
+            + "WHERE source = :source AND source_post_id = :sourcePostId AND phash_checked = 1)")
+    boolean hashChecked(String source, String sourcePostId);
+
     @Query("SELECT source, source_post_id, phash FROM post_visual_signatures WHERE phash IS NOT NULL")
     Flow<List<HashRow>> observeHashed();
 

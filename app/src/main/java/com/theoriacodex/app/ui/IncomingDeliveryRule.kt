@@ -1,10 +1,10 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.IncomingDelivery
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
-import com.theoriacodex.app.imagelookup.ImageLookupRequest
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -13,20 +13,18 @@ internal class ShellDeliveries(
     private val appShell: AppShellViewModel,
     private val imports: CodexImportViewModel,
 ) {
-    fun present(request: ImageLookupRequest, lookup: ImageLookupViewModel) {
-        when (request) {
-            is ImageLookupRequest.Open -> {
-                appShell.withdrawIncomingUri()
-                imports.withdrawPrompt()
-                lookup.start(request.picture)
-            }
-            is ImageLookupRequest.Close -> lookup.dismiss()
-        }
-    }
-
-    fun accept(uri: String) {
+    fun present(delivery: IncomingDelivery, lookup: ImageLookupViewModel, openNotice: (IncomingDelivery.Notice) -> Unit) {
+        appShell.withdrawIncomingUri()
         imports.withdrawPrompt()
-        appShell.onAction(AppShellAction.AcceptIncomingUri(uri))
+        if (delivery !is IncomingDelivery.Picture) lookup.dismiss()
+        when (delivery) {
+            is IncomingDelivery.Picture -> lookup.start(delivery.picture)
+            is IncomingDelivery.Link -> appShell.onAction(AppShellAction.AcceptIncomingUri(delivery.uri.toString()))
+            is IncomingDelivery.Notice -> {
+                appShell.onAction(AppShellAction.ExternalEntry)
+                openNotice(delivery)
+            }
+        }
     }
 
     fun openFile(pending: PendingIncomingUri) {
@@ -35,9 +33,8 @@ internal class ShellDeliveries(
         consume(pending)
     }
 
-    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) {
+    suspend fun openLink(pending: PendingIncomingUri, open: suspend (String) -> Unit) {
         appShell.openIncomingUri(pending) {
-            awaitReady()
             currentCoroutineContext().ensureActive()
             open(pending.value)
         }

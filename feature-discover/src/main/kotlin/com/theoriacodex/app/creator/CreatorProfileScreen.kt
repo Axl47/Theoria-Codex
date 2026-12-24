@@ -1,6 +1,7 @@
 package com.theoriacodex.app.creator
 
 import com.theoriacodex.app.ui.components.SeenPostsEffect
+import com.theoriacodex.app.ui.components.SeenPostsReport
 import com.theoriacodex.app.ui.components.FeedGrid
 import com.theoriacodex.app.ui.components.FeedGridDivider
 import com.theoriacodex.app.ui.components.rememberFeedView
@@ -45,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -69,6 +69,7 @@ import com.theoriacodex.app.ui.components.FeedContinueLoading
 import com.theoriacodex.app.media.copyTextToClipboard
 import com.theoriacodex.app.search.AnimatedDurationRangeControl
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.under
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.ui.components.FeedEmptyTile
 import com.theoriacodex.app.ui.components.DismissibleFailure
@@ -110,7 +111,7 @@ fun CreatorProfileScreen(
     onToggleFollow: () -> Unit = {},
     seenAtOpen: Set<String>? = null,
     newPostIds: Set<PostId> = emptySet(),
-    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)? = null,
+    onNewPostsSeen: SeenPostsReport? = null,
     marks: FeedMarks,
     pixivUgoiraClient: PixivUgoiraClient? = null,
     durations: FeedDurations = FeedDurations.NONE,
@@ -205,11 +206,11 @@ private fun CreatorSeenPosts(
     state: CreatorUiState,
     gridState: LazyStaggeredGridState,
     newPostIds: Set<PostId>,
-    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
+    onNewPostsSeen: SeenPostsReport?,
     covered: () -> Boolean,
 ) {
     onNewPostsSeen?.let { seen ->
-        key(creatorGroupKey(state.members)) { SeenPostsEffect(gridState, newPostIds, seen, covered = covered) }
+        SeenPostsEffect(gridState, newPostIds, seen, state.cards.copies, covered)
     }
 }
 
@@ -261,7 +262,8 @@ private fun rememberCreatorFeed(
             animatedDurationRange = AnimatedDurationRange(minBucket = durationMinBucket, maxBucket = durationMaxBucket),
         )
     }
-    return rememberFeedView(state.retainKey(), state.results, visibilityFilters, durations, relatedState, marks)
+    val posts = remember(state.cards, visibilityFilters) { state.cards.under(visibilityFilters) }
+    return rememberFeedView(state.retainKey(), posts, visibilityFilters, durations, relatedState, marks)
 }
 
 @Composable

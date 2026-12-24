@@ -9,6 +9,8 @@ import android.view.TextureView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.snapshotFlow
+import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.diagnostics.MediaDebugRef
@@ -403,7 +406,7 @@ private fun ViewerVideoPlaceholder(poster: (@Composable () -> Unit)?, resumeFram
     when {
         poster != null -> Box(modifier.testTag(VIEWER_VIDEO_POSTER_TAG)) { poster() }
         resumeFrame != null -> ViewerResumeFrameImage(resumeFrame, fillScreen, modifier)
-        else -> Box(modifier.testTag(VIEWER_VIDEO_PLACEHOLDER_TAG))
+        else -> Box(modifier.background(Color.Black).testTag(VIEWER_VIDEO_PLACEHOLDER_TAG))
     }
 }
 
@@ -428,14 +431,15 @@ private fun ViewerVideoSurface(
     viewBottomPx: FloatState,
     modifier: Modifier,
 ) {
-    val subtitleBottomLiftPx = with(LocalDensity.current) { LocalViewerSubtitleBottomLift.current.toPx() }
-    val subtitleBottomOverlapPx = viewerSubtitleBottomOverlapPx(parentHeightPx.intValue, viewBottomPx.floatValue, subtitleBottomLiftPx)
+    val density = LocalDensity.current
+    val subtitleLift = animateDpAsState(LocalViewerSubtitleBottomLift.current, tween(TheoriaMotion.SHORT_MS), label = "Viewer subtitle lift")
+    val subtitleCoverPx = { with(density) { subtitleLift.value.toPx() } - (parentHeightPx.intValue - viewBottomPx.floatValue) }
     AndroidView(
         modifier = modifier,
         factory = { context ->
             createTexturePlayerView(context).apply {
                 useController = false
-                bindViewerSubtitleOverlay(this, state, subtitleBottomOverlapPx, subtitleSizePercent)
+                bindViewerSubtitleOverlay(this, state, subtitleCoverPx(), subtitleSizePercent)
                 player = state.player
                 state.view = this
             }
@@ -444,7 +448,7 @@ private fun ViewerVideoSurface(
             state.view = view
             view.useController = false
             view.resizeMode = if (fillScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-            bindViewerSubtitleOverlay(view, state, subtitleBottomOverlapPx, subtitleSizePercent)
+            bindViewerSubtitleOverlay(view, state, subtitleCoverPx(), subtitleSizePercent)
             view.player = state.player
             view.tag = if (diagnosticsEnabled) viewerVideoTestTag(postId) else null
         },

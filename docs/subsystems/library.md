@@ -35,9 +35,9 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
    check is stale, stamping each as attempted when its request starts (`claimCheck`, `SavedSearchNewPostsChecker`).
 2. The check stores each one's latest and seen ids (`NewPostMarks`); a first check sets the baseline, but posts since a follow stay new.
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
-   mark a card new when a copy folded into it is new and none was seen or in its baseline (`CardMarks`).
-4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing it (`markViewedNewPost`) or a triage decision
-   marks it and its copies seen, in Followed and in every saved search at once.
+   mark a card new when a copy in it is new and none, nor a site copy it mirrors, was seen (`CardMarks`); a post another unit only listed when it began does not count as seen.
+4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing it (`markViewedNewPost`) or a deck decision there,
+   in Search or on a creator page marks it and its copies, later ones too (`SeenPosts`), seen in Followed and every saved search at once.
 
 ### Keeping offline and downloading
 
@@ -72,7 +72,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   removing there would unlike. [0146](../adr/0146-codex-save-targets.md)
   [0144](../adr/0144-codex-library-commands.md) [0143](../adr/0143-codex-detail-filtering-and-selection.md)
 - Library and detail sorts are stable, pin Likes first in automatic Library sorts, and hold the first frame until
-  counts or usage are known (`awaitingSortInputs`). [0145](../adr/0145-codex-library-sorting-and-reorder.md)
+  counts or usage are known (`awaitingSortInputs`). Play on a tile uses the Codex's saved sort. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
 - Manual reorder is a long-press drag owned by the grid, so a disposed tile never cancels it, and releasing a changed
   order always commits. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
 - Collection reads decode covers and payloads once per change, and full tag projections stay off the browsing path. The
@@ -91,7 +91,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - A rule this build did not write reads as unreadable and is kept as stored, never widened.
   [0257](../adr/0257-smart-codices-as-live-library-views.md)
 - Each rule edit changes one field of the latest stored rule, written in send order from the app scope; the screen
-  shows only the stored rule. [0257](../adr/0257-smart-codices-as-live-library-views.md)
+  shows only the stored rule. A drop that cannot be tapped back has Undo, which keeps later edits. [0257](../adr/0257-smart-codices-as-live-library-views.md)
 
 ### Saving
 
@@ -117,9 +117,9 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Each follow and saved search is stamped as attempted when its request starts, so a failed or cancelled check waits
   out the interval, and as checked when its result arrives, so a result landing during a refresh still counts as newer.
   [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md)
-- A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a triage
-  decision clears it, each clearing every copy folded into the card; opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
-  [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
+- A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a decision in
+  a deck from Followed, Searches, Search or a creator page clears it, each clearing every copy folded into the card.
+  Opening a profile or saved search marks nothing; only an Inbox row opens a saved search newest first, not in its saved sort. [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Clearing marks only removes keys, so no stored mark comes back and none a later check adds is dropped.
   [0152](../adr/0152-live-saved-collections.md)
 - Live collections are read-only and append-only: a later page never lands among posts already shown, and shelf posts
@@ -128,8 +128,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - A failed refresh keeps the last good pages; a finished reload, or fresh posts replacing an unscrolled kept page,
   scrolls to the newest posts, never load-more. At launch a shelf paints its last first page, kept per profile and
   selection, and swaps it like Search's cached page. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md) [0337](../adr/0337-live-shelves-paint-their-last-page.md)
-- Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
-  duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
+- Two searches are the same saved search when they replay alike (`replaysAs`), or when one is that search as the Inbox
+  opened it: saving one again renames it; older duplicates stay. [0152](../adr/0152-live-saved-collections.md) [0218](../adr/0218-editing-saved-searches.md)
 - Editing a saved search updates it in place and refuses a search that replays as another pin. Its new-post marks
   start over when its query changes. [0218](../adr/0218-editing-saved-searches.md) [0306](../adr/0306-saved-search-marks-carry-their-query.md)
 - Retired For You searches convert to ordinary source searches and never displace existing ones.
@@ -138,8 +138,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 ### Filtering and Library search
 
 - Tag filter keys cover source tags, their translations, creators and confident Picture Tags, and chosen keys are never
-  pruned. [0244](../adr/0244-library-search-and-picture-tag-filtering.md)
-  [0143](../adr/0143-codex-detail-filtering-and-selection.md)
+  pruned. A creator is listed once. [0279](../adr/0279-one-tag-identity.md)
+  [0244](../adr/0244-library-search-and-picture-tag-filtering.md) [0143](../adr/0143-codex-detail-filtering-and-selection.md)
 - Library search covers the profile's whole Library, likes included, and is never a Codex: no removal and no Codex
   statistics. [0244](../adr/0244-library-search-and-picture-tag-filtering.md)
 - One Search chip leads every Codex screen's chips and opens that screen's own tag search (`CodexSearchChip`). Search
@@ -171,8 +171,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   are salvaged from an undecodable manifest, which is kept; a load trusts the catalog index only where a manifest
   keeps its size and time. [0022](../adr/0022-offline-media-store.md) [0314](../adr/0314-offline-catalog-index.md)
 - Offline jobs are admitted only through `OfflineMediaCoordinator.enqueueOffline`, which admits nothing while an
-  owner's removal or a clear runs, and only a complete, recognized file counts as available; an HTML or error body
-  never becomes an image. [0110](../adr/0110-offline-media-jobs.md)
+  owner's removal or a clear runs, and only a complete, recognized file counts as available, never an HTML or
+  error body. A failed save keeps its Retry until the post is saved or removed. [0110](../adr/0110-offline-media-jobs.md)
 - Post downloads have one durable queue and writer whose workers wait for sources; no transfer is duplicated, and
   cancel removes only incomplete transfers, never a finished file. [0113](../adr/0113-post-download-queue.md)
 - Removing offline copies or downloads hides them at once with Undo and deletes files only when the Undo ends; a
@@ -233,7 +233,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   `codexOfflineStates`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/codex/`: `QuickSave`, `QuickSaveRecord`, `ChosenCodex`,
   `CodexSaveRelevanceLoader`, `codexTakesSaves`
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SeenPosts.kt`: `SeenPostsEffect`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SeenPosts.kt`: `SeenPostsEffect`, `SeenPosts`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/codex/`: `rankSaveTargets`, `SaveTargets`, `SearchSaveMemory`,
   `CodexSaveRelevance`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/resume/`: `inProgressItems`

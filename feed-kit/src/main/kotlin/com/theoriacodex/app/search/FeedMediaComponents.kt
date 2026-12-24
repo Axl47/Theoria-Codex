@@ -43,7 +43,6 @@ import com.theoriacodex.app.diagnostics.noteMediaDemand
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.FirstFrameTraceGate
 import com.theoriacodex.app.viewer.VIDEO_DECODER_RETRY_DELAY_MS
-import com.theoriacodex.app.viewer.answeredTooManyRequests
 import com.theoriacodex.app.viewer.isRetryableDecoderError
 import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
@@ -72,14 +71,15 @@ internal fun SearchVideoPreview(
     resolvedPlayback: VideoPlaybackRequest? = null,
     autoplayProbe: FeedAutoplayProbe? = null,
     cardActivation: FeedVideoActivation? = null,
+    isRetry: Boolean = false,
     previewModel: Any? = null,
-    onPlaybackError: (rateLimited: Boolean) -> Unit = {},
+    onPlaybackError: (PlaybackException?) -> Unit = {},
     onDurationKnown: (Long) -> Unit = {},
 ) {
     val activation = cardActivation ?: remember(postId, mediaIndex, sourceKey) { FeedVideoActivation() }
     val playback = resolvedPlayback ?: rememberCardVideoPlayback(media, sourceKey, activation)
     if (playback == null) {
-        onPlaybackError(false)
+        onPlaybackError(null)
         return
     }
 
@@ -113,6 +113,7 @@ internal fun SearchVideoPreview(
         gate = gate,
         autoplayProbe = autoplayProbe,
         leaseHandle = leaseHandle,
+        isRetry = isRetry,
         onPlaybackError = onPlaybackError,
         onDurationKnown = onDurationKnown,
     )
@@ -194,7 +195,8 @@ private fun rememberFeedPreviewPlayerState(
     gate: FeedCardGate,
     autoplayProbe: FeedAutoplayProbe?,
     leaseHandle: FeedVideoLeaseHandle,
-    onPlaybackError: (rateLimited: Boolean) -> Unit,
+    isRetry: Boolean,
+    onPlaybackError: (PlaybackException?) -> Unit,
     onDurationKnown: (Long) -> Unit,
 ): FeedPreviewPlayerState {
     val context = LocalContext.current
@@ -215,6 +217,7 @@ private fun rememberFeedPreviewPlayerState(
                 headers = playback.headers,
                 paced = gate.pacesPlayerStart,
                 mime = playback.mime,
+                isCardRetry = isRetry,
             )
         }
         val player = lease.player
@@ -227,7 +230,7 @@ private fun rememberFeedPreviewPlayerState(
             state = state,
             player = player,
             isActive = { latestIsActive },
-            onPlaybackError = { rateLimited -> latestOnPlaybackError(rateLimited) },
+            onPlaybackError = { error -> latestOnPlaybackError(error) },
             onDurationKnown = { durationMs -> latestOnDurationKnown(durationMs) },
         )
         bindFeedPreviewPlayer(state, lease, listener) { durationMs -> latestOnDurationKnown(durationMs) }
@@ -297,7 +300,7 @@ private fun feedPreviewPlayerListener(
     state: FeedPreviewPlayerState,
     player: ExoPlayer,
     isActive: () -> Boolean,
-    onPlaybackError: (rateLimited: Boolean) -> Unit,
+    onPlaybackError: (PlaybackException?) -> Unit,
     onDurationKnown: (Long) -> Unit,
 ): Player.Listener {
     val firstFrameTraceGate = FirstFrameTraceGate()
@@ -346,7 +349,7 @@ private fun feedPreviewPlayerListener(
                 state.didNotifyError = true
                 state.retryingError = null
                 com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video error: ${error.errorCodeName}", error)
-                onPlaybackError(error.answeredTooManyRequests)
+                onPlaybackError(error)
             }
         }
     }
@@ -483,6 +486,7 @@ fun buildFeedImageRequest(
     decodeSize: FeedPreviewDecodeSize,
     placeholderMemoryCacheKey: MemoryCache.Key? = null,
     progressiveGif: ProgressiveGif? = null,
+    isCardRetry: Boolean = false,
 ): ImageRequest {
     return MediaRequestFactory.imageRequest(
         context = context,
@@ -493,6 +497,7 @@ fun buildFeedImageRequest(
         targetWidthPx = decodeSize.widthPx,
         targetHeightPx = decodeSize.heightPx,
         progressiveGif = progressiveGif,
+        isCardRetry = isCardRetry,
     ).newBuilder().placeholderMemoryCacheKey(placeholderMemoryCacheKey).build()
 }
 

@@ -22,7 +22,6 @@ import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.related.retainedLikedPostIds
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.app.media.reconnections
-import com.theoriacodex.app.media.replacingPostSnapshot
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -92,7 +91,7 @@ class CreatorProfileViewModel(
         promotePost = { post, index ->
             val current = mutableState.value
             mutableState.value = current.copy(
-                results = current.results.toMutableList().apply { add(index.coerceIn(0, size), post) },
+                cards = current.cards.inserting(post, index, folding = !current.merged),
             )
         },
         updateState = { related ->
@@ -100,6 +99,7 @@ class CreatorProfileViewModel(
             mutableState.value = mutableState.value.copy(relatedPosts = related)
         },
         onClear = { state, reason -> relatedDiagnostics.record("clear: $reason", state) },
+        copies = { mutableState.value.cards.copies },
     )
 
     private val effectChannel = Channel<CreatorEffect>(capacity = Channel.BUFFERED)
@@ -207,7 +207,7 @@ class CreatorProfileViewModel(
 
     override fun rememberResolvedPost(post: Post) {
         val current = mutableState.value
-        mutableState.value = current.copy(results = current.results.replacingPostSnapshot(post))
+        mutableState.value = current.copy(cards = current.cards.refreshedBy(listOf(post)))
     }
 
     private fun handleEffect(effect: CreatorEffect) {
@@ -299,4 +299,6 @@ private fun CreatorUiState.viewerFeed() = ViewerFeedSnapshot(
     pageFailed = !isPaging && canLoadMore && errorMessage != null,
     retainedLikedPostIds = relatedPosts.retainedLikedPostIds,
     relatedPosts = relatedPosts,
+    folded = cards.folded,
+    copies = cards.copies,
 )

@@ -15,6 +15,7 @@ Search statistics record a search under the exact spelling that ran, on every so
 - A saved tag is its source and source key (`savedTagKeys`, `isSavedTag`), the comparison the saved-tag store makes, so the post tag sheet and the trail menus offer Remove for every spelling the store would remove.
 - A trail tag chip keeps the source its tag was recorded on when that differs from the post's, so retrying or saving a replayed step uses that source. A chip from the post's own source carries none, so it keeps the key an affinity chip for the same tag has.
 - Codex Search sites groups its terms into the post tag sheet's sections (`tagTypeSections`, by `SearchTagType`: the general namespace folds only on the tag facet, and namespaces ignore case) and counts a source's terms by `sourceIdentity`. A selected linked creator is seeded by the names their alias group has on the chosen source (`CodexSearchSeed`), and by the group's label where it has none there.
+- A Codex tag list shows a creator once. Danbooru sites, nhentai and Hitomi put the artist's tag on the post as well as in its creator, so a creator whose profile id and name share the tag's match token is listed only as the tag, which also finds that artist's posts on sources that name no creator. The creator is listed instead when linked profiles give it posts beyond the tag's, and both stay when neither covers the other's posts, or when they find different posts and the tag also occurs under another `SearchTagType`. Hiding is only in the list: every key still matches, so stored Smart rules keep working.
 
 ## Consequences
 
@@ -34,6 +35,7 @@ Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You'
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagSearchSheet.kt`: `codexTermSections`, `seededTerms`, `seededSource`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexSearchSourceOptions.kt`: `codexSearchTerms`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailChips.kt`: `CodexSearchSeed`, `searchSeeds`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagFilter.kt`: `repeatedCreatorNames`, `artistTagOf`
 
 ## Guarded by
 
@@ -47,3 +49,4 @@ Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You'
 - `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/navigation/TrailForkTest.kt`: `a trail tag recorded on another source keeps that source in its chip identity and its request (ADR 0279)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a suggested tag saved under another spelling offers Remove from saved tags (ADR 0279)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `Search sites sections follow the post tag sheet, folding the general namespace only on tags and ignoring namespace case (ADR 0279)`, `a linked creator seeds Search sites under their own name on the chosen source (ADR 0279)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCreatorKeysTest.kt`: `a creator whose artist tag is on their posts is listed once, under the tag, and their creator key still matches (ADR 0279)`, `an artist stays listed beside a general tag of the same name (ADR 0279)`, `a linked creator with posts beyond their artist tag is listed once, as the creator (ADR 0279)`

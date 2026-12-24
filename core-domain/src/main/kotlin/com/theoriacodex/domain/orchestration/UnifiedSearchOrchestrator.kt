@@ -7,8 +7,6 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.FileGroups
-import com.theoriacodex.domain.model.groupedByFile
 import com.theoriacodex.domain.model.normalizedForMode
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -55,7 +53,6 @@ data class UnifiedSearchResult(
     val nextPageTokens: Map<SourceKey, String?>,
     val statuses: List<SourceRunStatus>,
     val queriesBySource: Map<SourceKey, Query> = emptyMap(),
-    val folded: List<Post> = emptyList(),
 )
 
 class UnifiedSearchOrchestrator(
@@ -63,9 +60,11 @@ class UnifiedSearchOrchestrator(
     private val sourceTimeoutMs: Long = 15_000L,
     private val providerContext: CoroutineContext = Dispatchers.Default,
     private val annotateListing: suspend (List<Post>) -> List<Post> = { it },
+    private val keptByMedia: (List<Post>, Query) -> List<Post> = { posts, _ -> posts },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    fun withoutAnnotation() = UnifiedSearchOrchestrator(adaptersBySource, sourceTimeoutMs, providerContext, clock = clock)
+    fun withoutAnnotation() =
+        UnifiedSearchOrchestrator(adaptersBySource, sourceTimeoutMs, providerContext, keptByMedia = keptByMedia, clock = clock)
 
     suspend fun search(
         query: Query,
@@ -139,8 +138,7 @@ class UnifiedSearchOrchestrator(
             if (combined.statuses.any { it.state == SourceRunState.SUCCESS }) onPartial(combined)
             val latest = answered.first { answers -> answers.size > included.size }
             val lateItems = latest.drop(included.size).flatMap { (_, result) -> result.getOrNull()?.items.orEmpty() }
-            val files = (combined.items + combined.folded + lateItems).groupedByFile()
-            combined = combineResults(latest, hardExcluded, weights, preparedQueries, files)
+            combined = combineResults(latest, hardExcluded, weights, preparedQueries, shown = combined.items + lateItems)
             included = latest
         }
         return combined
@@ -151,7 +149,7 @@ class UnifiedSearchOrchestrator(
         hardExcluded: Map<SourceKey, Set<CapabilityExclusionReason>>,
         weights: Map<SourceKey, Double>,
         preparedQueries: Map<SourceKey, Query>,
-        files: FileGroups? = null,
+        shown: List<Post>? = null,
     ): UnifiedSearchResult {
         val succeededPages = mutableMapOf<SourceKey, Page<Post>>()
         val statuses = mutableListOf<SourceRunStatus>()
@@ -181,13 +179,11 @@ class UnifiedSearchOrchestrator(
             )
         }
 
-        val grouped = files ?: weightedInterleave(pagesBySource = succeededPages, weightsBySource = weights)
         return UnifiedSearchResult(
-            items = grouped.kept,
+            items = shown ?: weightedInterleave(pagesBySource = succeededPages, weightsBySource = weights),
             nextPageTokens = succeededPages.mapValues { it.value.nextPageToken },
             statuses = statuses.sortedBy { it.source.id },
             queriesBySource = preparedQueries.toMap(),
-            folded = grouped.folded,
         )
     }
 
@@ -221,7 +217,7 @@ class UnifiedSearchOrchestrator(
                 hydrated.copy(items = applyClientSideExcludeFilter(hydrated.items, sourceBaseQuery.excludeTags))
             } else page
         } ?: throw SourceAdapterException(SourceFailureReason.NETWORK, "Source timed out")
-        return page.copy(items = annotateListing(page.items))
+        return page.listed(sourceBaseQuery)
     }
 
     suspend fun searchSource(
@@ -234,8 +230,10 @@ class UnifiedSearchOrchestrator(
             withTimeoutOrNull(timeoutMs) { fetchSource(adapter, query, pageToken) }
                 ?: throw SourceAdapterException(SourceFailureReason.NETWORK, "Source timed out")
         }
-        return page.copy(items = annotateListing(page.items))
+        return page.listed(query)
     }
+
+    private suspend fun Page<Post>.listed(query: Query): Page<Post> = copy(items = annotateListing(keptByMedia(items, query)))
 
     private suspend fun fetchSource(adapter: SourceAdapter, query: Query, pageToken: String?): Page<Post> =
         fetchUnfiltered(adapter, query, pageToken).inDateRange(query.dateRange)
@@ -287,10 +285,10 @@ class UnifiedSearchOrchestrator(
     private fun weightedInterleave(
         pagesBySource: Map<SourceKey, Page<Post>>,
         weightsBySource: Map<SourceKey, Double>,
-    ): FileGroups {
+    ): List<Post> {
         val queues = pagesBySource.mapValues { (_, page) -> ArrayDeque(page.items) }.toMutableMap()
         val sources = queues.keys.toList().sortedBy { it.id }
-        if (sources.isEmpty()) return FileGroups(emptyList(), emptyList(), emptyMap())
+        if (sources.isEmpty()) return emptyList()
 
         val normalizedWeights = SourceWeightNormalization.normalize(sources, weightsBySource)
         val accumulators = sources.associateWith { 0.0 }.toMutableMap()
@@ -317,7 +315,7 @@ class UnifiedSearchOrchestrator(
             accumulators[selected] = accumulators.getValue(selected) - 1.0
         }
 
-        return merged.groupedByFile()
+        return merged.distinctBy(Post::id)
     }
 
     private fun mergeBranches(

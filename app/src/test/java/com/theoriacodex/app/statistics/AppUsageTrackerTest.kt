@@ -1,5 +1,6 @@
 package com.theoriacodex.app.statistics
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.data.repository.ViewerLaunchContext
@@ -267,19 +268,19 @@ class AppUsageTrackerTest {
     @Test
     fun `route categories map home tabs and secondary destinations without overlap (ADR 0030)`() {
         val codices = LibrarySection.Codices
-        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory("home", "search", codices))
-        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory("home", "for_you", codices))
-        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory("home", "library", LibrarySection.History))
-        assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory("home", "library", codices))
-        assertNull(statisticsUsageCategory("settings-screen", "search", codices))
-        assertEquals(StatisticsUsageCategory.WATCHING, statisticsUsageCategory("viewer", "search", codices))
+        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.Home, "search", codices))
+        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.Home, "for_you", codices))
+        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.Home, "library", LibrarySection.History))
+        assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory(AppScreen.Home, "library", codices))
+        assertNull(statisticsUsageCategory(AppScreen.Settings(), "search", codices))
+        assertEquals(StatisticsUsageCategory.WATCHING, statisticsUsageCategory(AppScreen.Viewer, "search", codices))
         val reading = session(ViewerStreamSource.SERIES, ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
-        assertEquals(StatisticsUsageCategory.READING, statisticsUsageCategory("viewer", "series", codices, reading))
+        assertEquals(StatisticsUsageCategory.READING, statisticsUsageCategory(AppScreen.Viewer, "series", codices, reading))
         val watching = session(ViewerStreamSource.SERIES, ViewerSeries.Watching())
-        assertEquals(StatisticsUsageCategory.ANIME, statisticsUsageCategory("viewer", "series", codices, watching))
-        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory("creator-profile", "library", codices))
-        assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory("codex/detail/{codexId}", "search", codices))
-        assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory("library-search/{profileId}", "search", codices))
+        assertEquals(StatisticsUsageCategory.ANIME, statisticsUsageCategory(AppScreen.Viewer, "series", codices, watching))
+        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.CreatorProfile, "library", codices))
+        assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory(AppScreen.CodexDetail("codex"), "search", codices))
+        assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory(AppScreen.LibrarySearch("profile"), "search", codices))
     }
 
     private fun session(stream: ViewerStreamSource, series: ViewerSeries? = null) =

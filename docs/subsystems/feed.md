@@ -8,8 +8,8 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 ## Owns
 
 - Feed paging and merging: page demand, each source's continuation token, the merged post list (`FeedPageDemand`,
-  `FeedCursor`, `mergeFeedPosts`).
-- Which posts are the same post: dedup by ID, MD5 and picture hash, and the cross-site copy index (`distinctByFile`,
+  `FeedCursor`).
+- Which posts are the same post: dedup by ID, MD5 and picture hash, and the cross-site copy index (`FeedCards`,
   `FileMirrorIndex`, `PreviewPictureHasher`).
 - The pipeline every grid runs: duration reveal, mark and visibility filters, related shelves, and the state it
   keeps while the Viewer covers the feed (`rememberFeedView`, `FeedRetainedState`).
@@ -27,7 +27,7 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 A feed:
 
 1. A route owner asks for pages as the grid nears its end (`FeedPageDemand`, `FeedCursor`), and each page merges
-   in accepted order (`mergeFeedPosts`).
+   in accepted order (`FeedCards`).
 2. `rememberFeedView` reveals posts whose length is decided (`DurationReveal`), filters off the main thread while
    the previous list stays up (`rememberCarriedFilter`), and inserts related shelves.
 3. `AdaptivePostGrid` lays out cards inside a feed viewport and a motion scope (`ProvideFeedMotion`), and publishes the
@@ -40,7 +40,7 @@ A search:
 1. A committed edit (a tag added, a source or filter changed) updates the draft through `SearchDraftReducer`, and
    `LiveSearchScheduler` runs it after a pause. Typing alone runs nothing.
 2. `SearchViewModel` drops the stale request and asks `SearchCoordinator`; across sources, `UnifiedSearchOrchestrator`
-   shapes terms per source, publishes first answers, appends later ones below and dedups (`distinctByFile`).
+   shapes terms per source, publishes first answers and appends later ones below, copies included; the feed folds them (`FeedCards`).
 3. `SearchStateReducer` admits only the in-flight request's answer; results on screen stay until it replaces them.
 4. Closing the composer or filter sheet, opening a post or first scrolling the results settles the search
    (`SearchSettlement`): it enters history (`SearchQueryHistory`) and Recents.
@@ -59,14 +59,14 @@ A Triage deck:
   gallery; a match hides a post, never deletes one. [0006](../adr/0006-post-identity-and-dedup.md)
 - Merging keeps accepted order: new IDs append, fresher payloads replace in place, and a new ID whose file the feed
   already shows from another site is left out. [0069](../adr/0069-feed-paging.md)
-- A picture hash comes from the card's own still preview within one shared listing wait; a late hash never reaches
-  the listing that missed it, so no card on screen collapses. [0111](../adr/0111-picture-hashing.md)
+- A picture hash comes from the card's own still preview within one shared listing wait, which skips galleries that
+  list several pages; a late hash never reaches the listing that missed it, so no card on screen collapses. [0111](../adr/0111-picture-hashing.md)
 - Copies across sites are grouped in memory from hashes learned this session, never by a gallery's picture, and
   never persisted; listed posts are bounded, library and history posts stay for the session. [0125](../adr/0125-file-mirror-index.md)
 - Automatic draining stops at a page bound; a saved place loads past it until the place is present or the source
   runs out. [0069](../adr/0069-feed-paging.md)
 - A page request is acknowledged only by its route owner's settled generation, never by repeated viewport
-  callbacks. [0069](../adr/0069-feed-paging.md)
+  callbacks. A failed page stops scrolling from asking again until a later page completes. [0069](../adr/0069-feed-paging.md)
 
 ### Unified search
 
@@ -75,8 +75,8 @@ A Triage deck:
 - A term-capped source gets only the leading terms; a source without server-side grouping gets one request per
   alternative of the smallest "or" group, matched and merged locally. [0011](../adr/0011-unified-search-orchestration.md)
 - Similar without related posts searches a post's two rarest telling tags. [0344](../adr/0344-similar-searches-rare-tags.md)
-- Out-of-range posts drop before merging, and posts whose details cannot be parsed drop during hydration, so
-  unverified tags never reach local filters. [0011](../adr/0011-unified-search-orchestration.md)
+- Out-of-range posts and an Animated search's stills drop before merging, and posts whose details cannot be parsed
+  drop during hydration, so unverified tags never reach local filters. [0011](../adr/0011-unified-search-orchestration.md)
 - `SearchCoordinator` owns provider access, durable writes and bounded caches, never route jobs, queries, results or
   UI state; overlapping resolves of one post share one request. [0128](../adr/0128-search-service-rules.md)
 
@@ -88,16 +88,16 @@ A Triage deck:
   effects. [0139](../adr/0139-search-live-run-and-settlement.md)
 - A search is its query and source scope (`searchExecutionKey`); an answer is admitted only with the in-flight
   request's id and key. [0080](../adr/0080-search-execution-and-cache.md)
-- Results on screen stay until the next search's results replace them; a failed page keeps its continuation so
-  Retry repeats it. [0082](../adr/0082-search-request-lifecycle.md)
+- Results on screen stay until the next search's results replace them, any failure above them; a failed page keeps its
+  continuation for Retry. [0082](../adr/0082-search-request-lifecycle.md) [0140](../adr/0140-search-results-notices-and-recovery.md)
 - History holds settled searches only; one replaced before it settles leaves no trace.
   [0081](../adr/0081-search-history-and-scroll-restoration.md) [0139](../adr/0139-search-live-run-and-settlement.md)
-- A search asked for from outside Search waits for restoration, since restoration replaces the draft.
+- A search asked for or a tag picked outside Search waits for restoration, since restoration replaces the draft.
   [0139](../adr/0139-search-live-run-and-settlement.md)
 - A deliberate drag, opening a post, Reset or tab reselect closes the open restore request; the grid is the user's from
   then on. [0081](../adr/0081-search-history-and-scroll-restoration.md)
 - A cached first page holding the saved anchor opens there at first layout; otherwise posts on screen play and a jump
-  follows once the anchor loads. A refresh never repeats a jump; one replacing an unscrolled cached page returns to the top. [0082](../adr/0082-search-request-lifecycle.md)
+  follows once the anchor loads. A refresh never repeats a jump; one replacing an unscrolled cached page, or shown posts while the grid is at the top, returns to the top. [0082](../adr/0082-search-request-lifecycle.md)
   [0081](../adr/0081-search-history-and-scroll-restoration.md)
   [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
 - The saved anchor is written only for a restored grid with no open request, from the canonical projection, so
@@ -132,7 +132,7 @@ A Triage deck:
 
 ### Cards and autoplay
 
-- Every visible animated or video card autoplays, except a Pixiv animation whose frame list waits out a rate limit ([0112](../adr/0112-pixiv-ugoira-playback.md)). Media is visible while placed and partly inside both its feed
+- Every visible animated or video card autoplays, asking again when its load fails for a reason that can pass ([0301](../adr/0301-feed-card-decoder-retry.md)), except a Pixiv animation whose frame list waits out a rate limit ([0112](../adr/0112-pixiv-ugoira-playback.md)). Media is visible while placed and partly inside both its feed
   viewport and the window. [0216](../adr/0216-feed-cards-skip-parent-passes.md) [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
 - Card video uses TextureView, not SurfaceView. [0307](../adr/0307-feed-cards-stay-on-textureview.md)
 - While a card's video plays in a feed that stands still, the window asks for 60 Hz until any input or another window takes focus. [0317](../adr/0317-standing-feed-asks-for-60-hz.md)
@@ -140,10 +140,10 @@ A Triage deck:
   it waits up to 180 ms. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
 - One gate decides video leases, animated upgrades and card Ugoira, and starts nothing while a closing Viewer's
   media settles. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
-- A card scrolled fully off screen returns its player to the pool at once; a visible card covered by an opening
-  Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md) [0090](../adr/0090-viewer-and-feed-playback.md)
-- Detail requests and whole-file upgrades run only for cards whose playback is active, decided from what the post
-  offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
+- A card scrolled fully off screen returns its player to the pool at once, dropping a buffering video's download ([0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md));
+  a visible card covered by an opening Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md) [0090](../adr/0090-viewer-and-feed-playback.md)
+- Detail requests and whole-file upgrades run only for cards whose playback is active, an animation together with its poster ([0352](../adr/0352-feed-animations-start-sooner.md)),
+  decided from what the post offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
 - A card keeps its video rendition while it holds a player, else follows the network; visible prefetch skips a card playing Data saver. [0302](../adr/0302-feed-card-rendition.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
 - Cells receive identity-stable values and cards share state after composition, so a parent pass recomposes no
   card. [0216](../adr/0216-feed-cards-skip-parent-passes.md)
@@ -153,8 +153,8 @@ A Triage deck:
 
 ### Viewer round trip
 
-- Feed state (duration projection, computed frames, grid state) outlives the Viewer covering it, and a late post
-  stays where it landed. [0106](../adr/0106-feed-state-retained-across-viewer.md)
+- Feed state (duration projection, computed frames, grid state) outlives the Viewer covering it, a late post stays
+  put, and a returning grid measures twice to drop its earlier cards. [0106](../adr/0106-feed-state-retained-across-viewer.md)
 - Returning scrolls only as far as the originating card needs to be fully visible, by relative scrolls rather than a
   jump. A grid that does not hold the post scrolls to the feed post that stands for it, and no card is targeted.
   [0131](../adr/0131-viewer-return-scrolling.md)
@@ -162,8 +162,7 @@ A Triage deck:
 ### Failures and recovery
 
 - Failures separate account problems, browser checks and offline; an account problem opens the place to fix it, offline
-  shows one chip, and every feed retries by itself when the network returns.
-  [0123](../adr/0123-failure-presentation.md)
+  shows one chip, and every feed retries by itself when the network returns. [0123](../adr/0123-failure-presentation.md)
 - On reconnect Search retries the whole search if it failed, else each source that could recover, one at a time;
   a source whose browser check passes reloads by itself. [0140](../adr/0140-search-results-notices-and-recovery.md)
 
@@ -171,6 +170,7 @@ A Triage deck:
 
 - A lift that does not start leaves the card its long-click; while one runs, other long presses do nothing.
   [0095](../adr/0095-lift-and-triage-contracts.md)
+- Sideways, hold targets wrap in front of the card. [0353](../adr/0353-sheets-and-targets-on-a-sideways-phone.md)
 - A deck opens on what its grid showed, after Search's pending filters apply, and follows only the query it
   opened over. [0095](../adr/0095-lift-and-triage-contracts.md)
   [0203](../adr/0203-triage-decks-seeded-from-the-grid.md)
@@ -199,15 +199,15 @@ A Triage deck:
 
 ## Saved data
 
-- Search's draft: one compact string in saved state (`SearchSavedQueryCodec`), so it survives process death.
-- The applied search per mode (never a temporary source pick), its scroll anchor, and first pages keyed by
-  `searchExecutionKey`, all written through `SearchCoordinator` in formats [persistence.md](persistence.md) owns. Only
-  Home's Search stores these; a search pushed above another screen keeps its own in its entry's saved state.
+- Each Search screen's saved state holds its draft and applied search (`SearchSavedQueryCodec`), their sources and the saved
+  search being edited, so process death keeps them. [0139](../adr/0139-search-live-run-and-settlement.md) [0218](../adr/0218-editing-saved-searches.md)
+- Home's Search also stores the applied search per mode (never a temporary source pick), its scroll anchor, and first pages
+  keyed by `searchExecutionKey`, through `SearchCoordinator` in formats [persistence.md](persistence.md) owns.
 - Tag suggestions: one file, seeded from a bundled asset, bounded by a byte budget, with trending refresh times.
 - Date presets are stored as a number of days and picked dates as fixed dates; ranges stored before presets
   existed stay fixed.
-- Picture hashes of liked and saved posts are backfilled by a charging-only job; the copies index, listing-only
-  fields and Search history are not persisted.
+- Liked and saved posts get a missing picture hash at the save, or from a charging-only backfill; the copies index,
+  listing-only fields and Search history are not persisted.
 
 ## More decisions
 
@@ -218,7 +218,7 @@ A Triage deck:
 
 ## Code map
 
-- `app-logic/src/main/kotlin/com/theoriacodex/app/feed/`: `FeedPageDemand`, `FeedCursor`, `mergeFeedPosts`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/feed/`: `FeedPageDemand`, `FeedCursor`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/search/`: `SearchStateReducer`, `SearchDraftReducer`,
   `SearchQueryHistory`, `searchExecutionKey`, `SearchVisibilityFilters`, `rankUnifiedTagSuggestions`,
   `placeOmniboxMatches`, `FEED_PLAYER_ACTIVATION_DELAY_MS`, `FEED_PLAYER_RELEASE_GRACE_MS`
@@ -239,7 +239,7 @@ A Triage deck:
   `LiveSearchScheduler`, `SearchSettlement`, `SearchScrollPersistenceController`, `SearchSavedQueryCodec`,
   `SearchComposerSheet`, `ComposerRemovalUndo`, `FileBackedTagSuggestionStore`, `retrySearchAfterReconnect`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/orchestration/`: `UnifiedSearchOrchestrator`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`, `PictureHash.kt`: `distinctByFile`,
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`, `FeedCards.kt`, `PictureHash.kt`: `FeedCards`,
   `PictureHashIndex`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PreviewPictureHasher.kt`, `viewer/VideoTransfers.kt`:
   `PreviewPictureHasher`, `FeedVideoWindow`

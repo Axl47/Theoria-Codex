@@ -22,8 +22,7 @@ class LibrarySectionStore(
         scope.launch { store.setLibrarySection(selected.value.name) }
     }
 
-    suspend fun restore(legacy: LibrarySection?) {
-        if (legacy != null) select(legacy)
-        else LibrarySection.named(store.getLibrarySection())?.let { selected.value = it }
+    suspend fun restore() {
+        LibrarySection.named(store.getLibrarySection())?.let { selected.value = it }
     }
 }

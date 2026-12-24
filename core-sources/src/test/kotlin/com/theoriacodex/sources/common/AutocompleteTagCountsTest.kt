@@ -2,13 +2,17 @@ package com.theoriacodex.sources.common
 
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
 import com.theoriacodex.sources.rule34.KvsVideoSite
 import com.theoriacodex.sources.rule34.KvsVideoSourceAdapter
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +45,24 @@ class AutocompleteTagCountsTest {
         assertEquals(mapOf("cat" to 7, "dog" to 7, "zero" to 0), result)
         assertEquals(listOf("cat", "dog", "zero", "missing"), requested)
         assertEquals(2, maximum)
+    }
+
+    @Test fun `counts found before a slow tag runs out of time are kept (ADR 0008)`() = runTest {
+        val slow = object : SourceHttpClient by FakeHttpClient() {
+            override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse {
+                if ("slow" in url) awaitCancellation()
+                return SourceHttpResponse(200, """{"items":[{"title":"cat","total":"21"},{"title":"dog","total":"5"}]}""")
+            }
+        }
+        val counts = mutableMapOf<String, Int>()
+
+        KvsVideoSite.entries.forEach { site ->
+            counts.clear()
+            withTimeoutOrNull(4_000) {
+                KvsVideoSourceAdapter(site, slow, EmptyCoroutineContext).fetchTagCountsIncrementally(listOf("slow", "cat", "dog")) { counts += it }
+            }
+            assertEquals(mapOf("cat" to 21, "dog" to 5), counts)
+        }
     }
 
     @Test fun `provider cancellation remains cancellation`() = runTest {

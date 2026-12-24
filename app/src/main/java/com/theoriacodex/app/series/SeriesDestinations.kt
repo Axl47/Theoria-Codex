@@ -1,6 +1,11 @@
 package com.theoriacodex.app.series
 
-import android.os.Bundle
+import com.theoriacodex.app.ui.onTop
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.visitStart
+import com.theoriacodex.app.ui.rememberVisitOwner
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import com.theoriacodex.app.ui.LeaveWhenOnTop
 import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.domain.series.SeriesEntry
@@ -15,21 +20,21 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import com.theoriacodex.app.di.SeriesDependencies
-import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.app.ui.TheoriaShell
 import com.theoriacodex.app.ui.findArt
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.launchViewer
+import com.theoriacodex.app.ui.openExtensionsPage
 import com.theoriacodex.app.ui.openSettings
-import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.app.ui.replaceSeriesPage
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
+import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,42 +49,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-private fun optionalArgument(name: String) = navArgument(name) {
-    type = NavType.StringType
-    nullable = true
-    defaultValue = null
-}
-
-internal val extensionsArguments = listOf(optionalArgument("page"))
-
-internal val sharedExtensionsArguments = listOf("page", "addRepo", "extension").map(::optionalArgument)
-
-internal val seriesSourceResultsArguments = listOf(
-    navArgument("source") { type = NavType.StringType },
-    optionalArgument("genre"),
-    optionalArgument("query"),
-)
-
-internal val seriesArguments = listOf(
-    navArgument("source") { type = NavType.StringType },
-    navArgument("address") { type = NavType.StringType },
-    optionalArgument("entry"),
-)
-
-internal val sharedSeriesArguments = seriesArguments +
-    listOf("sharedEntry", "sharedNumber", "sharedPage", "sharedAt", "link", "sharedWeb").map(::optionalArgument)
-
-private fun Bundle.pageLink(): SeriesPageLink? = getString("link")?.let { SeriesPageLink(getString("sharedWeb")) }
-
-internal fun Bundle.sharedFocus(): SharedEntryFocus? = SharedEntryFocus(
-    entryAddress = getString("sharedEntry"),
-    entryNumber = getString("sharedNumber")?.toFloatOrNull(),
-    page = getString("sharedPage")?.toIntOrNull(),
-    positionSeconds = getString("sharedAt")?.toLongOrNull(),
-).takeIf { it.hasTarget }
-
-private const val ROUTE_ENTRY_OPENED = "routeEntryOpened"
-internal const val ROUTE_SHARED_CONSUMED = "routeSharedConsumed"
 private const val OPENED_FROM_LINK = "Progress unchanged"
 
 internal class SeriesSearchRequests {
@@ -112,6 +81,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
             download = { id, choice -> series.downloads.download(id, choice) },
             shelves = series.shelves,
             handover = series.sourceResults,
+            downloadQueue = series.downloadQueue,
         ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) }
     }
     val tabShown = LocalTabShown.current
@@ -128,11 +98,11 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
     val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
-    val onHome = { shell.navController.currentBackStackEntry?.destination?.route == AppRoute.Home }
+    val onHome = { shell.backStack.current.screen == AppScreen.Home }
     SeriesTabScreen(
         viewModel,
-        onOpenSeries = { id -> if (onHome()) shell.navController.navigate(AppRoute.series(id)) },
-        onOpenSource = { key, search -> if (onHome()) shell.navController.navigate(AppRoute.seriesSource(key, search)) },
+        onOpenSeries = { id -> if (onHome()) shell.backStack.push(AppScreen.Series(id)) },
+        onOpenSource = { key, search -> if (onHome()) shell.backStack.push(AppScreen.SeriesSourceResults(key, search = search)) },
         onOpenExtensions = shell::openExtensions,
         onOpenSettings = { shell.openSettings() },
         extensionAlerts = alerts,
@@ -143,27 +113,37 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
 }
 
 @Composable
-internal fun ExtensionsDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+internal fun ExtensionsDestination(shell: TheoriaShell, entry: BackStackEntry, screen: AppScreen.Extensions) {
     val series = shell.container.series ?: return
-    val page = entry.arguments?.getString("page")?.let { name -> ExtensionsSubpage.entries.firstOrNull { it.name == name } }
-    val addRepo = entry.arguments?.getString("addRepo")
-    val extension = entry.arguments?.getString("extension")
-    val viewModel = viewModel {
-        ExtensionsViewModel(series.extensions, series.repos, page, initialRepoUrl = addRepo, entryExtension = extension, savedState = createSavedStateHandle())
+    val viewModel = viewModel(rememberVisitOwner(entry)) {
+        val visit = entry.visitStart.screen as AppScreen.Extensions
+        ExtensionsViewModel(series.extensions, series.repos, initialRepoUrl = visit.addRepo, savedState = createSavedStateHandle())
     }
-    val missing = remember(series) {
+    val missing = remember(series, entry.id) {
         MissingExtensionsActions(
             missing = { MissingSeriesViewModel(series.repository, series.sources, series.extensions.revision) },
             switchSource = shell.switchSources(series),
-            onOpenSeries = { id -> shell.navController.navigate(AppRoute.series(id)) },
+            onOpenSeries = { id -> shell.backStack.onTop(entry) { push(AppScreen.Series(id)) } },
         )
     }
     ExtensionsScreen(
         viewModel,
-        onBack = { shell.navController.popBackStack() },
+        onBack = { shell.backStack.onTop(entry) { pop() } },
+        page = ExtensionsPage(screen.page, screen.extension),
+        onOpen = { page -> shell.backStack.onTop(entry) { openExtensionsPage(page.subpage, page.extension) } },
+        onTop = shell.backStack.current.id == entry.id,
+        gone = { LeaveMissingExtension(shell.backStack, entry) },
         missing = missing,
         onShareRepo = shell::shareRepo,
     )
+}
+
+@Composable
+private fun LeaveMissingExtension(stack: AppBackStack, entry: BackStackEntry) {
+    LaunchedEffect(stack.current.id) {
+        if (stack.current.id != entry.id) return@LaunchedEffect
+        if (entry.below?.screen is AppScreen.Extensions) stack.pop() else stack.replaceTop(AppScreen.Extensions())
+    }
 }
 
 private fun TheoriaShell.switchSourceViewModel(
@@ -180,13 +160,12 @@ private fun TheoriaShell.switchSources(series: SeriesDependencies): (SeriesId) -
     { id -> switchSourceViewModel(series, id) { source, to -> series.switchSource(id, source, to) } }
 
 internal fun TheoriaShell.openExtensions(page: ExtensionsSubpage? = null, extension: String? = null) {
-    navController.navigate(AppRoute.extensions(page, extension = extension)) { launchSingleTop = extension == null }
+    backStack.openExtensionsPage(page, extension)
 }
 
 @Composable
-private fun seriesPageViewModel(shell: TheoriaShell, series: SeriesDependencies, id: SeriesId, entry: NavBackStackEntry): SeriesPageViewModel {
+private fun seriesPageViewModel(shell: TheoriaShell, series: SeriesDependencies, id: SeriesId, link: SeriesPageLink?): SeriesPageViewModel {
     val chapterPreferences = remember(shell.appContext) { SharedPreferencesSeriesChapterPreferences(shell.appContext) }
-    val link = remember(entry) { entry.arguments?.pageLink() }
     return viewModel {
         SeriesPageViewModel(
             id = id,
@@ -203,44 +182,44 @@ private fun seriesPageViewModel(shell: TheoriaShell, series: SeriesDependencies,
 }
 
 @Composable
-internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+internal fun SeriesPageDestination(shell: TheoriaShell, entry: BackStackEntry, screen: AppScreen.Series) {
     val series = shell.container.series ?: return
-    val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
-    val id = SeriesId(source, entry.arguments?.getString("address") ?: return)
-    val viewModel = seriesPageViewModel(shell, series, id, entry)
+    val id = screen.id
+    val viewModel = seriesPageViewModel(shell, series, id, screen.link)
     val switchSource = viewModel {
         val refused = viewModel.state.map { it.addressRefused }.distinctUntilChanged()
         shell.switchSourceViewModel(series, id, includeOrigin = refused) { source, to -> viewModel.whileMoving { series.switchSource(id, source, to) } }
     }
-    val onPage = { shell.navController.currentBackStackEntry?.id == entry.id }
+    val onPage = { shell.backStack.current.id == entry.id }
     val openScope = rememberCoroutineScope()
-    val opener = remember(openScope) { EntryOpener(openScope) }
+    val opener = remember(openScope) {
+        EntryOpener(openScope) { error ->
+            val entry = id.source.seriesKind.words.one
+            Diagnostics.report("series", "${id.source.id} $entry failed to open: ${failureKinds(error)}")
+            shell.toast("Couldn't open this $entry")
+        }
+    }
     val openEntry: (String) -> Unit = { address -> opener.open { shell.openEntry(id, address, onPage) } }
-    OpenRoutedEntry(entry, openEntry)
-    val sharedConsumed by entry.savedStateHandle.getStateFlow(ROUTE_SHARED_CONSUMED, false).collectAsStateWithLifecycle()
-    val sharedFocus = remember(entry) { entry.arguments?.sharedFocus() }?.takeUnless { sharedConsumed }
+    OpenLinkedEntry(entry, screen.entry, openEntry)
+    val sharedFocus = remember(screen) { screen.sharedFocus }?.takeUnless { entry.marks.sharedFocusUsed }
     val carriedFocus = { sharedFocus?.entryNumber?.let { SharedEntryFocus(entryNumber = it) } }
     LaunchedEffect(id) { shell.container.data.engageSeries(id) }
     SeriesPageScreen(
         viewModel = viewModel,
-        onBack = { shell.navController.popBackStack() },
+        onBack = { shell.backStack.pop() },
         onOpenExtensions = shell::openExtensions,
         switchSource = switchSource,
-        onOpenSeries = { opened -> shell.navController.navigate(AppRoute.series(opened, shared = carriedFocus())) },
-        onSwitched = { moved ->
-            if (shell.navController.currentBackStackEntry == entry) {
-                shell.navController.navigate(AppRoute.series(moved, shared = carriedFocus())) { popUpTo(entry.destination.id) { inclusive = true } }
-            }
-        },
+        onOpenSeries = { opened -> shell.backStack.push(AppScreen.Series(opened, shared = carriedFocus())) },
+        onSwitched = { moved -> shell.backStack.replaceSeriesPage(entry, moved, carriedFocus()) },
         onOpenEntry = openEntry,
         onFindArt = shell::findArt,
-        onSearchGenre = { genre -> if (onPage()) shell.navController.navigate(AppRoute.seriesGenre(id.source, genre)) },
+        onSearchGenre = { genre -> if (onPage()) shell.backStack.push(AppScreen.SeriesSourceResults(id.source, genre = genre)) },
         sharedFocus = sharedFocus,
         onConsumeSharedFocus = {
             opener.dismissShared()
-            entry.savedStateHandle[ROUTE_SHARED_CONSUMED] = true
+            entry.marks = entry.marks.copy(sharedFocusUsed = true)
         },
-        onOpenSharedEntry = { address, focus -> opener.openShared { shell.openSharedEntry(id, address, focus, onPage) } },
+        onOpenSharedEntry = { address, focus -> opener.openShared { shell.openSharedEntry(id, address, focus, onPage) } ?: SharedEntryOpened.NOT_OPENED },
         onShareSeries = { shell.shareSeries(viewModel.share()) },
         onShareEntry = { shared -> shell.shareSeries(viewModel.share(shared.entry)) },
         missingExtension = remember(series) { shell.missingExtensionHost(series) },
@@ -248,22 +227,21 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
 }
 
 @Composable
-internal fun SeriesSourceResultsDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+internal fun SeriesSourceResultsDestination(shell: TheoriaShell, entry: BackStackEntry, screen: AppScreen.SeriesSourceResults) {
     val series = shell.container.series ?: return
-    val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
-    val genre = entry.arguments?.getString("genre")
-    val search = entry.arguments?.getString("query").orEmpty()
     val viewModel = viewModel {
-        SeriesSourceResultsViewModel(source, genre, series.repository, series.sources, series.extensions.revision, search, series.sourceResults)
+        SeriesSourceResultsViewModel(
+            screen.source, screen.genre, series.repository, series.sources, series.extensions.revision, screen.search, series.sourceResults,
+        )
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.sourceGone) LeaveWhenOnTop(shell, entry)
-    val onResults = { shell.navController.currentBackStackEntry?.id == entry.id }
+    val onResults = { shell.backStack.current.id == entry.id }
     SeriesSourceResultsScreen(
         viewModel,
-        onBack = { if (onResults()) shell.navController.popBackStack() },
-        onOpenSeries = { opened -> if (onResults()) shell.navController.navigate(AppRoute.series(opened)) },
+        onBack = { if (onResults()) shell.backStack.pop() },
+        onOpenSeries = { opened -> if (onResults()) shell.backStack.push(AppScreen.Series(opened)) },
         oldSearchBar = settings?.oldSearchBar == true,
     )
 }
@@ -276,12 +254,11 @@ private suspend fun TheoriaShell.openEntry(id: SeriesId, address: String, canNav
 }
 
 @Composable
-private fun OpenRoutedEntry(entry: NavBackStackEntry, openEntry: (String) -> Unit) {
+private fun OpenLinkedEntry(entry: BackStackEntry, address: String?, openEntry: (String) -> Unit) {
     LaunchedEffect(entry) {
-        val routed = entry.arguments?.getString("entry") ?: return@LaunchedEffect
-        if (entry.savedStateHandle.get<Boolean>(ROUTE_ENTRY_OPENED) == true) return@LaunchedEffect
-        entry.savedStateHandle[ROUTE_ENTRY_OPENED] = true
-        openEntry(routed)
+        if (address == null || entry.marks.linkedEntryOpened) return@LaunchedEffect
+        entry.marks = entry.marks.copy(linkedEntryOpened = true)
+        openEntry(address)
     }
 }
 
@@ -294,7 +271,7 @@ private fun TheoriaShell.missingExtensionHost(series: SeriesDependencies) = Miss
 private fun SeriesPageViewModel.share(entry: SeriesEntry? = null): SeriesShare? =
     state.value.let { page -> page.stored?.series?.let { seriesShare(it, page.webUrl, entry) } }
 
-internal class EntryOpener(private val scope: CoroutineScope) {
+internal class EntryOpener(private val scope: CoroutineScope, private val onFailure: (Throwable) -> Unit) {
     private var job: Job? = null
     private var sharedOpen = false
 
@@ -302,16 +279,16 @@ internal class EntryOpener(private val scope: CoroutineScope) {
         start(shared = false, block)
     }
 
-    suspend fun <T> openShared(block: suspend () -> T): T = start(shared = true, block).await()
+    suspend fun <T : Any> openShared(block: suspend () -> T): T? = start(shared = true, block).await()
 
     fun dismissShared() {
         if (sharedOpen) job?.cancel()
     }
 
-    private fun <T> start(shared: Boolean, block: suspend () -> T): Deferred<T> {
+    private fun <T : Any> start(shared: Boolean, block: suspend () -> T): Deferred<T?> {
         job?.cancel()
         sharedOpen = shared
-        return scope.async { block() }.also { job = it }
+        return scope.async { runCatchingPreservingCancellation { block() }.onFailure(onFailure).getOrNull() }.also { job = it }
     }
 }
 

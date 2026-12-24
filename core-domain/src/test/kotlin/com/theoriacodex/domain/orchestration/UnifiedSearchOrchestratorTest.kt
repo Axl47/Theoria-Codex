@@ -7,6 +7,7 @@ import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -16,6 +17,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.foldedByFile
 import com.theoriacodex.domain.query.CapabilityExclusionReason
 import com.theoriacodex.domain.query.SearchTermLimit
 import kotlinx.coroutines.delay
@@ -185,7 +187,7 @@ class UnifiedSearchOrchestratorTest {
 
         val result = orchestrator.search(sampleQuery(), setOf(gelbooru.sourceKey, pixiv.sourceKey), emptyMap(), emptyMap())
 
-        assertEquals(1, result.items.size)
+        assertEquals(1, result.items.foldedByFile().posts.size)
     }
 
     @Test
@@ -466,7 +468,7 @@ class UnifiedSearchOrchestratorTest {
             sampleQuery(), setOf(SourceKey.DANBOORU, SourceKey.GELBOORU), emptyMap(), emptyMap(),
         )
 
-        assertEquals(listOf("d1", "g1", "d2"), result.items.map { it.id.sourcePostId })
+        assertEquals(listOf("d1", "g1", "d2"), result.items.foldedByFile().posts.map { it.id.sourcePostId })
     }
 
     @Test
@@ -494,6 +496,21 @@ class UnifiedSearchOrchestratorTest {
     }
 
     @Test
+    fun `an Animated search keeps the animated copy of a file whose still it leaves out (ADR 0011)`() = runTest {
+        val mirrored = "0123456789abcdef0123456789abcdef"
+        val still = post(SourceKey.DANBOORU, "still").copy(contentHash = mirrored)
+        val moving = post(SourceKey.GELBOORU, "moving").copy(contentHash = mirrored, isVideo = true)
+        val orchestrator = testOrchestrator(
+            listOf(still, moving).associate { it.id.source to FakeAdapter(it.id.source, supportedCapabilities(), listOf(it)) },
+            keptByMedia = { posts, query -> if (query.media == MediaFilter.ANIMATED) posts.filter(Post::isVideo) else posts },
+        )
+
+        val result = orchestrator.search(sampleQuery().copy(media = MediaFilter.ANIMATED), setOf(still.id.source, moving.id.source), emptyMap(), emptyMap())
+
+        assertEquals(listOf(moving.id), result.items.map { it.id })
+    }
+
+    @Test
     fun `a slow source's copy of a file already shown is left out`() = runTest {
         val mirrored = "0123456789abcdef0123456789abcdef"
         val orchestrator = testOrchestrator(
@@ -514,7 +531,7 @@ class UnifiedSearchOrchestratorTest {
             sampleQuery(), setOf(SourceKey.DANBOORU, SourceKey.GELBOORU), emptyMap(), emptyMap(), onPartial = {},
         )
 
-        assertEquals(listOf("fast", "new"), result.items.map { it.id.sourcePostId })
+        assertEquals(listOf("fast", "new"), result.items.foldedByFile().posts.map { it.id.sourcePostId })
     }
 
     @Test

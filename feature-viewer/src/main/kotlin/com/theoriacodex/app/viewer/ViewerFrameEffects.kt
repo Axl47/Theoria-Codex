@@ -269,13 +269,14 @@ private fun ViewerBackHandlers(
     }
     BackHandler(enabled = !frame.leaving && !frame.locked && frame.mediaOverviewVisible, onBack = controls::back)
     BackHandler(enabled = !frame.leaving && frame.clipping) { controls.cancelClip() }
+    val covered = LocalViewerCovered.current
     val backDistance = with(LocalDensity.current) { VIEWER_BACK_DISTANCE.toPx() }
     PredictiveBackHandler(enabled = !frame.leaving && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
         var committed = false
         controls.stopSlideshow()
         try {
             events.collect { dismissDrag.followBack(it.progress, it.swipeEdge == BackEventCompat.EDGE_LEFT, backDistance) }
-            committed = true
+            committed = !covered()
         } finally {
             when {
                 !committed -> scope.launch { dismissDrag.recoil() }
@@ -339,7 +340,7 @@ private fun ViewerNavigationEffects(
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val episode = uiState.controls.episode
     val metered by rememberMediaNetworkMetered()
-    val currentUnits = uiState.currentPage?.let { viewerUnits(it, config.shownPageLayout(it, uiState.series, frame.isLandscape)) }
+    val currentUnits = uiState.currentPage?.let { config.shownUnits(it, uiState.series, frame.isLandscape) }
     LaunchedEffect(currentUnits, posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, frame.isLandscape, episode.streamLabel, episode.episodeStreams, metered) {
         val targetKey = swipeLoadTarget?.let { target ->
             pages.getOrNull(target.postIndex)?.media?.getOrNull(target.mediaIndex)?.key

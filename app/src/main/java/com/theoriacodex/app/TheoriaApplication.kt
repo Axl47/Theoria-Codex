@@ -91,7 +91,7 @@ class TheoriaApplication :
         return sourcesOwning(host, container.sources.availableSources.value, extensionHost.sites().mapValues { it.value.hosts }).isNotEmpty()
     }
 
-    private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limit_holds.json"), hostOutages, applicationScope) }
+    private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limits.json"), hostOutages, applicationScope) }
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
@@ -138,7 +138,7 @@ class TheoriaApplication :
         ) {
             val savedHolds = savedRateLimits
             val container = initializingContainer
-                ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
+                ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost, networkMonitor.value.meteredChanges).also { created ->
                     initializingContainer = created
                 }
             savedHolds.join()
@@ -160,7 +160,7 @@ class TheoriaApplication :
             private var rotating = false
 
             override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
-                if (rotating && activity is MainActivity && activity.intent?.hasIncomingPayload() != true) {
+                if (rotating && activity is MainActivity && LatestDelivery.waiting.value == null) {
                     rotating = false
                     return
                 }

@@ -35,7 +35,7 @@ class FeedPageDemand(
     private var contextKey: String? = null
     private var requestedGeneration: Long? = null
     private var automaticPages = 0
-    private var failureBlocked = false
+    private var failedGeneration: Long? = null
     private var wasRefreshing = false
     private var wasScrolling = false
     private var previousScrollAnchor: Int? = null
@@ -47,8 +47,10 @@ class FeedPageDemand(
     fun update(input: FeedPageDemandInput): FeedPageDemandResult {
         reconcileContextAndViewport(input)
 
-        if (input.failed) failureBlocked = true
-        if (!input.ready || input.refreshing || input.paging || failureBlocked) return FeedPageDemandResult()
+        if (input.failed) failedGeneration = input.completedGeneration
+        if (!input.ready || input.refreshing || input.paging) return FeedPageDemandResult()
+        if (failedGeneration == input.completedGeneration) return FeedPageDemandResult()
+        failedGeneration = null
         requestedGeneration?.let { requested ->
             if (requested == input.completedGeneration) return FeedPageDemandResult()
             requestedGeneration = null
@@ -77,7 +79,7 @@ class FeedPageDemand(
             contextKey = input.contextKey
             requestedGeneration = null
             automaticPages = 0
-            failureBlocked = false
+            failedGeneration = null
         }
         val advancedWhileScrolling = input.scrolling && (
             !wasScrolling || input.lastVisibleCanonicalIndex?.let { anchor ->

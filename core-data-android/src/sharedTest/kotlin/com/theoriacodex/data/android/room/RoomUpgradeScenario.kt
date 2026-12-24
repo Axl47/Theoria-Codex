@@ -58,6 +58,11 @@ object RoomUpgradeScenario {
                 assertLegacyRecents(recents)
                 assertSiteRowsKept(database)
                 assertSeriesKept(database)
+                assertEquals(StoredMediaDurationState.Known(9_000L, "EXTRACTOR"), RoomMediaDurationRepository(database).get(durationKey))
+                assertEquals(
+                    listOf(ForYouVerdict("b", shared.id, ForYouVerdictKind.SAVED, 40L, "https://example.com/shared.jpg")),
+                    RoomForYouVerdictRepository(database).verdicts("b"),
+                )
                 assertEquals(
                     listOf(CodexAutomaticTag(SourceKey.PIXIV, "cloud"), CodexAutomaticTag(SourceKey.PIXIV, "sky")),
                     collections.observeCodex("saved").first()?.automaticTags,
@@ -114,7 +119,7 @@ object RoomUpgradeScenario {
                 assertEquals("Group" to null, series.series(seriesId)?.let { it.preferredGroup to it.attemptedAtEpochMs })
                 assertEquals(listOf("Weekly"), RoomSeriesShelves(database).run { observeMembers().first().getValue(seriesId).map { id -> observeShelves().first().single { it.id == id }.name } })
 
-                assertFalse(collections.toggleLikeAndSyncSystemCodex("a", "likes-a", "Likes A", shared, emptyList()).nowLiked)
+                assertFalse(collections.toggleLikeAndSyncSystemCodex("a", "likes-a", "Likes A", shared, emptyList()))
                 collections.deleteCodex("saved")
             }
 
@@ -201,6 +206,8 @@ object RoomUpgradeScenario {
                 "followed_at_epoch_ms,checked_at_epoch_ms,memo) VALUES(?,'/title/1','Title','[]','en',1,'/c/2',0,0,5,50,'{}')",
             arrayOf(SITE),
         )
+        database.execSQL("INSERT INTO media_durations VALUES('PIXIV','shared','full-media-v1','KNOWN',9000,'EXTRACTOR',NULL,NULL,41)")
+        database.execSQL("INSERT INTO for_you_verdicts VALUES('b','PIXIV','shared','SAVED',40,'https://example.com/shared.jpg')")
         for ((order, address) in listOf("/c/2", "/c/1").withIndex()) {
             database.execSQL(
                 "INSERT INTO series_entries(source,series_address,address,name,source_order,first_seen_at_epoch_ms,read,last_page,page_count," +

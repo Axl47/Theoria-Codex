@@ -20,10 +20,13 @@ import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -233,7 +236,7 @@ class FeedOpenVideoPrefetchTest {
         val second = VideoPlaybackRequest("${server.base}/second.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         val busy = VideoPlaybackRequest("${server.base}/busy.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         val adopted = VideoPlaybackRequest("${server.base}/adopted.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
-        val hostTracker = VideoHostConnections(defaultWaitMs = 2_000L)
+        val hostTracker = VideoHostConnections(defaultWaitMs = NEVER_MS)
         val client = videoHttpClient(OkHttpClient(), hostTracker.listener)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val cache = SimpleCache(
@@ -283,16 +286,14 @@ class FeedOpenVideoPrefetchTest {
                 }
             }
             assertTrue(adoptPrefixSent.await(3, TimeUnit.SECONDS))
-            val started = System.nanoTime()
             heads.predict(listOf(adopted), bytes = smallClip.size.toLong())
             Thread.sleep(40L)
             assertTrue("/adopted.mp4" !in server.paths())
             val adoptedHead = heads.open(adopted.transferKey, atStart = true)
             assertTrue("Expected waiting head to be adoptable", adoptedHead != null)
-            assertTrue(adoptedHead!!.awaitHeaders())
-            val bypassElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-            assertTrue("Adopting a waiting head must bypass the remaining slot wait, took ${bypassElapsedMs}ms", bypassElapsedMs < 1_000L)
-            adoptedHead.closeByAdopter()
+            until { "/adopted.mp4" in server.paths() }
+            assertTrue("Adopting a waiting head must bypass the slot wait, not outlast the busy call", busyThread.isAlive)
+            adoptedHead!!.closeByAdopter()
             heads.close(adopted.transferKey)
         } finally {
             tailGate.countDown()
@@ -317,7 +318,7 @@ class FeedOpenVideoPrefetchTest {
                 "/aborted.mp4" to FixtureRoute.GatedTail(smallClip, prefixBytes = 16 * 1024, prefixSent = closePrefixSent, tailGate = closeTailGate),
             ),
         )
-        val hostTracker = VideoHostConnections(defaultWaitMs = 2_000L)
+        val hostTracker = VideoHostConnections(defaultWaitMs = NEVER_MS)
         val client = videoHttpClient(OkHttpClient(), hostTracker.listener)
         val earlyCall = client.newCall(
             Request.Builder()
@@ -340,38 +341,23 @@ class FeedOpenVideoPrefetchTest {
         var abortedThread: Thread? = null
         try {
             assertTrue(earlyPrefixSent.await(3, TimeUnit.SECONDS))
-            val siblingWaitMs = TimeUnit.NANOSECONDS.toMillis(
-                System.nanoTime().let { started ->
-                    runBlocking { hostTracker.awaitReusableSlot("${server.base}/sibling.mp4") }
-                    System.nanoTime() - started
-                },
-            )
-            assertTrue("Sibling early head should not wait on another early head call, waited ${siblingWaitMs}ms", siblingWaitMs < 200L)
+            runBlocking {
+                assertFalse("Sibling early head should not wait on another early head call", slot(hostTracker, "${server.base}/sibling.mp4").isActive)
+            }
 
             abortedThread = thread {
                 runCatching { abortedCall.execute().use { it.body.bytes() } }
             }
             assertTrue(closePrefixSent.await(3, TimeUnit.SECONDS))
-            val waiterReady = CountDownLatch(1)
-            val waiterDone = CountDownLatch(1)
-            var waiterElapsedMs = -1L
-            val waiterThread = thread {
-                val started = System.nanoTime()
-                waiterReady.countDown()
-                runBlocking { hostTracker.awaitReusableSlot("${server.base}/next.mp4") }
-                waiterElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-                waiterDone.countDown()
+            runBlocking {
+                val waiter = slot(hostTracker, "${server.base}/next.mp4")
+                assertTrue("A busy connection to the host should be waited for", waiter.isActive)
+                abortedCall.cancel()
+                withTimeout(HANG_MS) { waiter.await() }
             }
-            assertTrue(waiterReady.await(3, TimeUnit.SECONDS))
-            Thread.sleep(40L)
-            assertEquals(1L, waiterDone.count)
-            abortedCall.cancel()
-            assertTrue(waiterDone.await(3, TimeUnit.SECONDS))
-            waiterThread.join(3_000L)
-            assertTrue("Closing the active socket should wake the waiter before timeout, waited ${waiterElapsedMs}ms", waiterElapsedMs < 1_000L)
 
             lateinit var tracked: WeakReference<Connection>
-            val overlapTracker = VideoHostConnections(defaultWaitMs = 2_000L) { socket ->
+            val overlapTracker = VideoHostConnections(defaultWaitMs = NEVER_MS) { socket ->
                 WeakReference(socket).also { tracked = it }
             }
             val syntheticUrl = "https://cdn.example/clip.mp4"
@@ -406,17 +392,15 @@ class FeedOpenVideoPrefetchTest {
             overlapTracker.listener.connectionAcquired(callA, connection)
             overlapTracker.listener.connectionAcquired(callB, connection)
             overlapTracker.listener.connectionReleased(callA, connection)
-            val overlapWaitMs = TimeUnit.NANOSECONDS.toMillis(
-                System.nanoTime().let { started ->
-                    runBlocking { overlapTracker.awaitReusableSlot(syntheticUrl, maxWaitMs = 80L) }
-                    System.nanoTime() - started
-                },
-            )
-            assertTrue("Re-acquired connection must not be treated as idle after delayed earlier release, waited ${overlapWaitMs}ms", overlapWaitMs >= 50L)
+            runBlocking {
+                val waiter = slot(overlapTracker, syntheticUrl)
+                assertTrue("Re-acquired connection must not be treated as idle after delayed earlier release", waiter.isActive)
+                waiter.cancelAndJoin()
+            }
             overlapTracker.listener.connectionReleased(callB, connection)
             overlapTracker.listener.connectionAcquired(callA, connection)
             tracked.clear()
-            runBlocking { withTimeout(1_000L) { overlapTracker.awaitReusableSlot(syntheticUrl) } }
+            runBlocking { assertFalse("A collected connection should not be waited for", slot(overlapTracker, syntheticUrl).isActive) }
         } finally {
             earlyTailGate.countDown()
             closeTailGate.countDown()
@@ -426,6 +410,9 @@ class FeedOpenVideoPrefetchTest {
             abortedThread?.join(3_000L)
         }
     }
+
+    private fun CoroutineScope.slot(connections: VideoHostConnections, location: String) =
+        async(start = CoroutineStart.UNDISPATCHED) { connections.awaitReusableSlot(location) }
 
     private fun server(routes: Map<String, FixtureRoute>, acceptDelayMs: Long = 0L): StreamFixtureServer =
         StreamFixtureServer(routes, keepAlive = true, acceptDelayMs = acceptDelayMs).also(servers::add)
@@ -446,5 +433,10 @@ class FeedOpenVideoPrefetchTest {
             Thread.sleep(15L)
         }
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private companion object {
+        const val NEVER_MS = 3_600_000L
+        const val HANG_MS = 10_000L
     }
 }

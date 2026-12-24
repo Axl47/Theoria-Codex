@@ -5,6 +5,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import com.theoriacodex.app.library.librarySectionTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -28,6 +32,11 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.first
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import com.theoriacodex.app.checks.observeUnits
+import com.theoriacodex.data.checks.CheckUnitKind
+import com.theoriacodex.domain.model.SearchTerm
 import org.junit.Test
 
 class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
@@ -133,14 +142,23 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun theCardOfTwoNewCopiesOfOneFileIsOneNewCardAndSeeingItClearsBoth() {
-        val (fresh, copy) = foldedPair()
-        val saved = savedWithMarks { shown -> NewPostMarks(shown, listOf(fresh, copy).map { it.id.markKey() } + shown, System.currentTimeMillis()) }
-        waitFor("the Searches shelf counts the file once") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
+    fun aCardScrolledPastWhileNothingIsNewIsNotNewWhenAnotherSearchFindsItLater() {
+        val saved = savedWithMarks { shown -> NewPostMarks(checkedAtEpochMs = System.currentTimeMillis()).listed(uploads.take(2).map { it.id.markKey() } + shown) }
         activate(compose.onNodeWithText("Searches"))
-        waitFor("Searches shows one card for the file") { inCollection() && (shows(fresh.id) != shows(copy.id)) }
-        waitFor("that card carries the one marker") { newCards() == 1 }
-        waitFor("seeing the card clears both copies") { io { newPosts().marks.getValue(saved).newPostIds.isEmpty() } }
+        val card = uploads[19].id
+        waitFor("Searches shows the card with nothing new") { inCollection() && shows(card) && newCards() == 0 }
+        waitFor("the card on screen counts as seen") { io { card.markKey() !in newPosts().marks.getValue(saved).baselinePostIds } }
+        activate(compose.onNodeWithContentDescription("Back"))
+        waitFor("Searches closes") { !inCollection() }
+        val other = Query(QueryMode.Source(SourceKey.PIXIV), listOf("mountain"), emptyList(), SortMode.NEWEST, null)
+        val second = io { container.data.savedSearches.save("Mountains", RecentSearchEntry(other, "mountains", 1)) }
+        val found = listOf(card, uploads.first().id).map { it.markKey() }
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
+                state.copy(marks = state.marks + (second.id to NewPostMarks(latestPostIds = found, checkedAtEpochMs = System.currentTimeMillis())))
+            }
+        }
+        waitFor("the Searches shelf counts only the post never shown") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
@@ -165,9 +183,114 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         }
     }
 
-    private fun foldedPair(): Pair<Post, Post> {
+    @Test
+    fun aCardWhoseFileWasSeenOnAnotherSiteIsNotNewAndScrollingPastItClearsItsMark() {
+        val fresh = uploads.last().copy(id = PostId(SourceKey.PIXIV, "mirror-new"), createdAtEpochMs = 10_000L, contentHash = "f".repeat(32))
+        val elsewhere = fresh.copy(id = PostId(SourceKey.DANBOORU, "mirror-seen"))
+        uploads.add(0, fresh)
+        container.data.fileMirrors.learn(listOf(elsewhere), stored = true)
+        val saved = savedWithMarks { shown ->
+            val seen = shown + elsewhere.id.markKey()
+            NewPostMarks(seen, listOf(fresh.id.markKey()) + seen, System.currentTimeMillis())
+        }
+        activate(compose.onNodeWithText("Searches"))
+        waitFor("Searches shows the file's card") { inCollection() && shows(fresh.id) }
+        check(newCards() == 0) { "a card whose file was seen on another site is marked new" }
+        waitFor("scrolling past the card clears its own mark") { io { newPosts().marks.getValue(saved).newPostIds.isEmpty() } }
+    }
+
+    @Test
+    fun theSearchAnInboxRowOpensShowsOneCardForTwoNewCopiesAndSeeingItClearsTheRow() {
+        val (fresh, copy) = foldedPair()
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        val shown = uploads.drop(2).take(20).map { it.id.markKey() }
+        val copies = listOf(fresh, copy).map { it.id.markKey() }
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                it.copy(marks = mapOf(saved.id to NewPostMarks(shown, copies + shown, System.currentTimeMillis())))
+            }
+        }
+        waitFor("the Inbox row counts each copy") { io { savedSearchUnread() == 2 } }
+        library(LibrarySection.Saved)
+        activate(compose.onNodeWithContentDescription("Inbox"))
+        activate(compose.onNode(hasText("Landscapes") and hasText("2") and hasClickAction()))
+
+        waitFor("Search shows one card for the file") { shows(fresh.id) != shows(copy.id) }
+        waitFor("seeing the card clears both copies") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
+        waitFor("the Inbox row has nothing new left") { io { savedSearchUnread() == 0 } }
+        check(shows(fresh.id) != shows(copy.id)) { "Search shows a second card for the file" }
+    }
+
+    @Test
+    fun anInboxRowOpensItsSavedSearchNewestFirstAndLeavesTheSavedSortAlone() {
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape"))).copy(sort = SortMode.TOP)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        val fresh = uploads.first().id.markKey()
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                it.copy(marks = mapOf(saved.id to NewPostMarks(emptyList(), listOf(fresh), System.currentTimeMillis())))
+            }
+        }
+        library(LibrarySection.Saved)
+        activate(compose.onNodeWithContentDescription("Inbox"))
+        activate(compose.onNode(hasText("Landscapes") and hasText("1") and hasClickAction()))
+
+        waitFor("seeing the new post clears the row") { io { savedSearchUnread() == 0 } }
+        check(container.registry.requests.none { it.query.sort == SortMode.TOP }) { "the Inbox opened the search in its saved sort" }
+        check(io { container.data.savedSearches.observeSavedSearches().first() }.single().search.query.sort == SortMode.TOP) {
+            "opening from the Inbox changed the saved search"
+        }
+        activate(compose.onNodeWithTag("Search bar"))
+        val chip = compose.onNode(hasText("Landscapes") and isSelectable() and hasAnyAncestor(hasTestTag("Search composer")))
+        waitFor("Search still shows it as its saved search") { chip.isDisplayed() && isSelected().matches(chip.fetchSemanticsNode()) }
+    }
+
+    @Test
+    fun aCreatorPageCardForTwoNewCopiesClearsBothOnceSeen() {
+        val (fresh, copy) = foldedPair()
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        openCreatorPage("journey:creator-copies")
+        waitFor("the creator page is open") { compose.onAllNodesWithText("Follow").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the creator page shows one card for the file") { shows(fresh.id) && !shows(copy.id) }
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        val shown = uploads.drop(2).take(20).map { it.id.markKey() }
+        val copies = listOf(fresh, copy).map { it.id.markKey() }
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                it.copy(marks = mapOf(saved.id to NewPostMarks(shown, copies + shown, System.currentTimeMillis())))
+            }
+        }
+        waitFor("seeing the card on the creator page clears both copies") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
+    }
+
+    @Test
+    fun aCreatorPageUnderAnimatedOnlyShowsTheAnimatedCopyAndFollowingCountsBothAsSeen() {
+        val (still, moving) = foldedPair { it.copy(rawTags = it.rawTags + "animated") }
+        openCreatorPage("journey:creator-animated")
+        waitFor("the creator page shows the still copy") { shows(still.id) && !shows(moving.id) }
+        activate(compose.onNodeWithText("Follow"))
+        waitFor("the follow knows both copies") {
+            io { container.data.settingsRepository.observeSettings().first() }.followedCreators.singleOrNull()
+                ?.marks?.knownPostIds.orEmpty().containsAll(listOf(still.id.sourcePostId, moving.id.sourcePostId))
+        }
+        activate(compose.onNodeWithContentDescription("Filter creator uploads"))
+        activate(compose.onNodeWithText("Animated only"))
+        pressSystemBack()
+        waitFor("the animated copy takes the still card's place") { shows(moving.id) && !shows(still.id) }
+    }
+
+    private suspend fun savedSearchUnread() =
+        container.observeUnits().first().units.filter { it.kind == CheckUnitKind.SEARCH }.sumOf { it.unread }
+
+    private fun foldedPair(copyAs: (Post) -> Post = { it }): Pair<Post, Post> {
         val fresh = uploads.last().copy(id = PostId(SourceKey.PIXIV, "fold-new"), createdAtEpochMs = 10_000L, contentHash = "e".repeat(32))
-        val copy = fresh.copy(id = PostId(SourceKey.PIXIV, "fold-new-copy"), createdAtEpochMs = 9_999L)
+        val copy = fresh.copy(id = PostId(SourceKey.PIXIV, "fold-new-copy"), createdAtEpochMs = 9_999L).let(copyAs)
         uploads.addAll(0, listOf(fresh, copy))
         return fresh to copy
     }
@@ -196,8 +319,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         val now = System.currentTimeMillis()
         io {
             container.data.settingsRepository.updateSettings { current ->
-                current.copy(followedCreators = listOf(FollowedCreator(artist, "journey", latestPostIds = listOf(id.sourcePostId),
-                    checkedAtEpochMs = now, attemptedAtEpochMs = now)))
+                current.copy(followedCreators = listOf(FollowedCreator(artist, "journey", NewPostMarks(latestPostIds = listOf(id.sourcePostId), checkedAtEpochMs = now), attemptedAtEpochMs = now)))
             }
         }
     }

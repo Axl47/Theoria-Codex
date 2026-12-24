@@ -26,7 +26,8 @@ class FeedPageDemandTest {
         val demand = FeedPageDemand()
         assertTrue(demand.update(restoring).loadNextPage)
         assertFalse(demand.update(restoring.copy(completedGeneration = 2L, failed = true)).loadNextPage)
-        assertFalse(demand.update(restoring.copy(completedGeneration = 3L)).loadNextPage)
+        assertFalse(demand.update(restoring.copy(completedGeneration = 2L)).loadNextPage)
+        assertTrue(demand.update(restoring.copy(completedGeneration = 3L)).loadNextPage)
         assertFalse(FeedPageDemand().update(restoring.copy(canLoadMore = false)).loadNextPage)
     }
 
@@ -113,8 +114,33 @@ class FeedPageDemandTest {
         val demand = FeedPageDemand()
         assertTrue(demand.update(hiddenPage).loadNextPage)
         assertFalse(demand.update(hiddenPage.copy(failed = true)).loadNextPage)
-        assertFalse(demand.update(hiddenPage.copy(completedGeneration = 2L, scrolling = true)).loadNextPage)
-        assertTrue(demand.update(hiddenPage.copy(contextKey = "new-query", completedGeneration = 3L)).loadNextPage)
+        assertFalse(demand.update(hiddenPage.copy(scrolling = true)).loadNextPage)
+        assertTrue(demand.update(hiddenPage.copy(contextKey = "new-query")).loadNextPage)
+    }
+
+    @Test
+    fun `a page that completes after a failure resumes paging where only success advances the generation (ADR 0069)`() {
+        val demand = FeedPageDemand()
+        assertTrue(demand.update(hiddenPage).loadNextPage)
+        assertFalse(demand.update(hiddenPage.copy(paging = true)).loadNextPage)
+        repeat(3) {
+            assertFalse(demand.update(hiddenPage.copy(failed = true)).loadNextPage)
+            assertFalse(demand.update(hiddenPage.copy(paging = true)).loadNextPage)
+        }
+        assertTrue(demand.update(hiddenPage.copy(completedGeneration = 2L)).loadNextPage)
+    }
+
+    @Test
+    fun `a page that completes after a failure resumes paging where every request advances the generation (ADR 0069)`() {
+        val demand = FeedPageDemand()
+        assertTrue(demand.update(hiddenPage).loadNextPage)
+        for (generation in 2L..4L) {
+            assertFalse(demand.update(hiddenPage.copy(completedGeneration = generation, paging = true)).loadNextPage)
+            assertFalse(demand.update(hiddenPage.copy(completedGeneration = generation, failed = true)).loadNextPage)
+            assertFalse(demand.update(hiddenPage.copy(completedGeneration = generation, failed = true, scrolling = true)).loadNextPage)
+        }
+        assertFalse(demand.update(hiddenPage.copy(completedGeneration = 5L, paging = true)).loadNextPage)
+        assertTrue(demand.update(hiddenPage.copy(completedGeneration = 5L)).loadNextPage)
     }
 
     @Test

@@ -67,6 +67,7 @@ data class GelbooruSite(
             credentials = ApiKeyUse.REQUIRED,
             postLookup = GelbooruPostLookup.ID_TAG,
             scoreSortTag = "sort:score",
+            tagList = GelbooruTagList.DETECT,
         )
     }
 }

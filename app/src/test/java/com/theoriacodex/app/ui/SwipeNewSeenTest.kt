@@ -2,15 +2,17 @@ package com.theoriacodex.app.ui
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.savedNewPosts
+import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.SavedSearchNewPosts
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,14 +56,14 @@ class SwipeNewSeenTest {
         data.settingsRepository.updateSettings { current ->
             current.copy(
                 followedCreators = listOf(
-                    FollowedCreator(first, "a", latestPostIds = listOf("p1"), checkedAtEpochMs = 1),
-                    FollowedCreator(second, "b", latestPostIds = listOf("w1"), checkedAtEpochMs = 1),
+                    FollowedCreator(first, "a", NewPostMarks(latestPostIds = listOf("p1"), checkedAtEpochMs = 1)),
+                    FollowedCreator(second, "b", NewPostMarks(latestPostIds = listOf("w1"), checkedAtEpochMs = 1)),
                 ),
                 creatorAliases = listOf(listOf(first, second)),
             )
         }
 
-        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, mapOf(pixiv.id to setOf(iwara.id))))(setOf(pixiv.id))
+        data.markFeedPostsSeen(setOf(pixiv.id), mapOf(pixiv.id to setOf(iwara.id)))
 
         assertEquals(emptyMap<String, Set<String>>(), followedUnread())
     }
@@ -70,16 +72,37 @@ class SwipeNewSeenTest {
     fun `a decided post stops being unread in Followed and in every saved search (ADR 0248)`() = runBlocking {
         val data = graph.data
         data.settingsRepository.updateSettings { current ->
-            current.copy(followedCreators = listOf(FollowedCreator(first, "a", latestPostIds = listOf("p1"), checkedAtEpochMs = 1)))
+            current.copy(followedCreators = listOf(FollowedCreator(first, "a", NewPostMarks(latestPostIds = listOf("p1"), checkedAtEpochMs = 1))))
         }
         data.uiRestoreRepository.updateSavedSearchNewPosts {
             SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = listOf(pixiv.id.markKey()), checkedAtEpochMs = 1)))
         }
 
-        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, emptyMap()))(setOf(pixiv.id))
+        data.markFeedPostsSeen(setOf(pixiv.id), emptyMap())
 
         assertEquals(emptyMap<String, Set<String>>(), followedUnread())
         assertEquals(emptyList<String>(), data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.values.flatMap { it.newPostIds })
+    }
+
+    @Test
+    fun `a post decided from a creator page is recorded for the linked account that supplied it only (ADR 0248)`() = runBlocking {
+        val data = graph.data
+        val partner = CreatorProfile(SourceKey.PIXIV, "Partner", "3", uploadsQuery = "user:3")
+        val copy = testPost(SourceKey.PIXIV, "p2")
+        data.settingsRepository.updateSettings { current ->
+            current.copy(followedCreators = listOf(first, partner).map { FollowedCreator(it, it.displayName, NewPostMarks(checkedAtEpochMs = 1)) })
+        }
+        val page = CreatorUiState(
+            creator = first,
+            members = listOf(first, partner),
+            suppliers = listOf(pixiv, copy).associate { it.id to setOf(first.followKey()) },
+            cards = FeedCards(listOf(pixiv), copies = mapOf(pixiv.id to setOf(copy.id))),
+        )
+
+        data.markFeedPostsSeen(setOf(pixiv.id), page.cards.copies, page)
+
+        val seen = data.settingsRepository.observeSettings().first().followedCreators.associate { it.creator to it.marks.knownPostIds.toSet() }
+        assertEquals(mapOf(first to setOf("p1", "p2"), partner to emptySet()), seen)
     }
 
     private suspend fun followedUnread() = savedNewPosts(graph.data.settingsRepository.observeSettings().first().followedCreators)

@@ -28,11 +28,14 @@ import com.theoriacodex.app.di.UpdateDependencies
 import com.theoriacodex.app.di.WorkflowDependencies
 import com.theoriacodex.app.di.appPostDownloads
 import com.theoriacodex.app.media.BoundedMediaDurationProbe
+import com.theoriacodex.app.media.LibraryPictureBackfill
 import com.theoriacodex.app.media.MediaDurationAcquisitionEngine
 import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.OfflineAwareCacheRepository
 import com.theoriacodex.app.media.OfflineMediaCoordinator
+import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.downloadablePages
+import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.media.validateOfflineMediaFile
 import com.theoriacodex.app.recommend.ForYouCoordinator
 import com.theoriacodex.app.recommend.shareTagAffinityInputs
@@ -40,6 +43,7 @@ import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.sourceauth.InMemoryPixivPkceSessionStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.app.statistics.AppUsageTracker
@@ -51,6 +55,7 @@ import com.theoriacodex.app.update.ReleaseFeedResponse
 import com.theoriacodex.app.update.UpdateFeedClient
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.di.ListingPictures
+import com.theoriacodex.app.di.hashSaved
 import com.theoriacodex.app.post.FileMirrorIndex
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomForYouVerdictRepository
@@ -71,9 +76,11 @@ import com.theoriacodex.data.repository.ProfileBackupService
 import com.theoriacodex.data.repository.ProfileDeletionService
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.OfflinePendingJobStore
 import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import java.io.File
@@ -100,6 +107,8 @@ class JourneyAppContainer(
     private val feed: UpdateFeedClient = NoUpdateFeed,
     updaterEnabled: Boolean = false,
     episodeVideo: File? = null,
+    pictureLikeness: PictureLikeness = PictureLikeness.None,
+    hashesSavedPictures: Boolean = false,
 ) : TheoriaAppContainer, AutoCloseable {
     private val appContext = context.applicationContext
     private val ownerJob = SupervisorJob(scope.coroutineContext[Job])
@@ -115,7 +124,11 @@ class JourneyAppContainer(
     )
     val database = TheoriaRoomDatabase.create(appContext, storageDirectory.resolve("journey.db").absolutePath)
     private val profileWriteGuard = ProfileLibraryWriteGuard()
-    val content = RoomCodexLikesRepository(database, writeGuard = profileWriteGuard)
+    private val visualSignatures = RoomVisualSignatureRepository(database)
+    private val libraryHashes = LibraryPictureBackfill(visualSignatures, hash = listingPictures.hasher::hash)
+    val content = RoomCodexLikesRepository(
+        database, writeGuard = profileWriteGuard, onSavedUnhashed = { post -> if (hashesSavedPictures) ownerScope.hashSaved(libraryHashes, post) },
+    )
     private val storeWork = CountingDispatcher(Dispatchers.IO)
     val storesIdle: Boolean get() = storeWork.idle
     private val storeScope = CoroutineScope(SupervisorJob() + storeWork)
@@ -146,6 +159,8 @@ class JourneyAppContainer(
                 validateOfflineMediaFile(output)
             }
         },
+        pendingStore = OfflinePendingJobStore(storageDirectory.resolve("offline-jobs.json")),
+        stillWanted = content::stillWantedOffline,
     )
     private val seriesStack = episodeVideo?.let { FixtureSeriesStack(database, offline.store, ownerScope, storageDirectory, it) }
     override val series: SeriesDependencies? = seriesStack?.dependencies
@@ -161,7 +176,7 @@ class JourneyAppContainer(
         savedSearches = FileBackedSavedSearchRepository(storageDirectory),
         forYouVerdicts = RoomForYouVerdictRepository(database, profileWriteGuard),
         forYouLaneDials = FileBackedForYouLaneDialsRepository(storageDirectory, profileWriteGuard::isRetired),
-        visualSignatures = RoomVisualSignatureRepository(database),
+        visualSignatures = visualSignatures,
         writeBehind = writeBehind,
         fileMirrors = fileMirrors,
         keptShelves = KeptShelfPages.stored(storageDirectory) { !profileWriteGuard.isRetired(it) },
@@ -172,17 +187,18 @@ class JourneyAppContainer(
         registry, accounts.availableSources,
     )
     override val updates = UpdateDependencies(
-        AppUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
+        AppUpdater(appContext, feed, ApkDownloadManager(appContext),
             ApkUpdateValidator(appContext), updateState, scope = ownerScope),
         updaterEnabled,
     )
     private val tagAffinity = shareTagAffinityInputs(ownerScope, settings, content, content, data.savedSearches, statistics)
+    private val tagCounts = TagCountCoordinator(registry, tags)
     override val features = FeatureDependencies(
         search = SearchCoordinator(registry, data.queryRepository, settings, restore, data.recentsRepository,
-            statisticsRepository = statistics, tagSuggestionStore = tags),
-        forYou = ForYouCoordinator(registry, statistics, tagAffinity::forProfile, tagSuggestionStore = tags),
+            statisticsRepository = statistics, tagCounts = tagCounts, tagSuggestionStore = tags),
+        forYou = ForYouCoordinator(registry, statistics, tagAffinity::forProfile, tagCounts = tagCounts, tagSuggestionStore = tags),
         tagAffinity = tagAffinity,
-        relatedPosts = RelatedPostsLoader(registry),
+        relatedPosts = RelatedPostsLoader(registry, tagCounts),
         comments = CommentsLoader(registry),
         creatorProfile = CreatorProfileCoordinator(registry),
         mediaDurationCoordinator = MediaDurationCoordinator(
@@ -193,11 +209,13 @@ class JourneyAppContainer(
         offlineMedia = offline,
         postDownloads = appPostDownloads(appContext, storageDirectory.resolve("download_jobs.json"), ownerScope, settings, sources,
             ready::await),
+        pictureLikeness = pictureLikeness,
     )
     override val workflows = WorkflowDependencies(
         com.theoriacodex.app.codex.CodexCleaningService(content),
         LikesCodexSyncService(content, content, content, canonicalizePost = offline::withoutOfflineLocations),
-        CodexTransferService(content, content, data.cacheRepository, registry, canonicalizePost = offline::withoutOfflineLocations),
+        CodexTransferService(content, content, data.cacheRepository, registry, canonicalizePost = offline::withoutOfflineLocations,
+            keepOffline = { codexId, posts -> offline.keepOffline(codexOfflineOwner(codexId), posts) }),
         profileDeletion = ProfileDeletionService(settings, content,
             storageDirectory.resolve("pending_profile_deletion.json"), profileWriteGuard,
             removeProfileStatistics = {
@@ -223,6 +241,7 @@ class JourneyAppContainer(
             override fun save(host: String, userAgent: String) = Unit
         },
         clearsChallenge = { _, _ -> true },
+        retryRateLimit = {},
         runBuiltInSearch = { true },
     )
     suspend fun awaitReady() {
@@ -233,8 +252,9 @@ class JourneyAppContainer(
         usageTracker.followActiveProfile(settings.observeSettings().map { it.activeProfileId }, ownerScope)
         workflows.profileBackup.recoverPendingRestore()
         workflows.profileDeletion.recoverPendingDeletion()
+        offline.recoverPendingJobs()
         settings.setEnabledSources(registry.availableSources())
-        settings.setResolveUnknownAnimatedDurations(false)
+        settings.updateSettings { it.copy(contentFilters = it.contentFilters.copy(resolveUnknownAnimatedDurations = false)) }
         seriesStack?.seed()
         ready.complete(Unit)
     }
@@ -242,7 +262,7 @@ class JourneyAppContainer(
         try {
             data.flushPendingWrites()
             features.mediaDurationCoordinator.close()
-            tags.close()
+            tags.flush()
             ownerJob.cancelAndJoin()
             try {
                 settings.close()

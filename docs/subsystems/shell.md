@@ -8,7 +8,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ## Owns
 
 - Startup: `TheoriaApplication`, the one `DefaultTheoriaAppContainer` and its readiness, and job IDs (`AppJob`).
-- The Activity (`MainActivity`) and its incoming links, files and shared pictures (`IncomingDeliveries`).
+- The Activity (`MainActivity`) and what reaches it from outside (`IncomingDeliveries`, `LatestDelivery`).
 - The shell (`TheoriaShell`): Activity-scoped owners, route-owner slots, retained read models, overlays and dialogs.
 - Home: the tab pager, the bottom bar and rail, tab restore and launch reporting (`HomePager`).
 - Settings: its owner, pages, sheets and entry points (`SettingsViewModel`, `openSettings`).
@@ -32,7 +32,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
    everything, and the startup surface shows until the container is ready.
 3. `TheoriaAppContent` provides the Activity's `UndoSlot`; `rememberTheoriaShell` builds `TheoriaShell` from the
    container and the Activity-scoped owners (`ShellOwners`, `AppShellViewModel`, `ViewerSessionRetentionViewModel`).
-4. `TheoriaNavigationSurface` hosts the destinations (`theoriaDestinations`) through `TheoriaScreenHost`. Home
+4. `TheoriaNavigationSurface` hosts the screens (`TheoriaScreen`) through `TheoriaScreenHost`. Home
    wraps `HomePager` in `TheoriaNavigationChrome`; the first frame is the saved tab, and `ReportsLaunchContent`
    reports full display once that tab has drawn real content.
 5. After entry, `ShellStartupEffects` refreshes accounts, `ShellIncomingUriEffects` hands a link to
@@ -44,9 +44,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 ### Startup and entry
 
-- Entry waits only for the container and the unlock. Nothing in the shell keys on update or setup state, and
-  effects that navigate wait for the graph (`TheoriaShell.awaitNavGraph`), never a readiness flag.
-  [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
+- Entry waits only for the container and the unlock. No shell effect keys on update state. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 - Readiness never includes the offline catalog scan; every catalog reader handles the unscanned state.
   [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first frame shows the saved tab, and saved instance state still wins on recreation.
@@ -86,8 +84,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - A delivery is recorded at once, in arrival order; what a content-address one is gets looked up off the main thread and
   only fills in the pending value it was asked for.
   [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
-- The latest delivery wins across links, Codex files and pictures, nothing is queued, and each withdraws the
-  shell's pending link or file as it arrives; a Pixiv sign-in is not one. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
+- The latest link, Codex file, picture or tapped notification replaces one still waiting (`LatestDelivery`) and
+  withdraws the shell's pending link or file; a Pixiv sign-in does neither. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 - A shared or grabbed picture never reaches saved state or the network: it is read from a content address or its
   own bytes and hashed by the Library's own still decode. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 
@@ -95,13 +93,15 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - The home tabs are one pager: `tabTap` decides a bar tap, never from the nearest page, and every cross-tab jump
   uses `HomeNavigation.showTab` or `HomeNavigation.goToTab`. [0190](../adr/0190-home-pager-and-tab-navigation.md)
-- A stored tab route from a retired tab restores to Library (`legacyTabSections`), and an unknown one to Search.
+- An unknown stored tab route restores to Search.
   [0190](../adr/0190-home-pager-and-tab-navigation.md)
 - The bottom bar and rail belong to Home, so the screen area keeps one size on every route and through every
   transition; each screen takes the bottom inset itself (`screenBottomInsets`).
   [0222](../adr/0222-navigation-chrome-belongs-to-home.md)
-- `TheoriaScreenHost` owns the only transition table, the back gesture's included, and every destination but
-  Codex detail and the Viewer is an `opaqueScreen`. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
+- `TheoriaScreenHost` owns the one transition table and draws every screen's frame. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
+- The Activity, never the host, owns `AppBackStack`, its ViewModel stores and each entry's saved values. A Viewer
+  stops what it opens over and itself stops at once when covered; any other screen plays until the slide over it ends.
+  An `AppScreen` serial name never changes. Pages of one visit to Sites or Extensions share one data owner. [0350](../adr/0350-app-owned-back-stack.md)
 - Every Viewer launch goes through `launchViewer`, a Viewer opened from no card leaves in one frame, and a return
   belongs to the entry that began it; the card return itself is [viewer.md](viewer.md)'s.
   [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
@@ -111,9 +111,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 ### Settings
 
-- `SettingsViewModel` is Activity-retained and holds the current page and sheet; any screen opens Settings through
-  `openSettings`, and Back from the page it opened at returns to that screen. Share and Compare opened from Stats
-  return to Stats. [0156](../adr/0156-settings-owner-and-pages.md)
+- `SettingsViewModel` is Activity-retained and holds what Settings shows, never which page: each page is a screen
+  opened through `openSettings`, and Back returns to whatever opened it. [0156](../adr/0156-settings-owner-and-pages.md)
   [0193](../adr/0193-settings-and-search-entry-points.md) [0212](../adr/0212-settings-and-tag-term-behaviour.md)
 - Library and usage statistics are collected only while a screen shows them.
   [0156](../adr/0156-settings-owner-and-pages.md)
@@ -211,17 +210,18 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ## Code map
 
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`, `MainActivity.kt`, `AppJob.kt`:
-  `TheoriaApplication`, `MainActivity`, `IncomingDeliveries`, `AppJob`
+  `TheoriaApplication`, `MainActivity`, `IncomingDeliveries`, `LatestDelivery`, `AppJob`
 - `app/src/main/java/com/theoriacodex/app/di/`: `DefaultTheoriaAppContainer`,
-  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`, `legacyTabSections`,
+  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`,
   `StartupFeedPrefetch`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAppGraph.kt`, `TheoriaApp.kt`: `TheoriaApp`,
   `TheoriaAppContent`, `UndoSlotOwner`, `TheoriaNavigationSurface`, `ShellDialogs`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`, `TheoriaShellEffects.kt`, `SearchScope.kt`:
-  `TheoriaShell`, `TheoriaShell.awaitNavGraph`, `rememberTheoriaShell`, `ShellOwners`, `RouteOwners`, `SearchScope`,
+  `TheoriaShell`, `rememberTheoriaShell`, `ShellOwners`, `RouteOwners`, `SearchScope`,
   `HomeNavigation.showTab`, `HomeNavigation.goToTab`, `ShellStartupEffects`, `ShellIncomingUriEffects`
-- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `TheoriaNavDestinations.kt`: `TheoriaScreenHost`,
-  `opaqueScreen`, `tabTap`, `theoriaDestinations`
+- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `NavigationMoves.kt`, `TheoriaNavDestinations.kt`:
+  `TheoriaScreenHost`, `ScreenFrame`, `tabTap`, `closeViewers`, `TheoriaScreen`
+- `app/src/main/java/com/theoriacodex/app/ui/backstack/`: `AppBackStack`, `AppScreen`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAdaptiveScaffold.kt`, `TheoriaHomeDestinations.kt`,
   `TheoriaViewerLaunch.kt`: `TheoriaNavigationChrome`, `screenBottomInsets`, `HomePager`, `launchViewer`
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/LaunchContent.kt`: `ReportsLaunchContent`, `ReportLaunchContent`

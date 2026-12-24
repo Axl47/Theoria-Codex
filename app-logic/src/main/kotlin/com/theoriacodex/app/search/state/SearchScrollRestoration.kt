@@ -14,6 +14,7 @@ val SearchUiState.canApplyScrollRestoration: Boolean
         val target = request.scrollState ?: return false
         if (!content.hasExecutedSearch || loadingMore) return false
         if (loading) {
+            if (request.onlyFromTop && execution.showingPartialResults) return true
             return execution.request?.cachedFirstPage == CachedFirstPage.SHOWN &&
                 target.firstVisibleItemIndex in content.results.indices && content.error == null
         }
@@ -31,12 +32,14 @@ fun SearchUiState.scrollStep(
     anchorVisibilityDecided: Boolean,
     presentedCount: Int,
     gridWasShowingPosts: Boolean,
+    gridWasAtTop: Boolean,
 ): ScrollStep {
     val request = restoration as? SearchRestorationUiState.Restored ?: return ScrollStep.Wait
     val target = request.scrollState ?: return ScrollStep.Wait
     if (!canApplyScrollRestoration) return ScrollStep.Wait
     if (!request.resetToTop && !anchorVisibilityDecided) return ScrollStep.Wait
-    if (presentedCount == 0 || (request.keepLiveGrid && gridWasShowingPosts)) {
+    val keepsPlace = (request.keepLiveGrid && gridWasShowingPosts) || (request.onlyFromTop && !gridWasAtTop)
+    if (presentedCount == 0 || keepsPlace) {
         return ScrollStep.Finish(request.scrollRequestId)
     }
     return ScrollStep.Jump(

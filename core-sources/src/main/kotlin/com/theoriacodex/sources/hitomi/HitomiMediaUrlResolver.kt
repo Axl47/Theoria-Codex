@@ -4,7 +4,6 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.media.mimeFromFileExt
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,9 +38,6 @@ data class HitomiMediaCandidate(
 
 class HitomiMediaUrlResolver(
     private val httpClient: SourceHttpClient,
-    private val cacheTtlMillis: Long = DEFAULT_CONFIGURATION_TTL_MILLIS,
-    private val nowMillis: () -> Long = System::currentTimeMillis,
-    private val configurationUrl: String = GG_CONFIGURATION_URL,
     failureVersionCacheMaxBytes: Long = DEFAULT_FAILURE_VERSION_CACHE_BYTES,
 ) {
     private data class CachedConfiguration(
@@ -51,25 +47,14 @@ class HitomiMediaUrlResolver(
 
     private val configurationMutex = Mutex()
     private val cachedConfiguration = AtomicReference<CachedConfiguration?>(null)
-    private val invalidationGeneration = AtomicLong(0L)
     private val refreshedFailureVersions = HitomiByteBudgetCache<String, Unit>(
         maxBytes = failureVersionCacheMaxBytes,
         weigh = { version, _ -> version.hitomiUtf8ByteWeight() },
     )
 
-    init {
-        require(cacheTtlMillis > 0L) { "Hitomi CDN configuration cache TTL must be positive" }
-    }
+    suspend fun candidates(file: HitomiMediaFile): List<HitomiMediaCandidate> = buildCandidates(file, configuration())
 
-    suspend fun candidates(
-        file: HitomiMediaFile,
-        refresh: Boolean = false,
-    ): List<HitomiMediaCandidate> {
-        val configuration = configuration(forceRefresh = refresh)
-        return buildCandidates(file, configuration)
-    }
-
-    suspend fun refresh(): HitomiCdnConfiguration = configuration(forceRefresh = true)
+    suspend fun refresh(): HitomiCdnConfiguration = configurationMutex.withLock { fetchAndCacheConfiguration() }
 
     suspend fun refreshCandidates(
         file: HitomiMediaFile,
@@ -104,60 +89,37 @@ class HitomiMediaUrlResolver(
         return buildCandidates(file, configuration)
     }
 
-    fun invalidate() {
-        invalidationGeneration.incrementAndGet()
-        cachedConfiguration.set(null)
-        refreshedFailureVersions.clear()
-    }
-
     internal fun failureVersionCacheSnapshot(): HitomiByteBudgetCacheSnapshot<String> {
         return refreshedFailureVersions.snapshot()
     }
 
-    private suspend fun configuration(forceRefresh: Boolean): HitomiCdnConfiguration {
-        if (!forceRefresh) {
-            freshCachedConfiguration()?.let { return it }
-        }
-        return configurationMutex.withLock {
-            if (!forceRefresh) {
-                freshCachedConfiguration()?.let { return@withLock it }
-            }
-            fetchAndCacheConfiguration()
-        }
-    }
+    private suspend fun configuration(): HitomiCdnConfiguration =
+        freshCachedConfiguration() ?: configurationMutex.withLock { freshCachedConfiguration() ?: fetchAndCacheConfiguration() }
 
     private fun freshCachedConfiguration(): HitomiCdnConfiguration? {
         val cached = cachedConfiguration.get() ?: return null
-        val ageMillis = nowMillis() - cached.loadedAtMillis
-        return cached.configuration.takeIf { ageMillis in 0 until cacheTtlMillis }
+        val ageMillis = System.currentTimeMillis() - cached.loadedAtMillis
+        return cached.configuration.takeIf { ageMillis in 0 until CONFIGURATION_TTL_MILLIS }
     }
 
     private suspend fun fetchAndCacheConfiguration(): HitomiCdnConfiguration {
-        val generationAtStart = invalidationGeneration.get()
         val response = httpClient.get(
-            url = configurationUrl,
+            url = GG_CONFIGURATION_URL,
             headers = GG_REQUEST_HEADERS,
         )
         if (response.statusCode !in 200..299) {
             throw HitomiProtocolException(
-                "Hitomi CDN configuration request failed ($configurationUrl, HTTP ${response.statusCode})",
+                "Hitomi CDN configuration request failed ($GG_CONFIGURATION_URL, HTTP ${response.statusCode})",
             )
         }
         val parsed = parseConfiguration(response.body)
-        if (invalidationGeneration.get() == generationAtStart) {
-            cachedConfiguration.set(
-                CachedConfiguration(
-                    configuration = parsed,
-                    loadedAtMillis = nowMillis(),
-                ),
-            )
-        }
+        cachedConfiguration.set(CachedConfiguration(parsed, System.currentTimeMillis()))
         return parsed
     }
 
     companion object {
         const val GG_CONFIGURATION_URL: String = "${HitomiProtocol.DATA_BASE_URL}/gg.js"
-        const val DEFAULT_CONFIGURATION_TTL_MILLIS: Long = 30L * 60L * 1_000L
+        private const val CONFIGURATION_TTL_MILLIS: Long = 30L * 60L * 1_000L
         const val MAX_CONFIGURATION_RESPONSE_CHARS: Int = 512 * 1_024
         const val DEFAULT_FAILURE_VERSION_CACHE_BYTES: Long = 64L * 1024L
 

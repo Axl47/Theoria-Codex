@@ -35,7 +35,6 @@ internal class ViewerScreenState(val activityClock: ViewerActivityClock = Viewer
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()
     val pendingMediaJumpByPost = mutableStateMapOf<PostId, Int>()
-    var touching by mutableStateOf(false)
     var channelDeadline by mutableStateOf<ViewerDeadline?>(null)
     val playingVideos = ViewerPlayingVideos()
     var timelineInteractionActive by mutableStateOf(false)
@@ -108,9 +107,7 @@ internal class ViewerControls(
         onAction(if (open) ViewerAction.ShowPanel(panel) else ViewerAction.HidePanel(panel))
     }
 
-    fun setOverviewVisible(visible: Boolean) {
-        if (visible != overviewVisible) onAction(ViewerAction.ToggleOverview)
-    }
+    fun setOverviewVisible(visible: Boolean) = onAction(ViewerAction.SetOverviewVisible(visible))
 
     fun stopSlideshow() {
         onAction(ViewerAction.SetSlideshow(false))
@@ -258,7 +255,7 @@ internal class ViewerFrame(
 
     val videoRepeats: Boolean = uiState.repeatsVideo
 
-    val mediaOverviewVisible = uiState.overview.visible && !inPictureInPicture
+    val mediaOverviewVisible = uiState.overviewVisible && !inPictureInPicture
 
     val watching = uiState.series is ViewerSeries.Watching
 

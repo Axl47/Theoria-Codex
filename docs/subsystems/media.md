@@ -58,8 +58,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens; downloads stand down, and spool range requests never mark it.
   The player retries a 429 once, then the Viewer tries another stream. [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
-- Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
-  40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
+- Video HTTP is HTTP/1.1 only. A seek abandons an unanswered request at once, and closing a half-read response cancels it
+  instead of draining it, except that a feed card idle for 40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
   [0118](../adr/0118-video-http-transport.md)
   [0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md)
 - Every progressive video read checks its response the same way (`ProgressiveVideoHttp`): one 206 interval at the
@@ -75,8 +75,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Bytes of two versions never share a transfer: a range needs a strong validator, a length, byte ranges and the same
   effective URL, and counts only as the exact 206. Anything else refuses ranges or restarts, at most three times.
   [0232](../adr/0232-growing-spool-state.md) [0233](../adr/0233-media-spool.md)
-- Only an entry the open Viewer page reads adds parallel ranges, up to four connections; every other entry, and any
-  host without ranges, stays on one GET. [0226](../adr/0226-viewer-gif-bandwidth.md) [0233](../adr/0233-media-spool.md)
+- Every request has its own HTTP/1.1 connection, so one file's lost packet never stops another's. Only the open Viewer
+  page's entry adds ranges, up to four connections; every other, and any host without ranges, stays on one GET. [0226](../adr/0226-viewer-gif-bandwidth.md) [0351](../adr/0351-spool-connections.md)
 - A transfer publishes its part file only once it holds exactly the file's length and starts with a media signature,
   so no reader sees a partial file. [0233](../adr/0233-media-spool.md) [0108](../adr/0108-media-disk-caches.md)
 - A transfer lives exactly as long as some lease, and a partial file stays for a resume only with a strong validator.
@@ -97,7 +97,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ### Admission
 
-- Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
+- Downloads take a turn per step (a spool chunk of at most 1 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
   turns, each counted for at most a 4 s lease from its grant, with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md) [0339](../adr/0339-admission-lease-starts-at-grant.md)
 - Cancelling a step frees its turn, an abandoned download's turns, steps and reservation leave with it, only the
@@ -125,8 +125,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   players plays, and every lease starts at its requested item. [0119](../adr/0119-video-player-tuning.md)
 - A pooled feed player keeps its decoder across a rebind only on a settled feed, once ready and without an error;
   otherwise the slot stops and clears first. [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
-- A feed card and the Viewer retry the same decoder errors once; a card only while it plays.
-  [0301](../adr/0301-feed-card-decoder-retry.md)
+- A feed card and the Viewer retry the same decoder errors once. A visible card whose video, GIF or animation fails
+  for a reason that can pass keeps asking, 1 to 60 s apart. [0301](../adr/0301-feed-card-decoder-retry.md)
 - An open Viewer stops every feed preview, so none holds a decoder, a download or a cache range the Viewer needs.
   [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
 - `viewerPlayback` is the one place the Viewer's player and prefetcher get a stream, so both use the same location,
@@ -142,8 +142,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A placed grid fetches the heads of at most six visible videos, each once per appearance; a head waits up to 40 ms for
   a connection a paused card is about to free, unless a player already wants it.
   [0271](../adr/0271-feed-open-visible-video-head-prefetch.md)
-- The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits,
-  and otherwise only warms the next two cards' connections. [0311](../adr/0311-next-row-connection-warm-up.md) Leaving
+- The look-aheads, one for video heads and one for whole GIFs and WebP animations ([0352](../adr/0352-feed-animations-start-sooner.md)), each fetch one card at a time, only while
+  every feed player is idle and no stronger admission step waits; otherwise only the next two video cards' connections warm. [0311](../adr/0311-next-row-connection-warm-up.md) Leaving
   the grid, opening the Viewer or a metered network cancels feed prefetch and warm-ups, not the Viewer's own prefetch.
   Of all these, only a visible card or a press reaches a rate-limited host. [0263](../adr/0263-feed-video-lookahead-prefetch.md) [0275](../adr/0275-speculative-video-transfers.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - A warm-up is one single-byte range request on playback's own client, capped in flight and per origin (the next row's
@@ -165,8 +165,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The spool's finished file is a GIF's only stored copy, patched in place only when finished, before the platform
   image decoder reads it (the Viewer's fallback re-times its bytes in memory), and feed cards decode it there so every card still autoplays.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md)
-- A Viewer GIF, saved ones too, plays while it arrives from the streamed player's frame 1; it reports readiness, length
-  and completion only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md) [0336](../adr/0336-local-viewer-gifs-stream.md)
+- A Viewer GIF, saved ones too, plays while it arrives; when it runs out it shows the spinner until 1.5 s more, or the
+  end, is in. It reports readiness, length and completion only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md) [0336](../adr/0336-local-viewer-gifs-stream.md)
 - Ugoira archives hold per-frame and total limits on declared and inflated bytes, publish frames in list order, start
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)

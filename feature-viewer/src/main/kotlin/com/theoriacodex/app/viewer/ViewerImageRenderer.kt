@@ -73,6 +73,7 @@ internal fun ViewerImageRenderer(
     onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    awaitsVideo: Boolean = false,
     description: String = post.title ?: post.id.sourcePostId,
 ) {
     val context = LocalContext.current
@@ -90,8 +91,8 @@ internal fun ViewerImageRenderer(
         }
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
-    val ownPaint = onPainted.takeUnless { candidate?.previewFallback == true }
-    val onReady = { state.ready(location, imageSession, events, previewFallback = candidate?.previewFallback == true) }
+    val previewFallback = candidate?.previewFallback == true
+    val onReady = rememberReadyReport(state, generation, location) { state.ready(location, imageSession, events, previewFallback) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
@@ -113,17 +114,17 @@ internal fun ViewerImageRenderer(
                     val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     AsyncImage(
                         model = model, contentDescription = description,
-                        modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = pageScale(fillWidth, previewFallback),
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
                             decoded(it.result.drawable)
-                            ownPaint?.invoke(it.painter.intrinsicSize, it.result)
+                            onPainted.takeUnless { previewFallback }?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },
                     )
-                    if (state.loading && !state.visible) CircularProgressIndicator(spinnerModifier)
+                    if (state.spins(awaitsVideo)) CircularProgressIndicator(spinnerModifier)
                 }
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(post.id.source.displayName(), style = MaterialTheme.typography.titleLarge)
@@ -133,6 +134,20 @@ internal fun ViewerImageRenderer(
             }
         }
     }
+}
+
+private fun pageScale(fillWidth: Boolean, previewFallback: Boolean) =
+    if (fillWidth && !previewFallback) ContentScale.FillBounds else ContentScale.Fit
+
+@Composable
+private fun rememberReadyReport(state: ViewerImageState, generation: Long, location: String?, onReady: () -> Unit): () -> Unit {
+    var painted by remember(generation) { mutableStateOf<String?>(null) }
+    val report = {
+        painted = location
+        onReady()
+    }
+    LaunchedEffect(state) { if (!state.visible && location != null && location == painted) report() }
+    return report
 }
 
 @Composable
@@ -160,6 +175,8 @@ private class ViewerImageState {
     var index by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
     var visible by mutableStateOf(false)
+
+    fun spins(awaitsVideo: Boolean) = if (visible) awaitsVideo else loading
 
     fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents, previewFallback: Boolean) {
         loading = false

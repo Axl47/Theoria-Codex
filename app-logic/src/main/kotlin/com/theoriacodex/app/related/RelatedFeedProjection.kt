@@ -38,7 +38,8 @@ data class RelatedFeedProjection(
         val boundedIndex = gridIndex.coerceIn(0, entries.lastIndex)
         val entry = entries[boundedIndex]
         return (entry as? RelatedFeedEntry.PostEntry)?.let { postEntry ->
-            CanonicalFeedPosition(postEntry.canonicalIndex, offsetPx.coerceAtLeast(0))
+            val atTop = boundedIndex == 0 && offsetPx <= 0
+            CanonicalFeedPosition(if (atTop) 0 else postEntry.canonicalIndex, offsetPx.coerceAtLeast(0))
         }
     }
 

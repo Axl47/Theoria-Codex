@@ -28,6 +28,7 @@ A journey that timed out printed its accessibility tree, but one that failed any
 - A failed journey leaves `journey-diagnostics/<Class>.<method>/` in its job's artifact: `screenshot.png`, `semantics.txt` (every window's unmerged tree), `requests.txt`, `playback-errors.txt`, and one file for each text the journey registered with `evidence(name) { … }`. `JourneyFailureEvidence` is the innermost rule of `AppJourneyFixture`, so the capture finds the app still running. The fixture's teardown sits just inside the Compose rule: when that rule finishes, it runs its leftover frames on the test thread, measuring every Compose window still open while the main thread may be measuring the same one, which threw "performMeasureAndLayout called during measure layout" after a rotation (#1205). Closing the activity first leaves those frames nothing to measure. A capture that fails is logged, or written in place of its text, and never replaces the journey's own failure.
 - Only `AppJourneyFixture` applies that rule, because its screens show fixture media only. A test that starts the real `MainActivity` never takes a failure screenshot.
 - Device tests name what they wait for, with `waitFor` or `waitForValue` from `DeviceWaits.kt`; a bare `waitUntil` fails `scripts/check_architecture.py`. A timed-out `waitForValue` reports the value it expected and the last one it saw. Every wait logs its name and how long it took under `DeviceWaits`, so a run's logcat shows how close each wait came to its limit.
+- A journey that rebuilds its activity in landscape turns the screen with `UiAutomation.setRotation`, and waits for the turn, before the first step that needs landscape. `setRotation` returns before the window manager obeys it, and System UI answers a turn to portrait while the rotation is locked by locking portrait. Locking landscape only as the rebuild starts, when the app drops its own orientation request, let the two cross: the screen stayed in portrait and the reader journey timed out in two of twelve Android 16 runs.
 
 ## Consequences
 
@@ -50,6 +51,7 @@ A subclass's `@After` methods still run before the capture, so a journey that cl
 - `scripts/verify_release_acceptance_device.sh`: `emulator_target`
 - `scripts/repeat_device_test.sh`: `emulator_target`
 - `app/src/androidTest/java/com/theoriacodex/app/DeviceWaits.kt`: `waitFor`, `waitForValue`, `semanticsTree`
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/SeriesReaderJourneyTest.kt`: `withTheScreenTurnedToLandscape`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/JourneyFailureEvidence.kt`: `JourneyFailureEvidence`, `journeyDiagnosticsDirectory`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/AppJourneyFixture.kt`: `teardown`, `failureEvidence`
 - `scripts/check_architecture.py`: `device_tests_name_their_waits`

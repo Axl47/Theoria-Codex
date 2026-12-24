@@ -1,22 +1,23 @@
 package com.theoriacodex.app.codex
 
-import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.search.SearchContinuation
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.SearchExecutionResult
 import com.theoriacodex.app.search.SearchPageResult
 import com.theoriacodex.app.search.SearchSources
-import com.theoriacodex.app.search.keptByMedia
 import com.theoriacodex.app.search.state.SearchSourceScope
+import com.theoriacodex.app.source.displayName
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.SourceRuntimeSettings
+import com.theoriacodex.data.repository.newestFirst
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.FeedCards
+import com.theoriacodex.domain.model.foldedByFile
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,7 +32,7 @@ data class SavedSearchBranch(
 ) : LiveCodexBranch {
     override val id get() = entry.id
     override val posts get() = part?.posts.orEmpty()
-    override val folded get() = part?.folded.orEmpty()
+    override val listed get() = part?.cards?.listed.orEmpty()
     override val canLoadMore get() = requestError == null && part?.canLoadMore == true
     override val error get() = requestError ?: part?.error
 }
@@ -39,17 +40,15 @@ data class SavedSearchBranch(
 data class SavedSearchQueryBranch(
     val query: Query,
     val scope: SearchSourceScope,
-    val posts: List<Post> = emptyList(),
-    val folded: List<Post> = emptyList(),
+    val cards: FeedCards = FeedCards(),
     val continuation: SearchContinuation? = null,
     val started: Boolean = false,
     val failures: Map<SourceKey, String> = emptyMap(),
     val requestError: String? = null,
 ) {
+    val posts get() = cards.posts
     val canLoadMore get() = requestError == null && continuation?.canLoadMore == true
     val error get() = requestError ?: failures.values.takeIf { it.isNotEmpty() }?.joinToString("; ")
-
-    fun withPosts(found: List<Post>): SavedSearchQueryBranch = found.groupedByFile().let { copy(posts = it.kept, folded = it.folded) }
 }
 
 class SavedSearchFeedLoader(
@@ -99,9 +98,9 @@ class SavedSearchFeedLoader(
             val sources = sourcesFor(part.scope)
             when (val result = if (listingOnly) coordinator.listInitial(part.query, part.scope, sources) else coordinator.executeInitial(part.query, part.scope, sources)) {
                 is SearchExecutionResult.Success -> part.copy(
-                    continuation = result.continuation,
+                    cards = result.posts.foldedByFile(), continuation = result.continuation,
                     started = true, failures = failures(emptyMap(), result.statuses), requestError = null,
-                ).withPosts((result.posts + result.folded).keptByMedia(part.query))
+                )
                 is SearchExecutionResult.Failure -> part.copy(
                     continuation = result.continuation, started = result.continuation != null,
                     failures = failures(part.failures, result.statuses), requestError = result.message,
@@ -141,8 +140,7 @@ class SavedSearchFeedLoader(
                         failedSources = before.failedSources - retriedSource,
                     )
                 }
-                copy(continuation = next, failures = failures(failures, result.statuses), requestError = null)
-                    .withPosts(posts + folded + (result.posts + result.folded).keptByMedia(query))
+                copy(cards = cards + result.posts, continuation = next, failures = failures(failures, result.statuses), requestError = null)
             }
         }
 

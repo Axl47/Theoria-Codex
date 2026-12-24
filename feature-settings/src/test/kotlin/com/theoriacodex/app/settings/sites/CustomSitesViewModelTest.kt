@@ -1,5 +1,6 @@
 package com.theoriacodex.app.settings.sites
 
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.customsites.BuiltInSiteSummary
 import com.theoriacodex.app.customsites.BuiltInTestResult
@@ -391,7 +392,7 @@ class CustomSitesViewModelTest {
 
         controller.onRemove = { CustomSiteMutation.NotFound }
         owner.onAction(CustomSitesAction.Remove("custom_other_example"))
-        owner.onAction(CustomSitesAction.CommitRemovals)
+        advanceTimeBy(DEFAULT_UNDO_DURATION.inWholeMilliseconds + 1)
         runCurrent()
         assertEquals("This site is no longer in your list.", owner.state.value.notice)
         assertEquals(PendingRemoval.Status.Failed, owner.state.value.removals["custom_other_example"]?.status)
@@ -442,7 +443,7 @@ class CustomSitesViewModelTest {
         assertNull(owner.add.linkAfterSetup)
     }
 
-    @Test fun `a shared site opens prefilled without contacting it until Check, and cannot interrupt a save (ADR 0243)`() = runTest {
+    @Test fun `a shared site opens prefilled without contacting it until Check, and waits for a save to finish (ADR 0243)`() = runTest {
         controller.onProbe = { supported() }
         val saving = CompletableDeferred<CustomSiteMutation>()
         controller.onAdd = { saving.await() }
@@ -461,11 +462,13 @@ class CustomSitesViewModelTest {
         controller.requestSetup("https://other.example", probe = false)
         runCurrent()
         assertEquals("https://safebooru.org", owner.add.address)
-        assertNull(controller.setupRequest.value)
         saving.complete(CustomSiteMutation.Success)
+        launch { controller.requestSetup("https://latest.example", probe = false) }
         runCurrent()
         assertEquals(1, controller.drafts.size)
-        assertNull(owner.state.value.form)
+        assertEquals("https://latest.example", owner.add.address)
+        assertEquals(AddStage.Address(), owner.add.stage)
+        assertNull(controller.setupRequest.value)
     }
 
     @Test fun `a shared site reaches the shown Sites page, not an older one hidden lower in the back stack (ADR 0243)`() = runTest {
