@@ -52,8 +52,8 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
             container.data.settingsRepository.updateSettings { current ->
                 current.copy(
                     followedCreators = listOf(
-                        FollowedCreator(pixivProfile, "a", latestPostIds = listOf(pixiv.id.sourcePostId), checkedAtEpochMs = now),
-                        FollowedCreator(gelbooruProfile, "b", latestPostIds = listOf(gelbooru.id.sourcePostId), checkedAtEpochMs = now),
+                        FollowedCreator(pixivProfile, "a", NewPostMarks(latestPostIds = listOf(pixiv.id.sourcePostId), checkedAtEpochMs = now)),
+                        FollowedCreator(gelbooruProfile, "b", NewPostMarks(latestPostIds = listOf(gelbooru.id.sourcePostId), checkedAtEpochMs = now)),
                     ),
                     creatorAliases = listOf(listOf(pixivProfile, gelbooruProfile)),
                 )
@@ -171,7 +171,7 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
         io {
             container.data.settingsRepository.updateSettings { current ->
                 val creator = requireNotNull(target.creatorProfile)
-                current.copy(followedCreators = listOf(FollowedCreator(creator, "a", latestPostIds = unread.map(PostId::sourcePostId), checkedAtEpochMs = System.currentTimeMillis())))
+                current.copy(followedCreators = listOf(FollowedCreator(creator, "a", NewPostMarks(latestPostIds = unread.map(PostId::sourcePostId), checkedAtEpochMs = System.currentTimeMillis()))))
             }
         }
         suspend fun followedUnread() = container.data.settingsRepository.observeSettings().first().followedCreators.single().newPostIds

@@ -39,7 +39,7 @@ internal fun buildUnits(
 ): LiveUnits = LiveUnits(
     seriesUnits(inputs, alerts) + creatorUnits(creators, aliases) + searchUnits(searches, marks.marks),
     inputs.associateBy { seriesUnitId(it.id) },
-    creators.associate { CheckUnitId("creator:${it.membershipId}") to it.unannouncedPostIds.toSet() } +
+    creators.associate { CheckUnitId("creator:${it.membershipId}") to it.marks.unannouncedPostIds.toSet() } +
         searches.associate { CheckUnitId("search:${it.id}") to marks.marks[it.id]?.unannouncedPostIds.orEmpty().toSet() },
     alerts,
 )

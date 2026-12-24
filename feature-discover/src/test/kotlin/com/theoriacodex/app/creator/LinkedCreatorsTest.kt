@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.related.testRelatedShelf
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.FeedMarks
@@ -65,7 +66,7 @@ class LinkedCreatorFollowsTest {
         advanceUntilIdle()
         val followed = repository.observe().first()
         assertEquals(listOf(pixiv, iwara), followed.map { it.creator })
-        assertTrue(followed.all { it.seenPostIds.isEmpty() && it.checkedAtEpochMs == null })
+        assertTrue(followed.all { it.marks == NewPostMarks() })
 
         owner.toggle(iwara, emptyList(), undo)
         runCurrent()
@@ -123,7 +124,7 @@ class LinkedCreatorFollowsTest {
     }
 
     @Test fun `the Followed sheet shows a group as one row led by its first followed member with a distinct count`() {
-        fun follow(creator: CreatorProfile, latest: List<String>) = FollowedCreator(creator, "m-${creator.followKey()}", latestPostIds = latest)
+        fun follow(creator: CreatorProfile, latest: List<String>) = FollowedCreator(creator, "m-${creator.followKey()}", NewPostMarks(latestPostIds = latest))
         val rows = followedCreatorRows(
             follows = listOf(follow(iwara, listOf("a")), follow(pixiv, listOf("a", "b")), follow(danbooru, listOf("z"))),
             aliases = listOf(listOf(pixiv, iwara)),

@@ -56,8 +56,8 @@ class SwipeNewSeenTest {
         data.settingsRepository.updateSettings { current ->
             current.copy(
                 followedCreators = listOf(
-                    FollowedCreator(first, "a", latestPostIds = listOf("p1"), checkedAtEpochMs = 1),
-                    FollowedCreator(second, "b", latestPostIds = listOf("w1"), checkedAtEpochMs = 1),
+                    FollowedCreator(first, "a", NewPostMarks(latestPostIds = listOf("p1"), checkedAtEpochMs = 1)),
+                    FollowedCreator(second, "b", NewPostMarks(latestPostIds = listOf("w1"), checkedAtEpochMs = 1)),
                 ),
                 creatorAliases = listOf(listOf(first, second)),
             )
@@ -72,7 +72,7 @@ class SwipeNewSeenTest {
     fun `a decided post stops being unread in Followed and in every saved search (ADR 0248)`() = runBlocking {
         val data = graph.data
         data.settingsRepository.updateSettings { current ->
-            current.copy(followedCreators = listOf(FollowedCreator(first, "a", latestPostIds = listOf("p1"), checkedAtEpochMs = 1)))
+            current.copy(followedCreators = listOf(FollowedCreator(first, "a", NewPostMarks(latestPostIds = listOf("p1"), checkedAtEpochMs = 1))))
         }
         data.uiRestoreRepository.updateSavedSearchNewPosts {
             SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = listOf(pixiv.id.markKey()), checkedAtEpochMs = 1)))
@@ -90,7 +90,7 @@ class SwipeNewSeenTest {
         val partner = CreatorProfile(SourceKey.PIXIV, "Partner", "3", uploadsQuery = "user:3")
         val copy = testPost(SourceKey.PIXIV, "p2")
         data.settingsRepository.updateSettings { current ->
-            current.copy(followedCreators = listOf(first, partner).map { FollowedCreator(it, it.displayName, checkedAtEpochMs = 1) })
+            current.copy(followedCreators = listOf(first, partner).map { FollowedCreator(it, it.displayName, NewPostMarks(checkedAtEpochMs = 1)) })
         }
         val page = CreatorUiState(
             creator = first,
@@ -101,7 +101,7 @@ class SwipeNewSeenTest {
 
         data.markFeedPostsSeen(setOf(pixiv.id), page.copies, page)
 
-        val seen = data.settingsRepository.observeSettings().first().followedCreators.associate { it.creator to it.seenPostIds.toSet() }
+        val seen = data.settingsRepository.observeSettings().first().followedCreators.associate { it.creator to it.marks.knownPostIds.toSet() }
         assertEquals(mapOf(first to setOf("p1", "p2"), partner to emptySet()), seen)
     }
 

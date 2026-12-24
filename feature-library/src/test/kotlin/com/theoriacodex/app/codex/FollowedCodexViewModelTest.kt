@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.NewPostMarks
 import kotlin.coroutines.EmptyCoroutineContext
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.related.LikeToggleOutcome
@@ -212,7 +213,7 @@ class FollowedCodexViewModelTest {
             assertFalse(owner.state.value.loading)
 
             val before = calls
-            owner.synchronize(listOf(follow("slow"), follow("new").copy(checkedAtEpochMs = 123)), setOf(SourceKey.PIXIV))
+            owner.synchronize(listOf(follow("slow"), follow("new").copy(marks = NewPostMarks(checkedAtEpochMs = 123))), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
             assertEquals(before, calls)
 
