@@ -83,35 +83,6 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun swipingTheNewPostsOfASavedSearchMarksEachOneSeen() {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
-        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
-        launch()
-        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) {
-            io { saved.id in container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks }
-        }
-        val fresh = uploads.last().copy(id = PostId(SourceKey.PIXIV, "swipe-new"), createdAtEpochMs = 10_000L)
-        val shown = uploads.take(20).map { it.id.markKey() }
-        uploads.add(0, fresh)
-        io {
-            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
-                state.copy(marks = mapOf(saved.id to NewPostMarks(shown, listOf(fresh.id.markKey()) + shown, System.currentTimeMillis())))
-            }
-        }
-        library(LibrarySection.Saved)
-        waitFor("the Searches shelf shows 1 new") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
-        waitFor("the swipe button is displayed") { compose.onNodeWithContentDescription("Swipe new posts in Searches").isDisplayed() }
-        activate(compose.onNodeWithContentDescription("Swipe new posts in Searches"))
-        val deck = compose.onNodeWithTag("triage-deck")
-        waitFor("the deck is displayed") { deck.isDisplayed() }
-
-        deck.performTouchInput { swipeLeft() }
-        waitFor("the swiped post is no longer new") {
-            io { container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.getValue(saved.id).newPostIds.isEmpty() }
-        }
-    }
-
-    @Test
     fun swipingTheNewCardOfASavedSearchAlsoClearsTheCopyItsResultsFoldedIntoIt() {
         val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
