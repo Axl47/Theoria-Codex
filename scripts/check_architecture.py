@@ -48,6 +48,9 @@ SCOPED_POLICY_DECLARATIONS = [
 ]
 
 
+ANY_SCRIPT_DIGIT = re.compile(r"\\[dw]|\bisDigit\b")
+MATCH_TO_DECIMAL = re.compile(r"(?:groupValues\[\d+\]|\bvalue)\.to(?:Float|Double)\(\)")
+
 RULES: list[Callable[[], list[str]]] = []
 
 
@@ -743,6 +746,16 @@ def suppressions_name_active_rules() -> list[str]:
                 if name and name not in ALLOWED_SUPPRESSIONS
             ]
     return failures
+
+
+@rule
+def decimals_match_ascii_digits() -> list[str]:
+    """Android matches \\d, \\w and isDigit to digits of every script, and toFloat and toDouble throw on all but 0-9."""
+    return [
+        f"{relative(path)} parses matched text with toFloat or toDouble; match it with [0-9], not \\d, \\w or isDigit"
+        for path in shipped_files("*/src/*/**/*.kt")
+        if ANY_SCRIPT_DIGIT.search(text := path.read_text(encoding="utf-8")) and MATCH_TO_DECIMAL.search(text)
+    ]
 
 
 def main() -> int:

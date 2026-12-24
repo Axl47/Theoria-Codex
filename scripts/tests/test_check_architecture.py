@@ -741,6 +741,20 @@ class BuildSettingsRuleTest(unittest.TestCase):
             )
 
 
+class DecimalDigitsRuleTest(unittest.TestCase):
+    def test_reports_a_decimal_parsed_from_digits_of_any_script_adr_0312(self) -> None:
+        with main_sources({
+            "core-domain/src/main/kotlin/Gaps.kt": 'val n = Regex("""(\\d+)""").find(name)!!.groupValues[1].toFloat()\n',
+            "app/src/main/java/Names.kt": "val n = NUMBER.findAll(name.filter(Char::isDigit)).map { it.value.toDouble() }\n",
+            "core-domain/src/main/kotlin/Ascii.kt": 'val n = Regex("[0-9]+").find(name)!!.value.toFloat()\n',
+            "core-domain/src/main/kotlin/Whole.kt": 'val n = Regex("\\\\d+").find(name)!!.value.toInt()\n',
+        }):
+            self.assertEqual(
+                ["app/src/main/java/Names.kt", "core-domain/src/main/kotlin/Gaps.kt"],
+                [failure.split(" ", 1)[0] for failure in check_architecture.decimals_match_ascii_digits()],
+            )
+
+
 class SuppressionRuleTest(unittest.TestCase):
     DETEKT = check_architecture.DETEKT_CONFIG
     ACTIVE = "potential-bugs:\n  active: true\n  ImplicitDefaultLocale:\n    active: true\n    excludes: []\n  TooManyFunctions:\n    active: false\n"
