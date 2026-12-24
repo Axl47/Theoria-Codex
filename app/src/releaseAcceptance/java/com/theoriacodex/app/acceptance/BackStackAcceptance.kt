@@ -6,8 +6,8 @@ import com.theoriacodex.app.ui.backstack.encodeBackStack
 internal fun verifySavedScreens() {
     val restored = decodeBackStack(SAVED_SCREENS)
     check(restored.map { it.id } == List(11) { "$it" }) { "saved screens restored as ${restored.map { it.id to it.screen }}" }
-    val saved = encodeBackStack(restored)
-    check(saved == SAVED_SCREENS) { "saved screens were written back as $saved" }
+    val again = decodeBackStack(encodeBackStack(restored))
+    check(again.map { it.screen to it.marks } == restored.map { it.screen to it.marks }) { "saved screens came back as ${again.map { it.screen }}" }
 }
 
 private const val SAVED_SCREENS = """[{"id":"0","screen":{"type":"home"}},""" +

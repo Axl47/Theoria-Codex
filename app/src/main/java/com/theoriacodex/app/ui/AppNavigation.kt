@@ -98,8 +98,10 @@ private typealias ScreenTransitionScope = AnimatedContentTransitionScope<Scene<B
 
 private object EntryKey : NavMetadataKey<BackStackEntry>
 
-private val ScreenTransitionScope.from get() = initialState.entries.last().metadata[EntryKey]!!
-private val ScreenTransitionScope.to get() = targetState.entries.last().metadata[EntryKey]!!
+private val Map<String, Any>.shown get() = checkNotNull(this[EntryKey]) { "Every screen is built with its back stack entry" }
+
+private val ScreenTransitionScope.from get() = initialState.entries.last().metadata.shown
+private val ScreenTransitionScope.to get() = targetState.entries.last().metadata.shown
 
 private val ScreenTransitionScope.betweenViewers: Boolean
     get() = from.screen == AppScreen.Viewer && to.screen == AppScreen.Viewer
@@ -166,7 +168,7 @@ internal fun TheoriaScreenHost(
 
 private class SavedValuesDecorator : NavEntryDecorator<BackStackEntry>(
     decorate = { entry ->
-        CompositionLocalProvider(LocalSavedStateRegistryOwner provides entry.metadata[EntryKey]!!.savedState) { entry.Content() }
+        CompositionLocalProvider(LocalSavedStateRegistryOwner provides entry.metadata.shown.savedState) { entry.Content() }
     },
 )
 

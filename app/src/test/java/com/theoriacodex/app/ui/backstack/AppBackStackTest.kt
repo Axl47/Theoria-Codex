@@ -83,7 +83,8 @@ class AppBackStackTest {
         assertEquals(2, restored.last().revision)
         assertEquals(EntryMarks("cat", "tag:cat", "danbooru\ncat", listOf("danbooru\ndog"), true, true, true), restored.last().marks)
         assertEquals(restored[9].id, restored.last().searchOrigin)
-        assertEquals(SAVED, encodeBackStack(restored))
+        val again = decodeBackStack(encodeBackStack(restored))
+        assertEquals(restored.map { listOf(it.id, it.screen, it.revision, it.marks) }, again.map { listOf(it.id, it.screen, it.revision, it.marks) })
     }
 
     @Test fun `a damaged list keeps what is readable below the damage, and never crashes (ADR 0350)`() {

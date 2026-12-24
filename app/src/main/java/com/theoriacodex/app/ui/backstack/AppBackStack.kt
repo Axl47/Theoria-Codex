@@ -11,9 +11,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.ui.findActivity
+import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
@@ -68,16 +68,14 @@ internal class AppBackStack(restored: List<BackStackEntry> = emptyList()) {
 @Serializable
 private class SavedEntry(val id: String, val screen: AppScreen, val revision: Int = 0, val marks: EntryMarks = EntryMarks())
 
-private val savedFormat = Json { ignoreUnknownKeys = true }
-
 internal fun encodeBackStack(entries: List<BackStackEntry>): String =
-    JsonArray(entries.map { savedFormat.encodeToJsonElement(SavedEntry(it.id, it.screen, it.revision, it.marks)) }).toString()
+    JsonArray(entries.map { DurableJson.encodeToJsonElement(SavedEntry(it.id, it.screen, it.revision, it.marks)) }).toString()
 
 internal fun decodeBackStack(text: String?, savedState: (String) -> Bundle? = { null }): List<BackStackEntry> {
-    val rows = text?.let { runCatching { savedFormat.parseToJsonElement(it).jsonArray }.getOrNull() }.orEmpty()
+    val rows = text?.let { runCatching { DurableJson.parseToJsonElement(it).jsonArray }.getOrNull() }.orEmpty()
     val entries = mutableListOf<BackStackEntry>()
     for (row in rows) {
-        val saved = runCatching { savedFormat.decodeFromJsonElement<SavedEntry>(row) }
+        val saved = runCatching { DurableJson.decodeFromJsonElement<SavedEntry>(row) }
             .onFailure { Diagnostics.report("navigation", "A saved screen could not be read", it) }.getOrNull() ?: break
         entries += BackStackEntry(saved.screen, entries.lastOrNull(), saved.id, saved.revision, saved.marks, savedState(saved.id))
     }
