@@ -55,8 +55,6 @@ internal data class SettingsStoreRecord(
     val forYouBlacklistByProfile: Map<String, List<ForYouBlacklistEntryRecord>>? = null,
     @SerialName("favoriteTagsByProfile")
     val favoriteTagsByProfile: Map<String, List<FavoriteTagEntryRecord>>? = null,
-    @SerialName("providerHealth")
-    val providerHealth: List<ProviderHealthSnapshotRecord>? = null,
 ) {
     fun toDomain(): AppSettings {
         val storedEnabledSources = enabledSources
@@ -105,12 +103,6 @@ internal data class SettingsStoreRecord(
                 favoriteTagsByProfile = favoriteTagsByProfile
                     .orEmpty()
                     .mapValues { (_, entries) -> entries.mapNotNull { entry -> entry.toDomainOrNull() } },
-                providerHealth = providerHealth
-                    .orEmpty()
-                    .mapNotNull { record ->
-                        record.toDomainOrNull()?.let { snapshot -> snapshot.source to snapshot }
-                    }
-                    .toMap(),
             )
         )
     }
@@ -183,59 +175,6 @@ internal data class SettingsStoreRecord(
                 favoriteTagsByProfile = settings.favoriteTagsByProfile.mapValues { (_, entries) ->
                     entries.map(FavoriteTagEntryRecord::fromDomain)
                 },
-                providerHealth = settings.providerHealth.values
-                    .sortedBy { snapshot -> snapshot.source.id }
-                    .map(ProviderHealthSnapshotRecord::fromDomain),
-            )
-        }
-    }
-}
-
-@Serializable
-internal data class ProviderHealthSnapshotRecord(
-    @SerialName("source")
-    val source: String? = null,
-    @SerialName("status")
-    val status: String? = null,
-    @SerialName("checkedAtEpochMs")
-    val checkedAtEpochMs: Long? = null,
-    @SerialName("latencyMs")
-    val latencyMs: Long? = null,
-    @SerialName("failureReason")
-    val failureReason: String? = null,
-    @SerialName("message")
-    val message: String? = null,
-) {
-    fun toDomainOrNull(): ProviderHealthSnapshot? {
-        val resolvedSource = source
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { value -> SourceKey.parse(value) }
-            ?: return null
-        val resolvedStatus = status
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { value -> runCatching { ProviderHealthSnapshotStatus.valueOf(value) }.getOrNull() }
-            ?: ProviderHealthSnapshotStatus.UNKNOWN
-        return ProviderHealthSnapshot(
-            source = resolvedSource,
-            status = resolvedStatus,
-            checkedAtEpochMs = checkedAtEpochMs ?: 0L,
-            latencyMs = latencyMs,
-            failureReason = failureReason?.takeIf(String::isNotBlank),
-            message = message?.takeIf(String::isNotBlank),
-        )
-    }
-
-    companion object {
-        fun fromDomain(snapshot: ProviderHealthSnapshot): ProviderHealthSnapshotRecord {
-            return ProviderHealthSnapshotRecord(
-                source = snapshot.source.id,
-                status = snapshot.status.name,
-                checkedAtEpochMs = snapshot.checkedAtEpochMs,
-                latencyMs = snapshot.latencyMs,
-                failureReason = snapshot.failureReason,
-                message = snapshot.message,
             )
         }
     }

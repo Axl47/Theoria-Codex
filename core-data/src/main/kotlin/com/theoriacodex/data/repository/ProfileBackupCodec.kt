@@ -258,7 +258,6 @@ class ProfileBackupCodec {
     private fun portableSettings(settings: AppSettings): AppSettings = settings.copy(
         followedCreators = settings.followedCreators.map { it.copy(creator = portableBackupCreator(it.creator)) },
         creatorAliases = settings.creatorAliases.map { group -> group.map(::portableBackupCreator) },
-        providerHealth = emptyMap(),
     )
 }
 

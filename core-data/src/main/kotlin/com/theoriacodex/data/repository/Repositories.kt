@@ -421,23 +421,6 @@ data class SourceRuntimeSettings(
     val sourceWeightsByConfiguration: Map<String, Map<SourceKey, Double>> = emptyMap(),
 )
 
-enum class ProviderHealthSnapshotStatus {
-    OK,
-    DEGRADED,
-    FAILED,
-    SKIPPED,
-    UNKNOWN,
-}
-
-data class ProviderHealthSnapshot(
-    val source: SourceKey,
-    val status: ProviderHealthSnapshotStatus,
-    val checkedAtEpochMs: Long,
-    val latencyMs: Long? = null,
-    val failureReason: String? = null,
-    val message: String? = null,
-)
-
 data class CacheSettings(
     val cacheFullImageOnSave: Boolean = false,
     val downloadQuality: com.theoriacodex.domain.model.VideoQuality = com.theoriacodex.domain.model.VideoQuality.BEST,
@@ -530,16 +513,12 @@ data class AppSettings(
     val activeProfileId: String = defaultRecommendationProfiles().first().profileId,
     val forYouBlacklistByProfile: Map<String, List<ForYouBlacklistEntry>> = emptyMap(),
     val favoriteTagsByProfile: Map<String, List<FavoriteTagEntry>> = emptyMap(),
-    val providerHealth: Map<SourceKey, ProviderHealthSnapshot> = emptyMap(),
 )
 
 interface SettingsRepository {
     fun observeSettings(): Flow<AppSettings>
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings)
     suspend fun setEnabledSources(enabledSources: Set<SourceKey>)
-    suspend fun setCacheFullImageOnSave(enabled: Boolean)
-    suspend fun setResolveUnknownAnimatedDurations(enabled: Boolean)
-    suspend fun setInvertMultiImageScrollDirection(enabled: Boolean)
     suspend fun setActiveProfile(profileId: String)
     suspend fun addRecommendationProfile(name: String): RecommendationProfile
     suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean

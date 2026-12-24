@@ -12,7 +12,6 @@ import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.DataStoreUiRestoreRepository
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.FollowedCreator
-import com.theoriacodex.data.repository.ProviderHealthSnapshotStatus
 import com.theoriacodex.data.repository.SITE_PROFILES_FILE_NAME
 import com.theoriacodex.data.repository.SearchAnimationFilterRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
@@ -158,7 +157,6 @@ private fun verifyCurrentKeys(current: File) {
 private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
     val settings = DataStoreSettingsRepository(shipped, scope).apply { awaitReady() }.observeSettings().first()
     check(settings.oldSearchBar && settings.followedCreators.single().membershipId == "follow-1") { "oldSearchBar=${settings.oldSearchBar} followed creators=${settings.followedCreators}" }
-    check(settings.providerHealth.getValue(SourceKey.PIXIV).status == ProviderHealthSnapshotStatus.DEGRADED) { "pixiv provider health was ${settings.providerHealth[SourceKey.PIXIV]}" }
     DataStoreUiRestoreRepository(shipped, scope).apply {
         awaitReady()
         val lastTab = getLastTab()

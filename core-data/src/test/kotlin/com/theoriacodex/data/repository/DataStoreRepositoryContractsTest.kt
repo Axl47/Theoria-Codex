@@ -80,7 +80,7 @@ class DataStoreRepositoryContractsTest(
         repository.setEnabledSources(emptySet())
         repository.setEnabledSources(linkedSetOf(SourceKey.GELBOORU, SourceKey.PIXIV))
         assertEquals(pairWeights, repository.observeSettings().first().runtime.sourceWeights)
-        repository.setCacheFullImageOnSave(true)
+        repository.updateSettings { settings -> settings.copy(cache = settings.cache.copy(cacheFullImageOnSave = true)) }
         repository.setEnabledSources(triple)
         assertEquals(tripleWeights, repository.observeSettings().first().runtime.sourceWeights)
     }

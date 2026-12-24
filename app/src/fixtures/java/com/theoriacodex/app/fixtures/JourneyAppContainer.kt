@@ -237,7 +237,7 @@ class JourneyAppContainer(
         workflows.profileBackup.recoverPendingRestore()
         workflows.profileDeletion.recoverPendingDeletion()
         settings.setEnabledSources(registry.availableSources())
-        settings.setResolveUnknownAnimatedDurations(false)
+        settings.updateSettings { it.copy(contentFilters = it.contentFilters.copy(resolveUnknownAnimatedDurations = false)) }
         seriesStack?.seed()
         ready.complete(Unit)
     }

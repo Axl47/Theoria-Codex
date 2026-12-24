@@ -57,29 +57,6 @@ internal class CellSettingsRepository(
         }
     }
 
-    override suspend fun setCacheFullImageOnSave(enabled: Boolean) {
-        updateSettings { current ->
-            current.copy(cache = current.cache.copy(cacheFullImageOnSave = enabled))
-        }
-    }
-
-    override suspend fun setResolveUnknownAnimatedDurations(enabled: Boolean) {
-        updateSettings { current ->
-            current.copy(
-                contentFilters = current.contentFilters.copy(resolveUnknownAnimatedDurations = enabled),
-            )
-        }
-    }
-
-    override suspend fun setInvertMultiImageScrollDirection(enabled: Boolean) {
-        updateSettings { current ->
-            current.copy(
-                viewer = current.viewer.copy(invertMultiImageScrollDirection = enabled),
-            )
-        }
-    }
-
-
     override suspend fun setActiveProfile(profileId: String) {
         updateSettings { current ->
             profileWriteGuard.requireProfileWritable(profileId)

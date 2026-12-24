@@ -48,9 +48,6 @@ internal object RepositoryPolicies {
             }
             .toMap()
             .filterValues { entries -> entries.isNotEmpty() }
-        val normalizedProviderHealth = settings.providerHealth
-            .mapValues { (source, snapshot) -> snapshot.copy(source = source) }
-            .filterValues { snapshot -> snapshot.checkedAtEpochMs >= 0L }
 
         return settings.copy(
             creatorAliases = normalizeCreatorAliases(settings.creatorAliases),
@@ -59,7 +56,6 @@ internal object RepositoryPolicies {
             activeProfileId = activeProfileId,
             forYouBlacklistByProfile = normalizedBlacklist,
             favoriteTagsByProfile = normalizedFavoriteTags,
-            providerHealth = normalizedProviderHealth,
         )
     }
 
