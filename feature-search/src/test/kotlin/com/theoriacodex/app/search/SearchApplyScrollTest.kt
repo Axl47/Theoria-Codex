@@ -35,6 +35,7 @@ import com.theoriacodex.app.search.state.allowsScrollPersistence
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
@@ -56,7 +57,7 @@ class SearchApplyScrollTest {
         val posts = resetPosts(false)
         val state = mutableStateOf(SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
-            content = SearchContentUiState(results = posts, hasExecutedSearch = true),
+            content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true),
             restoration = SearchRestorationUiState.Restored(),
         ))
         var request = 0L
@@ -120,7 +121,7 @@ class SearchApplyScrollTest {
         }
         val state = mutableStateOf(SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
-            content = SearchContentUiState(results = posts, hasExecutedSearch = true),
+            content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true),
             restoration = SearchRestorationUiState.Restored(),
         ))
         var saved = SearchScrollState(0, 0)
@@ -295,7 +296,7 @@ class SearchApplyScrollTest {
             val query = launch.state.value.query
             launch.state.value = SearchUiState(
                 query = query.copy(appliedQueryHash = com.theoriacodex.domain.query.QueryHash.from(query.applied)),
-                content = SearchContentUiState(results = posts, hasExecutedSearch = true),
+                content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true),
                 restoration = SearchRestorationUiState.Restored(),
             )
         }

@@ -52,6 +52,7 @@ import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -241,13 +242,13 @@ class NewPostMarkersTest {
         }
         val state = SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
-            content = SearchContentUiState(results = listOf(card), hasExecutedSearch = true, copies = copies),
+            content = SearchContentUiState(cards = FeedCards(listOf(card), copies = copies), hasExecutedSearch = true),
             restoration = SearchRestorationUiState.Restored(),
         )
         compose.setContent {
             if (show.value) {
                 val seen = rememberNewPostsSeen(data)
-                val newPosts = remember(seen) { seen.forCopies(state.content.copies) }
+                val newPosts = remember(seen) { seen.forCopies(state.content.cards.copies) }
                 SearchScreen(
                     state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },

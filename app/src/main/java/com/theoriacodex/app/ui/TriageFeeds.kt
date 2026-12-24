@@ -14,6 +14,7 @@ import com.theoriacodex.app.recommend.trainingTagsFor
 import com.theoriacodex.app.related.ViewerFeedOwner
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.search.state.SearchAction
+import com.theoriacodex.app.search.under
 import com.theoriacodex.app.triage.HiddenTag
 import com.theoriacodex.app.triage.TriageActions
 import com.theoriacodex.app.triage.TriageFeed
@@ -100,7 +101,8 @@ private fun ViewerFeedOwner.seededTriageFeed(
     }
     val snapshots = combine(feed, if (seed.lengthFilterActive) lengths else flowOf(emptyMap())) { current, decided ->
         if (current == null) return@combine TriageFeedSnapshot(emptyList(), canLoadMore = false)
-        val shown = seed.filter(current.results, decidedLengths(current.results, decided))
+        val posts = current.cards.under(seed.filters)
+        val shown = seed.filter(posts, decidedLengths(posts, decided))
         TriageFeedSnapshot(
             seed.posts + shown, current.canLoadMore, loaded = current.results.size,
             loadingMore = current.loadingMore, pageFailed = current.pageFailed,
@@ -108,7 +110,7 @@ private fun ViewerFeedOwner.seededTriageFeed(
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
     return SeededTriageFeed(
         snapshots,
-        feed.map { current -> current?.results.orEmpty() },
+        feed.map { current -> current?.cards?.under(seed.filters).orEmpty() },
         nextPage = { if (owner.viewerFeed.queryHash == queryHash) owner.loadNextPage() },
         retry = { if (owner.viewerFeed.queryHash == queryHash) owner.retryPage() },
     )

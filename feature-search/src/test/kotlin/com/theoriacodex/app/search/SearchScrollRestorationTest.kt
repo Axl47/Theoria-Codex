@@ -30,6 +30,7 @@ import com.theoriacodex.app.search.state.SearchStateReducer
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.domain.model.FeedCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,7 +45,7 @@ class SearchScrollRestorationTest {
     @get:Rule val compose = createComposeRule()
     private val posts = (0..59).map { testPost(sourcePostId = "restore-$it") }
     private val state = mutableStateOf(SearchUiState(
-        content = SearchContentUiState(results = posts.take(20), hasExecutedSearch = true, canLoadMore = true),
+        content = SearchContentUiState(cards = FeedCards(posts.take(20)), hasExecutedSearch = true, canLoadMore = true),
         restoration = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L),
     ))
     private val acknowledgements = mutableListOf<Long>()
@@ -62,7 +63,7 @@ class SearchScrollRestorationTest {
         render()
         compose.runOnIdle {
             assertTrue(acknowledgements.isEmpty())
-            state.value = state.value.copy(content = current.content.copy(results = posts))
+            state.value = state.value.copy(content = current.content.copy(cards = FeedCards(posts)))
         }
         compose.runOnIdle {
             assertEquals(22, grid.firstVisibleItemIndex)
@@ -92,7 +93,7 @@ class SearchScrollRestorationTest {
     }
 
     @Test fun `duration lookup keeps an empty projection pending then restores the revealed anchor once`() {
-        state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
+        state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts.take(40))))
         hiddenIndices.value = posts.indices.toSet()
         visibilityReady.value = false
         render()
@@ -118,7 +119,7 @@ class SearchScrollRestorationTest {
     }
 
     @Test fun `a locally hidden anchor falls back to its visible predecessor once its duration decision lands, without waiting for exhaustion`() {
-        state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
+        state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts.take(40))))
         visibilityReady.value = false
         hideAnchor = true
         render()
@@ -139,7 +140,7 @@ class SearchScrollRestorationTest {
         compose.runOnIdle {
             assertTrue(acknowledgements.isEmpty())
             assertTrue(writes.isEmpty())
-            state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
+            state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts.take(40))))
         }
         compose.runOnIdle {
             assertEquals(listOf(1L), acknowledgements)
@@ -148,7 +149,7 @@ class SearchScrollRestorationTest {
             assertEquals(SearchAction.ScrollChanged(22, 17), writes.first())
         }
         compose.onNodeWithTag("restore-grid").performScrollToIndex(25)
-        compose.runOnIdle { state.value = state.value.copy(content = state.value.content.copy(results = posts)) }
+        compose.runOnIdle { state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts))) }
         compose.runOnIdle {
             assertEquals(25, grid.firstVisibleItemIndex)
             assertEquals(0, grid.firstVisibleItemScrollOffset)
@@ -162,7 +163,7 @@ class SearchScrollRestorationTest {
         compose.runOnIdle {
             assertTrue(acknowledgements.isEmpty())
             assertTrue(writes.isEmpty())
-            state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
+            state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts.take(40))))
         }
         compose.runOnIdle {
             assertEquals(listOf(1L), acknowledgements)
@@ -197,7 +198,7 @@ class SearchScrollRestorationTest {
             grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
         }
         compose.runOnIdle {
-            state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
+            state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts.take(40))))
             visibilityReady.value = true
         }
         compose.runOnIdle {
@@ -207,7 +208,7 @@ class SearchScrollRestorationTest {
 
     @Test fun `resuming a route leaves a live grid where the user left it`() {
         state.value = state.value.copy(
-            content = state.value.content.copy(results = posts.take(40)),
+            content = state.value.content.copy(cards = FeedCards(posts.take(40))),
             restoration = SearchRestorationUiState.Restored(),
         )
         render()
@@ -225,7 +226,7 @@ class SearchScrollRestorationTest {
 
     @Test fun `keep-live request opened while a retained grid is out of composition leaves it in place`() {
         state.value = state.value.copy(
-            content = state.value.content.copy(results = posts.take(40)),
+            content = state.value.content.copy(cards = FeedCards(posts.take(40))),
             restoration = SearchRestorationUiState.Restored(),
         )
         render()
@@ -248,7 +249,7 @@ class SearchScrollRestorationTest {
 
     @Test fun `keep-live request on a cold grid restores the anchor once`() {
         state.value = state.value.copy(
-            content = state.value.content.copy(results = posts.take(40)),
+            content = state.value.content.copy(cards = FeedCards(posts.take(40))),
             restoration = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L, keepLiveGrid = true),
         )
         gridShown.value = false
@@ -270,7 +271,7 @@ class SearchScrollRestorationTest {
         compose.runOnIdle { gridShown.value = true }
         compose.runOnIdle {
             assertTrue(acknowledgements.isEmpty())
-            state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
+            state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts.take(40))))
         }
         compose.runOnIdle {
             assertEquals(listOf(1L), acknowledgements)
@@ -281,13 +282,13 @@ class SearchScrollRestorationTest {
 
     @Test fun `keep-live request opened before any posts restores the anchor when they arrive`() {
         state.value = state.value.copy(
-            content = state.value.content.copy(results = emptyList()),
+            content = state.value.content.copy(cards = FeedCards(emptyList())),
             restoration = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L, keepLiveGrid = true),
         )
         render()
         compose.runOnIdle {
             assertTrue(acknowledgements.isEmpty())
-            state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
+            state.value = state.value.copy(content = state.value.content.copy(cards = FeedCards(posts.take(40))))
         }
         compose.runOnIdle {
             assertEquals(listOf(1L), acknowledgements)

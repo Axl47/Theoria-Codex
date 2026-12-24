@@ -19,6 +19,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.model.foldedByFile
 
 class ViewerRoutePolicyTest {
     @Test
@@ -52,6 +53,20 @@ class ViewerRoutePolicyTest {
                 feeds = state.feeds.mapValues { (_, feed) -> feed.copy(retainedLikedPostIds = emptySet()) },
             ).visiblePostsFor(session))
         }
+    }
+
+    @Test
+    fun `the Viewer pages the copy that passes the feed's filters in its card's place (ADR 0248)`() {
+        val still = post("still").copy(contentHash = "0123456789abcdef0123456789abcdef")
+        val moving = post("moving").copy(contentHash = still.contentHash, isVideo = true)
+        val cards = listOf(still, moving).foldedByFile()
+        val state = ViewerRouteLiveSourceState(feeds = mapOf(ViewerStreamSource.CREATOR_PROFILE to
+            ViewerFeedSnapshot(queryHash = "active", results = cards.posts, folded = cards.folded, copies = cards.copies)))
+
+        fun shown(filters: SearchVisibilityFilters) = state.visiblePostsFor(session("active", ViewerStreamSource.CREATOR_PROFILE, filters))
+
+        assertEquals(listOf(still), shown(SearchVisibilityFilters()))
+        assertEquals(listOf(moving), shown(SearchVisibilityFilters(animatedOnly = true)))
     }
 
     @Test

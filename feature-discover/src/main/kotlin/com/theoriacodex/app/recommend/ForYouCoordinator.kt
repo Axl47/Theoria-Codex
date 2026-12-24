@@ -14,6 +14,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.foldedByFile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
 import kotlin.random.Random
@@ -54,7 +55,7 @@ class ForYouCoordinator(
     override suspend fun lanes(request: ForYouFeedRequest): List<ForYouLane> = lanes.load(request)
 
     override suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult =
-        registry.unifiedOrchestrator().nextPage(continuation, sources).also { page ->
+        registry.unifiedOrchestrator().nextPage(continuation, sources).let { it.copy(items = it.items.foldedByFile().posts) }.also { page ->
             fileMirrors.learn(page.items)
             page.items.forEach { post ->
                 runCatchingPreservingCancellation { statisticsRepository.recordPostAvailable(post) }

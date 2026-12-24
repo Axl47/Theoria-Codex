@@ -6,6 +6,12 @@
 
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
+### Fixed
+
+- Animated only, the length filter and the other feed filters no longer hide a picture when the copy on its card doesn't match but another copy does. The matching copy takes the card's place, in Search, creator pages, the live Codices, the Viewer and Swipe.
+- Following a creator no longer marks posts New that their page already showed as copies on one card.
+- A related post that is the same picture as one already in the feed no longer appears as a second card.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.theoriacodex.app.codex.CodexCollectionFilters
 import com.theoriacodex.app.codex.CodexUsage
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.FollowedCodexViewModel
@@ -18,8 +19,10 @@ import com.theoriacodex.app.codex.rememberCodexPostDurations
 import com.theoriacodex.app.codex.rememberCodexPostUsage
 import com.theoriacodex.app.codex.rememberNewPostsReload
 import com.theoriacodex.app.codex.rememberSortedCodexPosts
+import com.theoriacodex.app.codex.savedCollectionFilters
 import com.theoriacodex.app.codex.savedMarks
 import com.theoriacodex.app.codex.selectFollowedCreators
+import com.theoriacodex.app.codex.under
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.FeatureDependencies
 import com.theoriacodex.app.di.SourceDependencies
@@ -66,6 +69,7 @@ internal fun FollowedCodexBoundary(
         durationStates = durationStates,
         followNewMarks = followNewMarks,
         syncKey = selected,
+        filters = filters.savedCollectionFilters(),
         synchronize = { available, usage, durations ->
             owner.synchronize(selected, available, sort, usage, durations, settings.activeProfileId)
         },
@@ -108,6 +112,7 @@ internal fun SavedSearchesCodexBoundary(
         durationStates = durationStates,
         followNewMarks = followNewMarks,
         syncKey = selected to settings.runtime,
+        filters = filters.savedCollectionFilters(),
         synchronize = { available, usage, durations ->
             owner.synchronize(selected, settings, available, sort, usage, durations, settings.activeProfileId)
         },
@@ -132,6 +137,7 @@ private fun LiveCodexBoundary(
     durationStates: MediaDurationStates,
     followNewMarks: Boolean,
     syncKey: Any,
+    filters: CodexCollectionFilters,
     synchronize: (Set<SourceKey>, Map<String, CodexUsage>, Map<PostId, Long>) -> Unit,
     content: @Composable (CodexDetailDestinationState) -> Unit,
 ) {
@@ -141,11 +147,12 @@ private fun LiveCodexBoundary(
     val usage = rememberCodexPostUsage(data.statisticsRepository, settings.activeProfileId, codex.codexId, sort)
     val feed = owner.state.collectAsStateWithLifecycle().value
     val reloading = rememberNewPostsReload(owner, feed, marks, followNewMarks)
-    val durations = rememberCodexPostDurations(feed.posts, sort, durationStates, codex.codexId)
+    val shown = remember(feed.cards, filters) { feed.cards.under(filters) }
+    val durations = rememberCodexPostDurations(shown, sort, durationStates, codex.codexId)
     LaunchedEffect(settings.activeProfileId, syncKey, available, sort, usage, durations) {
         if (usage != null) synchronize(available, usage, durations)
     }
-    val posts = rememberSortedCodexPosts(codex.codexId, feed.posts, sort, usage, durations, settings.activeProfileId).orEmpty()
+    val posts = rememberSortedCodexPosts(codex.codexId, shown, sort, usage, durations, settings.activeProfileId).orEmpty()
     val followMarks = settings.followedCreators.map(FollowedCreator::marks)
     val saved = remember(followMarks, searches, searchMarks) {
         savedMarks(settings.followedCreators, searches.mapNotNull { searchMarks.marks[it.id] })

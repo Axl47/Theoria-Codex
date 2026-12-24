@@ -3,7 +3,9 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.filterSearchResults
+import com.theoriacodex.app.search.matchesAnimatedFilter
 import com.theoriacodex.domain.model.CodexLanguageFilter
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchFacet
@@ -37,12 +39,18 @@ fun filterCodexCollectionPosts(
         likedPostIds = emptySet(),
         savedPostIds = emptySet(),
         knownDurationMsByPostId = knownDurationMsByPostId,
-    ).filter { post ->
-        (filters.source == null || post.id.source == filters.source) &&
-            matchesLanguage(post, filters.language) &&
-            (!filters.fullColorOnly || post.hasTag(FULL_COLOR_TAG))
-    }
+    ).filter { post -> matchesTraits(post, filters) }
 }
+
+fun FeedCards.under(filters: CodexCollectionFilters): List<Post> = if (!filters.isActive) posts else preferring { post ->
+    matchesTraits(post, filters) && filters.animatedDurationRange.mayHold(post) &&
+        (!filters.animatedOnly || matchesAnimatedFilter(post))
+}
+
+private fun matchesTraits(post: Post, filters: CodexCollectionFilters): Boolean =
+    (filters.source == null || post.id.source == filters.source) &&
+        matchesLanguage(post, filters.language) &&
+        (!filters.fullColorOnly || post.hasTag(FULL_COLOR_TAG))
 
 fun supportsCodexLanguageFilter(posts: List<Post>): Boolean = posts.any(Post::hasLanguage)
 

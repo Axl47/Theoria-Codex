@@ -1,6 +1,7 @@
 package com.theoriacodex.app.related
 
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -94,7 +95,7 @@ class RelatedPostsRouteControllerTest {
             currentState = { state },
             canonicalPosts = { canonicalPosts },
             promotePost = { post, insertionIndex ->
-                canonicalPosts = promoteRelatedPost(canonicalPosts, post, insertionIndex)
+                canonicalPosts = FeedCards(canonicalPosts).inserting(post, insertionIndex).posts
             },
             updateState = { state = it },
         )
@@ -116,6 +117,36 @@ class RelatedPostsRouteControllerTest {
     }
 
     @Test
+    fun `liking a shelf post that copies a card adds no second card and keeps the shelf in place (ADR 0077)`() = runTest {
+        val seed = testPost(sourcePostId = "seed")
+        val card = testPost(sourcePostId = "card").copy(contentHash = "0123456789abcdef0123456789abcdef")
+        val copy = testPost(sourcePostId = "copy").copy(contentHash = card.contentHash)
+        var state: RelatedPostsUiState = RelatedPostsUiState.Idle
+        var cards = FeedCards(listOf(seed, testPost(sourcePostId = "tail"), card))
+        val controller = RelatedPostsRouteController(
+            scope = this,
+            loader = SequencedRelatedLoader(mapOf(seed.id to listOf(copy), copy.id to listOf(card, testPost(sourcePostId = "next")))),
+            currentState = { state },
+            canonicalPosts = { cards.posts },
+            promotePost = { post, index -> cards = cards.inserting(post, index) },
+            updateState = { state = it },
+            copies = { cards.copies },
+        )
+
+        controller.onLikeCommitted(seed, LikeToggleOutcome.LIKED)
+        runCurrent()
+        controller.onLikeCommitted(copy, LikeToggleOutcome.LIKED)
+        runCurrent()
+
+        assertEquals(listOf("seed", "tail", "card"), cards.posts.map { it.id.sourcePostId })
+        assertEquals(listOf("next"), state.loadedPosts.map { it.id.sourcePostId })
+        assertEquals(0, state.requestOrNull?.anchorCanonicalIndex)
+
+        controller.show(copy)
+        assertEquals(2, state.requestOrNull?.anchorCanonicalIndex)
+    }
+
+    @Test
     fun `fullscreen likes from retained pages advance the shelf after loaded or empty outcomes`() = runTest {
         val seed = testPost(sourcePostId = "seed")
         val promoted = testPost(sourcePostId = "promoted")
@@ -133,7 +164,7 @@ class RelatedPostsRouteControllerTest {
                 loader = loader,
                 currentState = { state },
                 canonicalPosts = { canonicalPosts },
-                promotePost = { post, index -> canonicalPosts = promoteRelatedPost(canonicalPosts, post, index) },
+                promotePost = { post, index -> canonicalPosts = FeedCards(canonicalPosts).inserting(post, index).posts },
                 updateState = { state = it },
             )
             controller.onLikeCommitted(seed, LikeToggleOutcome.LIKED)

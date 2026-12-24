@@ -267,7 +267,7 @@ class SearchCoordinator(
             onPartial = onPartial?.let { publish ->
                 { partial ->
                     fileMirrors.learn(partial.items)
-                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses), folded = partial.folded))
+                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses)))
                 }
             },
         )
@@ -279,7 +279,7 @@ class SearchCoordinator(
                 unifiedFailureMessage(statuses), next)
         }
         if (!listing) listed(result.items)
-        return base.found(result.items, statuses, next, result.folded)
+        return base.found(result.items, statuses, next)
     }
 
     private suspend fun executeSourceInitial(base: SearchContinuation, mode: QueryMode.Source, listing: Boolean): SearchExecutionResult {
@@ -332,7 +332,7 @@ class SearchCoordinator(
             )
         }
         listed(result.items)
-        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)), result.folded)
+        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)))
     }
 
     private suspend fun retrySingleSource(base: SearchContinuation, source: SourceKey): SearchPageResult = runCatchingExceptionsPreservingCancellation {
@@ -390,7 +390,7 @@ class SearchCoordinator(
         val next = continuation.accept(result, pageable)
         val gone = pageable - registry.availableSources()
         return SearchPageResult.Success(continuation.executionKey, result.items, statuses,
-            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)), result.folded)
+            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)))
     }
 
     private suspend fun executeSourcePage(continuation: SearchContinuation, source: SourceKey): SearchPageResult {
@@ -420,8 +420,7 @@ class SearchCoordinator(
         posts: List<Post>,
         statuses: List<SourceRunStatus>,
         next: SearchContinuation = this,
-        folded: List<Post> = emptyList(),
-    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next, folded = folded)
+    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next)
 
     private fun SearchContinuation.ended() = copy(cursor = cursor.copy(pageTokens = emptyMap()))
 
