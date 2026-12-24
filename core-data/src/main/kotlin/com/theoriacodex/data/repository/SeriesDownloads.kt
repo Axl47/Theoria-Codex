@@ -161,6 +161,8 @@ class SeriesDownloads(
     private val drains = Mutex()
     private val queue = MutableStateFlow<List<QueuedChapter>>(emptyList())
     private val fetching = MutableStateFlow<Pair<QueuedChapter, Float?>?>(null)
+    private val finished = MutableStateFlow<List<QueuedChapter>>(emptyList())
+    private val passedOver = MutableStateFlow<Map<Boolean, Set<SourceKey>>>(emptyMap())
     private var loaded = false
 
     private val draining = mutableMapOf<Boolean, Any>()
@@ -177,6 +179,11 @@ class SeriesDownloads(
                 } + downloaded.associateWith { ChapterDownload.OnDevice }
             },
         )
+    }
+
+    internal fun queued(): Flow<QueueSnapshot> = flow {
+        lock.withLock { load() }
+        emitAll(combine(queue, fetching, finished, passedOver, ::QueueSnapshot))
     }
 
     suspend fun chapter(id: SeriesId, entry: String): Post? = store.find(PostId(id.source, entry))
@@ -252,6 +259,7 @@ class SeriesDownloads(
                 val present = downloaded(id) + queue.value.filter { it.series == id }.map { it.entry }
                 val added = pick(present).distinct().filter { it !in present }.map { QueuedChapter(id, it, automatic) }
                 if (added.isEmpty()) return@withContext
+                if (draining.isEmpty()) finished.value = emptyList()
                 save(queue.value + added)
                 automatic !in draining
             }
@@ -386,6 +394,7 @@ class SeriesDownloads(
     ): Pair<ChapterName, Outcome>? {
         val (next, remaining) = lock.withLock {
             if (held.changes != sourceChanges) held.releaseOff(sourceChanges)
+            passedOver.value += automatic to held.sources.toSet()
             val lane = queue.value.filter { it.automatic == automatic && it.series.source !in held.sources }
             if (lane.isEmpty()) draining.remove(automatic, token)
             lane.firstOrNull() to lane.size
@@ -417,6 +426,7 @@ class SeriesDownloads(
     }
 
     private suspend fun settled(fetch: Fetch, ended: Outcome): Outcome = lock.withLock {
+        if (ended == Outcome.DOWNLOADED) finished.value += fetch.chapter
         active = null
         fetching.value = null
         val outcome = when {

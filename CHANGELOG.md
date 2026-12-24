@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- While chapters or episodes are queued for download, a ring beside the Series tab's Settings button fills as they finish. Tap it for Downloads, which lists the whole queue across series in the order it will download, and lets you cancel one or all.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
