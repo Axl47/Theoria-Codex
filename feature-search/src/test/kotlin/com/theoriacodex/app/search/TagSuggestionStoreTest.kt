@@ -116,14 +116,14 @@ class TagSuggestionStoreTest {
         listOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL, SourceKey.DANBOORU).forEach { source ->
             older.replaceTrending(source, listOf(TagSuggestion("miku", "trending", 12), TagSuggestion("rin", "trending", 3)))
         }
-        older.close()
+        older.flush()
 
         val reopened = FileBackedTagSuggestionStore(storeFile = storeFile)
         reopened.awaitLoaded()
 
         assertEquals(listOf(null, null, 12), listOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL, SourceKey.DANBOORU).map { reopened.getCount(it, "miku") })
         assertEquals(listOf("miku", "rin"), reopened.getTrending(SourceKey.IWARA, 10).map { it.text })
-        reopened.close()
+        reopened.flush()
     }
 
     @Test
