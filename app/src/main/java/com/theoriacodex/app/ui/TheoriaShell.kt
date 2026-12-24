@@ -26,7 +26,6 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavBackStackEntry
 import androidx.lifecycle.ViewModel
@@ -164,12 +163,7 @@ internal class HomeNavigation(
     }
 
     fun goToTab(destination: TopLevelDestination) {
-        if (currentRoute != AppRoute.Home && !navController.popBackStack(AppRoute.Home, inclusive = false)) {
-            navController.navigate(AppRoute.Home) {
-                popUpTo(navController.graph.findStartDestination().id)
-                launchSingleTop = true
-            }
-        }
+        navController.returnHome()
         showTab(destination)
     }
 }
@@ -416,15 +410,13 @@ internal class TheoriaShell(
         val viewerSession = routes.viewer.current?.session?.value
         val viewerUsesCreatorFeed = viewerSession != null && ViewerStreamSource.CREATOR_PROFILE in
             listOf(viewerSession.context.streamSource, viewerSession.relatedBinding?.source)
-        if (navigation.currentRoute == AppRoute.Viewer && viewerUsesCreatorFeed) {
+        val closesViewer = navigation.currentRoute == AppRoute.Viewer && viewerUsesCreatorFeed
+        if (closesViewer) {
             routes.viewer.current?.clearSession(retainPresentation = true)
             viewerSessions.clear()
             if (currentSearch === routes.home) features.search.setViewerLaunchContext(null)
-            navController.popBackStack(AppRoute.Viewer, inclusive = true)
         }
-        navController.navigate(AppRoute.CreatorProfile) {
-            if (navigation.currentRoute == AppRoute.CreatorProfile) popUpTo(AppRoute.CreatorProfile) { inclusive = true }
-        }
+        navController.openCreatorPage(closesViewer)
     }
 
     suspend fun openCreatorProfile(post: Post) {

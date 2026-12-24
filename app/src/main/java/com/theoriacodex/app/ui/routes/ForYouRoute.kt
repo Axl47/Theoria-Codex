@@ -4,8 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.ChosenCodex
@@ -38,6 +42,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import java.time.LocalDate
 
 internal data class ForYouRouteConfig(
     val settings: AppSettings,
@@ -140,7 +145,9 @@ private fun FollowForYouEnvironment(
         config.availableSources.filterTo(mutableSetOf()) { it.id in ids }
     }
     val kept = remember(config.marks) { config.marks.liked + config.marks.saved + config.marks.pendingLikes }
-    LaunchedEffect(owner, config.shown, config.settings, config.availableSources, selectedSources, sortMode, media, restore.grid, kept) {
+    var day by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { day = LocalDate.now() }
+    LaunchedEffect(owner, day, config.shown, config.settings, config.availableSources, selectedSources, sortMode, media, restore.grid, kept) {
         if (!config.shown) return@LaunchedEffect
         owner.synchronize(
             ForYouEnvironment(config.settings, selectedSources, sortMode, media, restore.grid, kept, config.creatorBrowsing),
