@@ -14,7 +14,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class ApkDownloadManager(
     private val context: Context,
-    private val legacyFileName: String,
     private val transport: ApkTransport = HttpApkTransport(),
     private val timeoutMs: Long = 300_000L,
     private val io: CoroutineContext = Dispatchers.IO,
@@ -57,8 +56,7 @@ class ApkDownloadManager(
     }
 
     private fun isLeftover(name: String): Boolean =
-        name == legacyFileName || name == "$legacyFileName.part" ||
-            name.startsWith("update-") && name.endsWith(".part")
+        name.startsWith("update-") && name.endsWith(".part")
 
     private companion object {
         val FINAL_APK = Regex("update-\\d+-\\d+\\.apk")

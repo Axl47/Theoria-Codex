@@ -11,7 +11,6 @@ Other screens can jump to a Library section before the Library shows, and the ch
 - `LibrarySectionStore` is app-wide so a jump from anywhere can pick a section before Library shows; every choice is persisted in the UI-restore store and restored at startup.
 - Sections are stored by enum name (`LibrarySection.name`), which is what the store keeps; `LibrarySection.named` returns null for anything unknown.
 - The write launched after each choice stores the selection current when that write runs, not the one that triggered it. Writes run concurrently on IO, so their order is not guaranteed.
-- `restore` applies a legacy section (from a tab that became a section) when given, otherwise the stored one.
 
 ## Consequences
 

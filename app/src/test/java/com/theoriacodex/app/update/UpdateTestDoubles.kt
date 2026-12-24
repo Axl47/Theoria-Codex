@@ -169,7 +169,7 @@ internal fun testUpdater(
     return AppUpdater(
         context = context,
         feedClient = feedClient,
-        downloadManager = ApkDownloadManager(context, LEGACY_APK, transport, io = io ?: dispatcher, move = move),
+        downloadManager = ApkDownloadManager(context, transport, io = io ?: dispatcher, move = move),
         validator = validator,
         stateStore = stateStore,
         scope = scope,
@@ -180,7 +180,6 @@ internal fun testUpdater(
     )
 }
 
-internal const val LEGACY_APK = "theoria-codex-main.apk"
 
 internal suspend fun AppUpdater.installAndAwait(key: UpdateKey, installer: ApkInstaller): Boolean =
     coroutineScope { install(key, installer, this) }

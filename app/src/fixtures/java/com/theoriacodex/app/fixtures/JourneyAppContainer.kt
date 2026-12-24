@@ -174,7 +174,7 @@ class JourneyAppContainer(
         registry, accounts.availableSources,
     )
     override val updates = UpdateDependencies(
-        AppUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
+        AppUpdater(appContext, feed, ApkDownloadManager(appContext),
             ApkUpdateValidator(appContext), updateState, scope = ownerScope),
         updaterEnabled,
     )
