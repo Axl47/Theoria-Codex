@@ -187,7 +187,8 @@ class MediaSpoolOwnershipTest {
             throttleRanges = true
         }
         val spool = spool(host)
-        spool.open(request, AdmissionRole.ACTIVE) { until { host.throttledRanges.get() >= 1 } }
+        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.entry.state.first { it.pausedUntil != null } }
+        delay(SETTLE_MS)
         val sent = host.requests.size
         spool.open(request, AdmissionRole.ACTIVE) { lease ->
             delay(QUIET_MS)
