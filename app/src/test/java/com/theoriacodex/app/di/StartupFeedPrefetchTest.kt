@@ -11,6 +11,7 @@ import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.isStartupFeedHostActivity
 import com.theoriacodex.app.media.APP_LOCK_ENABLED_KEY
 import com.theoriacodex.app.media.appLockPreferences
+import com.theoriacodex.app.clearDeliveries
 import com.theoriacodex.app.quietDeliveries
 import com.theoriacodex.app.search.LAST_ACTIVE_QUERY_KEY
 import com.theoriacodex.app.search.defaultQuery
@@ -305,6 +306,7 @@ class StartupFeedPrefetchTest {
         assertFalse(isStartupFeedHostActivity(activity, null))
         val state = Bundle()
         quietDeliveries().apply { receive(link); save(state) }
+        clearDeliveries()
         activity.intent = Intent()
         assertFalse(isStartupFeedHostActivity(activity, state))
         assertFalse(isStartupFeedHostActivity(activity, Bundle()))

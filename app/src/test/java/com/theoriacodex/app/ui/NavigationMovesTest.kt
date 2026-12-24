@@ -78,6 +78,11 @@ class NavigationMovesTest {
         assertStack(AppScreen.Home, AppScreen.Settings(), AppScreen.Settings(SettingsPage.SITES), AppScreen.SiteForm)
     }
 
+    @Test fun `a site to add opens its form over Sites in one move, and stays on a form already open`() {
+        repeat(2) { move { openSiteSetupPage() } }
+        assertStack(AppScreen.Home, AppScreen.Settings(SettingsPage.SITES), AppScreen.SiteForm)
+    }
+
     @Test fun `pages of one visit share its first screen, and a shared repository or another visit starts its own (ADR 0350)`() {
         fun visit() = top().visitStart.screen
         val list = AppScreen.Extensions()

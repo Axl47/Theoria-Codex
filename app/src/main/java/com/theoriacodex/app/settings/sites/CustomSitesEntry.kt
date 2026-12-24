@@ -45,7 +45,8 @@ internal fun SiteFormDestination(shell: TheoriaShell, entry: BackStackEntry) {
     val owner = customSites(shell, entry)
     val state by owner.state.collectAsStateWithLifecycle()
     viewModel { SiteFormPage { owner.formPageGone(entry.id) } }
-    if (state.form == null) LeaveWhenOnTop(shell, entry)
+    val request by shell.container.customSites.setupRequest.collectAsStateWithLifecycle()
+    if (state.form == null && request == null) LeaveWhenOnTop(shell, entry)
     SiteFormScreen(state, owner::onAction)
 }
 
