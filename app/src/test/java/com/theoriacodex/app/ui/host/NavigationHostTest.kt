@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -191,21 +192,28 @@ class NavigationHostTest {
         assertTrue(first in screens.cleared)
     }
 
-    @Test fun `opening a screen during a gesture leaves a correct list`() {
+    @Test fun `a screen opened during a gesture stays, whether the gesture is cancelled or completed (ADR 0350)`() {
         show()
-        step { host.open(Kind.SETTINGS) }
+        listOf(Kind.SETTINGS, Kind.CODEX).forEach { from ->
+            openedDuringGesture(from) { dispatchOnBackCancelled() }
+            openedDuringGesture(from) { onBackPressed() }
+        }
+    }
+
+    private fun openedDuringGesture(from: Kind, end: OnBackPressedDispatcher.() -> Unit) {
+        step { host.open(from) }
         compose.mainClock.autoAdvance = false
         gesture(0.2f, 0.5f)
         compose.waitForIdle()
-        assertEquals(2, screens.drawn.size)
+        assertEquals(if (from == Kind.CODEX) 1 else 2, screens.drawn.size)
         compose.runOnUiThread { host.open(Kind.CREATOR) }
         compose.mainClock.advanceTimeBy(50)
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.end() }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertEquals(3, host.depth)
-        assertEquals(Kind.CREATOR, host.currentKind)
+        assertEquals("$from", 3 to Kind.CREATOR, host.depth to host.currentKind)
         assertEquals(setOf(host.currentId), screens.drawn)
+        repeat(2) { step { host.back() } }
     }
 
     @Test fun `a completed gesture closes a screen once and keeps the one underneath`() {

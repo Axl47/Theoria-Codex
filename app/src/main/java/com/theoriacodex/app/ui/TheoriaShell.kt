@@ -90,7 +90,6 @@ import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.series.openShareLink
 import com.theoriacodex.app.ui.routes.STATS_LIST_QUERY_HASH_PREFIX
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
-import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.data.repository.CodexSortMode
@@ -325,7 +324,7 @@ internal class TheoriaShell(
 
     fun coversCollection(): Boolean = overlays.showFollowedCreators || overlays.showSavedSearchManagement ||
         overlays.codexActionTargetId != null || pendingSave.visible || transfers.showDownloads
-    val viewerReturn = ViewerReturnTransition()
+    val viewerReturn get() = viewerSessions.viewerReturn
 
     fun flushPendingWrites() {
         container.applicationScope.launch {

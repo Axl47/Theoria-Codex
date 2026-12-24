@@ -44,7 +44,6 @@ import com.theoriacodex.app.viewer.ViewerLaunchTarget
 import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
 import com.theoriacodex.app.viewer.ViewerQueue
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
-import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerScreenCallbacks
 import com.theoriacodex.app.viewer.ViewerScreenConfig
 import com.theoriacodex.app.viewer.ViewerSession
@@ -70,7 +69,7 @@ internal class HostScreens(val host: NavigationTestHost) {
     val lifecycles = mutableMapOf<String, Lifecycle>()
     val events = mutableListOf<String>()
     val retention = ViewerSessionRetentionViewModel()
-    val viewerReturn = ViewerReturnTransition()
+    val viewerReturn = retention.viewerReturn
     private val durations = MediaDurationCoordinator(MediaDurationAcquirer { error("Static post must not acquire duration") })
 
     fun post(name: String): Post = testPost(sourcePostId = name, preview = ImageRef(null, "/nonexistent/$name.jpg", "image/jpeg"), full = null)

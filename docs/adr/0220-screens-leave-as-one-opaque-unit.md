@@ -32,6 +32,9 @@ Viewer therefore never lends its card to the next launch, whatever screen that l
 only while an origin is recorded, and `ViewerReturnLifetime` holds the Viewer's exit only while a return is running.
 A Viewer opened from no card therefore leaves in one frame, the same way it opens.
 
+`ViewerReturnTransition` belongs to the Activity (`ViewerSessionRetentionViewModel`), so an app lock, which removes the
+shell, does not lose the cards open Viewers came from.
+
 The origin belongs to the root Viewer's back stack entry, not to its composition: `ViewerReturnOriginLifetime`, which
 only a root Viewer composes, adopts the pending origin under the entry's id when the entry was created in an
 entry-scoped ViewModel and releases it when the entry leaves the back stack, which navigation does only after the
@@ -86,6 +89,7 @@ one that must show what is beneath it would need its own transitions that never 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransition.kt`: `ViewerReturnLifetime`, `LocalViewerEntryId`, `rememberViewerReturnProgress`, `viewerReturnMedia`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGallery.kt`: `ViewerVerticalGallery`
 - `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `TheoriaScreenHost`, `ScreenFrame`
+- `app/src/main/java/com/theoriacodex/app/appshell/ViewerSessionRetentionViewModel.kt`: `ViewerSessionRetentionViewModel.viewerReturn`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`: `TheoriaShell.viewerReturn`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailScreen.kt`: `CodexSelectablePostCard`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransition.kt`: `ViewerReturnOriginLifetime`

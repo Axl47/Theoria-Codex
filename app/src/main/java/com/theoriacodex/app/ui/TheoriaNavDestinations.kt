@@ -112,7 +112,7 @@ internal fun TheoriaScreen(
     is AppScreen.Series -> SeriesPageDestination(shell, entry, screen)
     is AppScreen.SeriesSourceResults -> SeriesSourceResultsDestination(shell, entry, screen)
     is AppScreen.Extensions -> ExtensionsDestination(shell, screen)
-    is AppScreen.Triage -> TriageDestination(shell, screen.request, shell.routes.searchFor(entry))
+    is AppScreen.Triage -> TriageDestination(shell, entry, screen.request, shell.routes.searchFor(entry))
 }
 
 @Composable

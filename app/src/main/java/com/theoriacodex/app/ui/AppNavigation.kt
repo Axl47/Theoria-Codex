@@ -23,6 +23,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.scene.NavigationBackHandler
+import androidx.navigation3.scene.SinglePaneSceneStrategy
+import androidx.navigation3.scene.rememberNavigationEventState
+import androidx.navigation3.scene.rememberSceneState
+import androidx.navigationevent.NavigationEventTransitionState
 import com.theoriacodex.app.viewer.LocalViewerEntryId
 import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import androidx.compose.animation.EnterExitState
@@ -143,26 +150,36 @@ internal fun TheoriaScreenHost(
 ) {
     val activity = LocalContext.current.findActivity() as ViewModelStoreOwner
     val stores = remember(activity) { ViewModelStoreProvider(activity, "screens") }
-    DisposableEffect(stack, stores) {
-        stack.releaseClosed(stores::clearKey)
-        onDispose { stack.releaseClosed(stores::clearKey) }
+    val composed = rememberSaveableStateHolder()
+    DisposableEffect(stack, stores, composed) {
+        val release = { id: String ->
+            stores.clearKey(id)
+            composed.removeState(id)
+        }
+        stack.releaseClosed(release)
+        onDispose { stack.releaseClosed(release) }
     }
-    NavDisplay(
-        backStack = stack.entries,
-        modifier = modifier,
-        onBack = { stack.pop() },
-        entryDecorators = listOf(
-            rememberSaveableStateHolderNavEntryDecorator(),
+    val entries = rememberDecoratedNavEntries(
+        stack.entries,
+        listOf(
+            rememberSaveableStateHolderNavEntryDecorator(composed),
             remember { SavedValuesDecorator() },
             remember(stores) { ViewModelStoreNavEntryDecorator(stores) },
             remember(stack) { CoveredDecorator(stack) },
         ),
+    ) { entry -> NavEntry(entry, entry.id, metadata { put(EntryKey, entry) }) { ScreenFrame(stack, entry, sharedScope) { content(entry) } } }
+    val scenes = rememberSceneState(entries, listOf(SinglePaneSceneStrategy())) { stack.pop() }
+    val gesture = rememberNavigationEventState(scenes)
+    val swiping = gesture.transitionState is NavigationEventTransitionState.InProgress
+    val swiped = remember(swiping) { stack.current.id.takeIf { swiping } }
+    NavigationBackHandler(scenes, gesture) { if (swiped == null) stack.pop() else stack.close(swiped) }
+    NavDisplay(
+        scenes,
+        gesture,
+        modifier,
         transitionSpec = { screenEnter() togetherWith screenExit() },
         popTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
         predictivePopTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
-        entryProvider = { entry ->
-            NavEntry(entry, entry.id, metadata { put(EntryKey, entry) }) { ScreenFrame(stack, entry, sharedScope) { content(entry) } }
-        },
     )
 }
 
@@ -193,7 +210,7 @@ private fun ScreenFrame(stack: AppBackStack, entry: BackStackEntry, sharedScope:
             }
         }
         is AppScreen.CodexDetail -> {
-            BackHandler { stack.pop() }
+            BackHandler { stack.close(entry.id) }
             Box(Modifier.fillMaxSize().codexMorph(screen.codexId, rememberCodexMorph(sharedScope)).then(background).then(inset)) { content() }
         }
         AppScreen.Home -> Box(Modifier.fillMaxSize().then(background), propagateMinConstraints = true) { content() }

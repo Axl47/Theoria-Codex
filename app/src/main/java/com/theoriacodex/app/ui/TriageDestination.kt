@@ -1,6 +1,7 @@
 package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import kotlinx.coroutines.sync.Mutex
 import com.theoriacodex.app.triage.leaveSkippedUnfiled
 import androidx.activity.ComponentActivity
@@ -86,12 +87,12 @@ private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: Triage
 }
 
 @Composable
-internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, search: SearchScope) {
+internal fun TriageDestination(shell: TheoriaShell, entry: BackStackEntry, request: TriageRequest, search: SearchScope) {
     val handOff = rememberTriageHandOff()
     val seed = viewModel<ClaimedTriageSeed>(key = "triage-seed") { ClaimedTriageSeed(handOff.seedFor(request)) }.seed
     val feed = remember(request, seed) { seed?.let { shell.triageFeed(request, it, search) } }
     if (seed == null || feed == null) {
-        LaunchedEffect(request) { shell.backStack.pop() }
+        LeaveWhenOnTop(shell, entry)
         Box(Modifier.fillMaxSize())
         return
     }

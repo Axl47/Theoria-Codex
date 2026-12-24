@@ -126,7 +126,7 @@ class MissingExtensionsBackDeviceTest {
 
     @Test
     fun aBackGestureFromASeriesOpenedThroughSwitchSourceReturnsToExtensionsWithTheSheetClosed() {
-        val screens = AppBackStack()
+        val screens = compose.runOnUiThread { AppBackStack() }
         val missing = MissingSeriesViewModel(Followed, { listOf(Loaded) }, flowOf(Unit))
         val extensions = ExtensionsViewModel(NoExtensions, NoRepos)
         compose.setContent {

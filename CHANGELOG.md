@@ -9,6 +9,7 @@
 ### Fixed
 
 - Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
+- Closing a post after unlocking the app returns it to its card again.
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
 
 ## [2.4.0] - 2026-12-24
