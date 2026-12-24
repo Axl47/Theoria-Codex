@@ -21,6 +21,7 @@
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
 - Very tall pages above the one you are reading no longer shift the page as they load.
 - Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
+- When an anime's episodes are regrouped into seasons, progress from an episode you are watching, a switch to another extension and a restored backup now reach the episodes listed now, so Continue is right. Yearly statistics no longer count those episodes twice.
 - Opening a series you follow from Browse or search keeps its author, genres and cover when its page can't refresh. A webtoon recognised by its genre no longer opens as right-to-left pages.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.

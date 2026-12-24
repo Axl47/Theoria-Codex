@@ -239,7 +239,8 @@ class ChangedCoverageTest(unittest.TestCase):
             repo = pathlib.Path(temporary_directory)
             dao = pathlib.PurePosixPath("core-data-android/src/main/java/com/example/PostDao.java")
             self._write_java(repo, self.COVERED_JAVA, "package com.example;\n\nfinal class Covered {}\n")
-            self._write_java(repo, dao, self.DAO_JAVA.format(members=""))
+            constants = '    String LISTED = "listed = 1";\n    String UNREAD = LISTED + " AND read = 0";\n'
+            self._write_java(repo, dao, self.DAO_JAVA.format(members=constants))
 
             result = coverage.calculate_changed_coverage(
                 repo=repo,
@@ -258,6 +259,8 @@ class ChangedCoverageTest(unittest.TestCase):
             "static initializer": "    static final long STARTED = System.nanoTime();\n",
             "implicit interface initializer": "    long STARTED = System.nanoTime();\n",
             "identifier field initializer": "    long STARTED = VALUE;\n",
+            "later constant": "    long FIRST = SECOND;\n    long SECOND = 2;\n",
+            "call on a constant": '    String NAME = "a";\n    int SIZE = NAME.length();\n',
             "object field initializer": "    Object LOCK = new Object();\n",
             "nested row class": "    final class Row {\n        public Row(long id) {}\n    }\n",
         }
