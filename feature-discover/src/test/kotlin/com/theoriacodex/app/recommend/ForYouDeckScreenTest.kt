@@ -560,4 +560,12 @@ class ForYouDeckScreenTest {
         compose.runOnIdle { assertEquals(1, hiddenTagsOpened) }
         compose.onNodeWithText("Animated only").assertDoesNotExist()
     }
+
+    @Test fun `Hidden lists what it can unhide and says so when nothing is hidden`() {
+        var entries by mutableStateOf(listOf(HiddenEntry("sea", "Gelbooru", { true }, { true })))
+        compose.setContent { MaterialTheme { HiddenTagsSheet(entries, onUnhide = { entries -= it }, onDismiss = {}) } }
+
+        compose.onNodeWithContentDescription("Unhide sea").performClick()
+        compose.onNodeWithText("Nothing hidden").assertExists()
+    }
 }
