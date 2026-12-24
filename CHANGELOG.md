@@ -2,11 +2,6 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
-
-- A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
 ### Added
 
 - Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. Hidden tags lists the creators you hid, and backups keep them.
@@ -20,6 +15,7 @@
 ### Fixed
 
 - The page between chapters no longer says chapters are missing next to an entry that is a whole volume, as MangaDex and Madokami can list.
+- A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
 - Very tall pages above the one you are reading no longer shift the page as they load.
 - Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
