@@ -8,6 +8,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SearchFacet
+import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
@@ -58,14 +60,22 @@ class HideRulesTest {
     @Test fun `a creator's own feed and a search for them do not offer them, a Mix that opens on their cards does (ADR 0089)`() {
         val own = post(SourceKey.PIXIV, creators = listOf(pixiv))
         val shared = post(SourceKey.PIXIV, creators = listOf(pixiv, pixiv.copy(displayName = "Guest", profileId = "8", uploadsQuery = "8")))
-        fun offered(post: Post, creatorFeed: List<Post> = emptyList(), vararg searched: String) =
-            hideTargets(post, nothing, HideRules(), Query(QueryMode.Unified, searched.toList(), emptyList(), SortMode.NEWEST, null), creatorFeed)
-                .map { (it as HideTarget.Creator).creator.displayName }
+        fun offered(post: Post, creatorFeed: List<Post> = emptyList(), searched: SearchTerm? = null) =
+            hideTargets(post, nothing, HideRules(), Query(QueryMode.Unified, listOfNotNull(searched), emptyList(), SortMode.NEWEST, null), creatorFeed)
+                .filterIsInstance<HideTarget.Creator>().map { it.creator.displayName }
+        val drawn = post(SourceKey.DANBOORU, "mika_pikazo", creators = listOf(danbooru))
+        val collaboration = post(SourceKey.DANBOORU, "mika_pikazo", creators = listOf(CreatorProfile(SourceKey.DANBOORU, "first", "first", uploadsQuery = "first")))
+        val galleryArtist = CreatorProfile(SourceKey.HITOMI, "one", "one", uploadsQuery = "artist:one")
 
         assertEquals(listOf("Guest"), offered(shared, creatorFeed = listOf(own, shared)))
+        assertEquals(emptyList<String>(), offered(drawn, creatorFeed = listOf(drawn, collaboration)))
         assertEquals(listOf("Mika"), offered(own))
-        assertEquals(emptyList<String>(), offered(post(SourceKey.DANBOORU, creators = listOf(danbooru)), emptyList(), "mika_pikazo"))
-        assertEquals(emptyList<String>(), offered(post(SourceKey.GELBOORU, creators = listOf(uploader)), emptyList(), "user:poster"))
+
+        assertEquals(emptyList<String>(), offered(drawn, searched = SearchTerm("mika_pikazo")))
+        assertEquals(emptyList<String>(), offered(post(SourceKey.GELBOORU, creators = listOf(uploader)), searched = SearchTerm("user:poster")))
+        assertEquals(emptyList<String>(), offered(post(SourceKey.RULE34XXX, author = "poster"), searched = SearchTerm("user:poster")))
+        assertEquals(emptyList<String>(), offered(post(SourceKey.HITOMI, creators = listOf(galleryArtist)), searched = SearchTerm("one", SearchFacet.ARTIST)))
+        assertEquals(listOf("Mika"), offered(own, searched = SearchTerm("mika")))
     }
 
     @Test fun `an artist who is also a tag is offered once, as the artist (ADR 0089)`() {

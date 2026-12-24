@@ -7,6 +7,7 @@ import com.theoriacodex.data.repository.membersOf
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.recommendation.artistTag
 import com.theoriacodex.domain.tags.normalizeMatchToken
@@ -60,13 +61,14 @@ fun hideTargets(post: Post, affinity: TagAffinityInputs, hidden: HideRules, quer
 }
 
 private fun CreatorProfile.leads(query: Query?): Boolean {
-    val asked = query?.includeTags.orEmpty().map(::normalizeMatchToken)
-    return listOfNotNull(displayName, uploadsQuery).any { normalizeMatchToken(it) in asked }
+    val name = normalizeMatchToken(displayName)
+    val uploads = normalizeMatchToken(uploadsQuery ?: "user:$displayName")
+    return query?.includeTerms.orEmpty().any { normalizeMatchToken(it.value) == if (it.facet == SearchFacet.ARTIST) name else uploads }
 }
 
 private fun HideTarget.Creator.madeAll(posts: List<Post>): Boolean {
     val own = HideRules(creators = accounts)
-    return posts.isNotEmpty() && posts.all { post -> post.creditedCreators().any(own::hides) }
+    return posts.isNotEmpty() && posts.all { it.hiddenBy(own) }
 }
 
 internal fun Post.creditedCreators(): List<CreatorProfile> = creatorProfiles
