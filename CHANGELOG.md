@@ -11,6 +11,7 @@
 
 ### Changed
 
+- Scrolling and swiping are smoother in the first day after an update. Android now prepares the new version while installing it, instead of the next night the phone charges, so installing takes a few seconds longer.
 - With the phone sideways, a For You card fills the height and shows the whole picture. Its title, its tags and the buttons sit beside it.
 - With the phone sideways, Info in the Viewer opens beside the picture instead of covering it. While you type in its tag filter, the matching tags show instead of your search.
 - The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.

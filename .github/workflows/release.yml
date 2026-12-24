@@ -141,6 +141,9 @@ jobs:
           app/build/outputs/apk/release/app-release-unsigned.apk
           app/build/outputs/apk/release/app-release-signed.apk
 
+      - name: Check the install profile matches the signed code
+        run: python3 scripts/verify_install_profile.py "${{ steps.sign_app.outputs.signedReleaseFile }}"
+
       - name: Normalize update asset name
         run: |
           cp "${{ steps.sign_app.outputs.signedReleaseFile }}" theoria-codex-main.apk
