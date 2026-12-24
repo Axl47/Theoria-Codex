@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.FRAME_MS
 import com.theoriacodex.app.FrameStepper
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.ui.backstack.AppBackStackOwner
@@ -73,9 +74,8 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
     fun videoCardsPlayOnAfterADecoderError() {
         showEveryCardPlaying()
         val failed = mutableSetOf<ExoPlayer>()
-        lateinit var players: List<ExoPlayer>
-        scenario.onActivity { activity ->
-            players = activity.window.decorView.allViews.filterIsInstance<PlayerView>().mapNotNull { it.player as? ExoPlayer }.toList()
+        val players = videoPlayers()
+        scenario.onActivity {
             players.forEach { player ->
                 player.addListener(object : Player.Listener {
                     override fun onPlayerErrorChanged(error: PlaybackException?) {
@@ -98,19 +98,51 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
     @Test
     fun cardsPlayOnWhileAnotherScreenSlidesOverThem_adr_0350() {
         showEveryCardPlaying()
+        val players = videoPlayers()
+        assertEquals("video cards with a player", 2, players.size)
+        val interruptions = mutableListOf<String>()
+        fun interruptionsSoFar(): List<String> = buildList { scenario.onActivity { addAll(interruptions) } }
         compose.mainClock.autoAdvance = false
-        scenario.onActivity { ViewModelProvider(it)[BACK_STACK_KEY, AppBackStackOwner::class.java].stack.push(AppScreen.Settings()) }
+        scenario.onActivity { activity ->
+            players.forEachIndexed { index, player -> player.addListener(interruptionListener { interruptions += "video $index $it" }) }
+            ViewModelProvider(activity)[BACK_STACK_KEY, AppBackStackOwner::class.java].stack.push(AppScreen.Settings())
+        }
         compose.mainClock.advanceTimeBy(TheoriaMotion.SCREEN_MS / 3L)
-        SystemClock.sleep(SHOT_GAP_MS)
-        compose.mainClock.advanceTimeByFrame()
 
         val slid = compose.onNodeWithTag(cardTag(0)).fetchSemanticsNode().positionInWindow.x
         assertTrue("the feed is part of the way out: $slid", slid < 0f)
-        scenario.onActivity { activity ->
-            val playing = activity.window.decorView.allViews.filterIsInstance<PlayerView>().map { it.player?.isPlaying }.toList()
-            assertEquals("video cards still playing", listOf(true, true), playing)
+        val drawnBefore = drawnFrames(players)
+        waitFor("both video cards draw new frames part of the way out", diagnostics = { "$drawnBefore, then ${drawnFrames(players)}; ${interruptionsSoFar()}" }) {
+            drawnFrames(players).zip(drawnBefore).all { (now, before) -> now > before }
         }
         assertEquals("cards back on their poster", emptyList<Card>(), cardsOnTheirPoster())
+        compose.mainClock.advanceTimeBy(TheoriaMotion.SCREEN_MS / 2L)
+
+        assertEquals("video cards interrupted during the slide", emptyList<String>(), interruptionsSoFar())
+        assertEquals("the players in the video cards", players, videoPlayers())
+        waitFor("the feed's videos stop once the slide is over", clockStepMillis = FRAME_MS) { interruptionsSoFar().isNotEmpty() }
+    }
+
+    private fun videoPlayers(): List<ExoPlayer> = buildList {
+        scenario.onActivity { activity ->
+            addAll(activity.window.decorView.allViews.filterIsInstance<PlayerView>().mapNotNull { it.player as? ExoPlayer })
+        }
+    }
+
+    private fun drawnFrames(players: List<ExoPlayer>): List<Int> = buildList {
+        scenario.onActivity { players.forEach { add(it.videoDecoderCounters?.apply { ensureUpdated() }?.renderedOutputBufferCount ?: 0) } }
+    }
+
+    private fun interruptionListener(record: (String) -> Unit) = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = record("told to play: $playWhenReady")
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_IDLE) record("stopped")
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) record("moved from ${oldPosition.positionMs} to ${newPosition.positionMs}")
+        }
     }
 
     private fun injectedDecoderError() = ExoPlaybackException.createForRenderer(
