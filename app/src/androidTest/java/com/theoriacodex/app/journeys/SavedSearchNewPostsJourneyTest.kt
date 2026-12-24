@@ -287,8 +287,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         val now = System.currentTimeMillis()
         io {
             container.data.settingsRepository.updateSettings { current ->
-                current.copy(followedCreators = listOf(FollowedCreator(artist, "journey", latestPostIds = listOf(id.sourcePostId),
-                    checkedAtEpochMs = now, attemptedAtEpochMs = now)))
+                current.copy(followedCreators = listOf(FollowedCreator(artist, "journey", NewPostMarks(latestPostIds = listOf(id.sourcePostId), checkedAtEpochMs = now), attemptedAtEpochMs = now)))
             }
         }
     }

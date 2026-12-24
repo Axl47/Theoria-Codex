@@ -81,8 +81,8 @@ class CreatorAliasesTest {
         repository.followMembers(listOf(pixiv, gelbooru))
         val followed = repository.observe().first()
         assertEquals(before.single(), followed.first())
-        assertEquals(emptyList<String>(), followed.last().seenPostIds)
-        assertEquals(null, followed.last().checkedAtEpochMs)
+        assertEquals(emptyList<String>(), followed.last().marks.knownPostIds)
+        assertEquals(null, followed.last().marks.checkedAtEpochMs)
         repository.unlinkCreator(gelbooru)
         assertEquals(followed, repository.observe().first())
         assertTrue(settings.observeSettings().first().creatorAliases.isEmpty())
@@ -107,7 +107,7 @@ class CreatorAliasesTest {
     }
 
     @Test fun `a group counts each new post once per source`() {
-        fun follow(creator: CreatorProfile) = FollowedCreator(creator, creator.followKey(), latestPostIds = listOf("a", "b"))
+        fun follow(creator: CreatorProfile) = FollowedCreator(creator, creator.followKey(), NewPostMarks(latestPostIds = listOf("a", "b")))
         val sameSource = pixiv.copy(profileId = "2", uploadsQuery = "q:2")
         assertEquals(2, listOf(follow(pixiv), follow(sameSource)).unitNewCount())
         assertEquals(4, listOf(follow(pixiv), follow(gelbooru)).unitNewCount())

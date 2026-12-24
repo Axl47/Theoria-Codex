@@ -131,7 +131,7 @@ class CreatorFollowsViewModel(
         }
     }
 
-    private fun FollowedCreator.checkDue(nowEpochMs: Long) = newPostsCheckDue(listOf(checkedAtEpochMs, attemptedAtEpochMs), nowEpochMs)
+    private fun FollowedCreator.checkDue(nowEpochMs: Long) = newPostsCheckDue(listOf(marks.checkedAtEpochMs, attemptedAtEpochMs), nowEpochMs)
 
     companion object {
         fun factory(settings: SettingsRepository, registry: SourceAdapterRegistry) = viewModelFactory {

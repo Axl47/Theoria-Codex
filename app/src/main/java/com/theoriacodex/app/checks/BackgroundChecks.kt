@@ -72,8 +72,8 @@ private suspend fun skippedUnits(container: TheoriaAppContainer, now: Long): Ski
 }
 
 internal fun creatorCheckDue(follow: FollowedCreator, skipped: Set<String>, now: Long): Boolean {
-    val lastTried = listOfNotNull(follow.checkedAtEpochMs, follow.attemptedAtEpochMs).maxOrNull()
-    return newPostsCheckDue(listOf(follow.checkedAtEpochMs, follow.attemptedAtEpochMs), now) &&
+    val lastTried = listOfNotNull(follow.marks.checkedAtEpochMs, follow.attemptedAtEpochMs).maxOrNull()
+    return newPostsCheckDue(listOf(follow.marks.checkedAtEpochMs, follow.attemptedAtEpochMs), now) &&
         (follow.membershipId !in skipped || UnitAlertRules.skippedCheckDue(lastTried, now))
 }
 
