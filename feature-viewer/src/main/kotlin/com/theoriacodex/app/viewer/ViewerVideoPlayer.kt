@@ -388,7 +388,7 @@ private fun ViewerVideoContent(
                 .onPlaced { coordinates -> viewBottomPx.floatValue = coordinates.positionInParent().y + coordinates.size.height }
                 .then(mediaModifier),
         )
-        if (!state.hasRenderedFirstFrame && !state.failed) ViewerVideoPlaceholder(loadingPreview, resumeFrame, controls.fillScreen, Modifier.matchParentSize())
+        if (!state.hasRenderedFirstFrame && !state.failed) ViewerVideoPlaceholder(loadingPreview, resumeFrame, controls.fillScreen, Modifier.matchParentSize().hidingUnshapedVideo(aspectRatio))
         val holdScrub = LocalViewerHoldScrub.current
         val holdScrubbing by remember(holdScrub) { derivedStateOf { holdScrub?.phase is ViewerHoldScrubPhase.Dragging } }
         ViewerChromeVisibility(controls.showControls && controls.dimBackdrop && !state.scrubbing && !holdScrubbing, Modifier.matchParentSize()) {
@@ -399,6 +399,8 @@ private fun ViewerVideoContent(
         ViewerVideoTimelineOverlay(state, playback, controls, events, effectiveAspectRatio, Modifier.align(Alignment.BottomCenter))
     }
 }
+
+private fun Modifier.hidingUnshapedVideo(aspectRatio: Float?): Modifier = if (aspectRatio == null) background(Color.Black) else this
 
 @Composable
 private fun ViewerVideoPlaceholder(poster: (@Composable () -> Unit)?, resumeFrame: ImageBitmap?, fillScreen: Boolean, modifier: Modifier) {
