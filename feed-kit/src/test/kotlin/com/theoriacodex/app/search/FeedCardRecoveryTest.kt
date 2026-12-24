@@ -41,6 +41,7 @@ import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.RateLimitInterceptor
+import com.theoriacodex.sources.http.RateLimitInterceptor.UnrecordedRateLimits
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import java.io.IOException
@@ -73,6 +74,7 @@ class FeedCardRecoveryTest {
     class OriginApplication : Application(), VideoPlaybackInfrastructureOwner, ImageLoaderFactory {
         val videoRequests = AtomicInteger()
         val pictures = CopyOnWriteArrayList<String>()
+        val animationRetries = CopyOnWriteArrayList<Boolean>()
         @Volatile var refusals = 0
         @Volatile var refusal = 503
         @Volatile var clock = { 0L }
@@ -100,6 +102,7 @@ class FeedCardRecoveryTest {
                 val location = chain.request.data.toString()
                 val failing = location.endsWith(".gif") && pictures.count { it == location } < refusals
                 pictures += location
+                if (location.endsWith(".gif")) animationRetries += chain.request.tags.tag<UnrecordedRateLimits>() != null
                 if (failing) return@add ErrorResult(null, chain.request, IOException("reset"))
                 val picture = if (location.endsWith(".gif")) AnimationDrawable() else ColorDrawable()
                 SuccessResult(picture, chain.request, DataSource.NETWORK)
@@ -142,6 +145,19 @@ class FeedCardRecoveryTest {
     }
 
     @Test
+    fun `a card whose first try fails another way starts no hold when its retries meet a 429 (ADR 0301)`() {
+        origin.refusals = Int.MAX_VALUE
+        showCard(video())
+        await { origin.videoRequests.get() > 0 && playerOrNull() == null }
+        val asked = origin.videoRequests.get()
+        origin.refusal = 429
+
+        await { origin.videoRequests.get() > asked + 3 }
+
+        assertFalse(origin.outages.isRateLimited(VIDEO))
+    }
+
+    @Test
     fun `a video the host does not have is not asked for again after the player gives up (ADR 0301)`() {
         origin.refusals = Int.MAX_VALUE
         origin.refusal = 404
@@ -177,12 +193,14 @@ class FeedCardRecoveryTest {
         origin.refusals = 3
         for (poster in listOf("https://cdn.test/a.jpg", null)) {
             origin.pictures.clear()
+            origin.animationRetries.clear()
             showCard(animation(poster))
             await { origin.pictures.count { it.endsWith(".gif") } > origin.refusals }
             settle(STEP_MS)
             val asked = origin.pictures.size
             settle(LONG_WAIT_MS)
             assertEquals("$poster", asked, origin.pictures.size)
+            assertEquals("$poster", listOf(false, true, true, true), origin.animationRetries.take(origin.refusals + 1))
         }
     }
 

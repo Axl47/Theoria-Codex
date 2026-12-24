@@ -36,6 +36,7 @@ internal class SpoolRequest(
     val url: String,
     val headers: Map<String, String>,
     val usage: NetworkUsage.Stack = NetworkUsage.Stack.DOWNLOAD,
+    val recordsRateLimits: Boolean = true,
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest(

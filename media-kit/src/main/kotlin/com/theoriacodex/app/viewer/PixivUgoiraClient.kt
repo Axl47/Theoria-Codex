@@ -114,7 +114,7 @@ class PixivUgoiraClient constructor(
         true,
     )
     private val loadFlights = mutableMapOf<UgoiraLoadKey, SharedUgoiraLoad>()
-    private val metadataFlights = SharedFlights<String, ParsedMetadata>()
+    private val metadataFlights = SharedFlights<Pair<String, Boolean>, ParsedMetadata>()
     private var decodedCacheBytes = 0L
 
     init {
@@ -471,7 +471,7 @@ class PixivUgoiraClient constructor(
         hold: suspend () -> Unit,
         block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
     ): T = try {
-        spool.open(ugoiraArchiveRequest(metadata.zipUrl), role, hold = hold) { lease -> block(lease, metadata.frames) }
+        spool.open(ugoiraArchiveRequest(metadata.zipUrl, recordsRateLimits = !role.value.onScreen), role, hold = hold) { lease -> block(lease, metadata.frames) }
     } catch (failure: SpoolFailure.TooLarge) {
         throw UgoiraArchiveTooLarge().apply { initCause(failure) }
     } catch (failure: SpoolFailure.Http) {
@@ -503,7 +503,7 @@ class PixivUgoiraClient constructor(
 
     private suspend fun fetchMetadataWithRetry(postId: String, shown: Boolean = true): ParsedMetadata {
         metadataStore.cachedMetadata(postId)?.let { return it }
-        return metadataFlights.share(postId) {
+        return metadataFlights.share(postId to shown) {
             metadataStore.cachedMetadata(postId)?.let { return@share it }
             val response = transport.withUgoiraAuthRetry { accessToken ->
                 metadataFetcher?.let { fetch ->
@@ -597,7 +597,8 @@ fun ugoiraRole(sizeBucket: UgoiraSizeBucket, active: Boolean): AdmissionRole = w
     UgoiraSizeBucket.VIEWER -> if (active) AdmissionRole.ACTIVE else AdmissionRole.NEXT_SWIPE
 }
 
-internal fun ugoiraArchiveRequest(zipUrl: String): SpoolRequest = SpoolRequest(zipUrl, UGOIRA_ARCHIVE_HEADERS)
+internal fun ugoiraArchiveRequest(zipUrl: String, recordsRateLimits: Boolean = true): SpoolRequest =
+    SpoolRequest(zipUrl, UGOIRA_ARCHIVE_HEADERS, recordsRateLimits = recordsRateLimits)
 
 private fun checkZipSignature(file: File) {
     val signature = ByteArray(ZIP_SIGNATURE.size)

@@ -30,10 +30,10 @@ private val PASSING_PLAYER_ERRORS = setOf(
 
 private val PASSING_SOURCE_FAILURES = setOf(SourceFailureReason.RATE_LIMITED, SourceFailureReason.NETWORK, SourceFailureReason.TIMED_OUT)
 
-suspend fun retryingFeedCard(load: suspend () -> List<Throwable>) {
+suspend fun retryingFeedCard(load: suspend (isRetry: Boolean) -> List<Throwable>) {
     var failures = 0
     while (true) {
-        delay(load().feedCardRetryDelayMs(failures) ?: return)
+        delay(load(failures > 0).feedCardRetryDelayMs(failures) ?: return)
         failures += 1
     }
 }

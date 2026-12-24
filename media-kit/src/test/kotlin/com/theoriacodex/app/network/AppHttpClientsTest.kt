@@ -69,21 +69,17 @@ class AppHttpClientsTest {
     }
 
     @Test
-    fun `asking again for a refused picture or video leaves its site's hold to end on time, and a new one still marks it (ADR 0301)`() {
+    fun `a picture or video asked for again still marks its host, since only a card's own retry is left out (ADR 0301)`() {
         var now = 0L
         val outages = HostOutageTracker(clock = { now })
         val clients = AppHttpClients(CookieJar.NO_COOKIES, outages = outages)
-        val askAgain = { listOf(clients.images, clients.video).forEach { assertEquals(429, status(it, "limited.jpg")) } }
-        askAgain()
 
-        repeat(12) {
-            assertEquals("$now", now < HostOutageTracker.DEFAULT_OUTAGE_MS, outages.isRateLimited("http://127.0.0.1/"))
-            askAgain()
-            now += 60_000L
+        for (client in listOf(clients.images, clients.video, clients.images, clients.video)) {
+            assertEquals(429, status(client, "limited.jpg"))
+            assertEquals(true, outages.isRateLimited("http://127.0.0.1/"))
+            now += HostOutageTracker.DEFAULT_OUTAGE_MS
+            assertEquals(false, outages.isRateLimited("http://127.0.0.1/"))
         }
-
-        assertEquals(429, status(clients.images, "limited.jpg?next"))
-        assertEquals(true, outages.isRateLimited("http://127.0.0.1/"))
     }
 
     @Test
