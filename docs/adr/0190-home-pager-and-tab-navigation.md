@@ -18,7 +18,7 @@ The top-level tabs sit side by side in a pager that a swipe or a bar tap can mov
 - `calculateBottomNavigationSizing` keeps the bar at the established gesture-navigation size: the standard 24 dp gesture area (`INCLUDED_GESTURE_INSET_DP`) is already part of the base height, so only the inset beyond it (Android's larger three-button inset) adds height below the controls.
 - A Codex opens by growing out of its tile, so `codexEnterTransition` and `codexExitTransition` only fade, above the screen beneath it. That screen stays opaque throughout: fading both would let whatever is behind them show through. `codexScreen` sends system Back through the same animated `popBackStack` as the toolbar, so both close the Codex by shrinking it back into its tile.
 - `TheoriaNavigationChrome` keeps one stable content slot, which preserves navigation owners and scroll state while the window resizes. `TheoriaAdaptiveScaffold` insets the screens for the top and side system bars and each screen takes the bottom one ([0222](0222-navigation-chrome-belongs-to-home.md)), so tab screens such as `ForYouDeckScreen` add no system-bar padding of their own. Its container color is black on the Viewer route and the theme background elsewhere, because the status bar's inset shows that color and the Viewer letterboxes in black.
-- Every cross-tab jump selects its tab with `showTab`, which records `homeTabRoute` and places the pager with `requestScrollToPage`: at once, whatever screen is on top, and without a page animation, since one would pass over the tabs between. `goToTab` first pops back to Home and then calls `showTab`. A bar tap that lands while another screen is sliding over Home returns there the same way.
+- Every cross-tab jump selects its tab with `showTab`, which records `homeTabRoute` and places the pager with `requestScrollToPage`: at once, whatever screen is on top, and without a page animation, since one would pass over the tabs between. A swipe under way is ended first: a finger's drag outranks the request, and its release would carry the pager one tab past the one asked for. `goToTab` first pops back to Home and then calls `showTab`. A bar tap that lands while another screen is sliding over Home returns there the same way.
 - `restoredHomeTab` opens the stored last tab, and Search for a route it does not know.
 
 ## Consequences
@@ -36,3 +36,7 @@ A new tab must be considered in `tabTap`, `tabShown` and the saved-route restore
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAppChrome.kt`: `TabIcon`
 - `app/src/main/java/com/theoriacodex/app/ui/BottomNavigationSizing.kt`: `calculateBottomNavigationSizing`, `INCLUDED_GESTURE_INSET_DP`
 - `app/src/main/java/com/theoriacodex/app/ui/LibrarySections.kt`: `restoredHomeTab`
+
+## Guarded by
+
+- `app/src/test/java/com/theoriacodex/app/ui/TabSwipeCommitTest.kt`: `a jump to a tab ends a swipe already under way, so its tab is the one that shows (ADR 0190)`
