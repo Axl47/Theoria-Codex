@@ -104,7 +104,7 @@ class OfflineMediaCoordinator(
         }
         val scanned = store.snapshot.value
         when {
-            job?.isRunning == true || scanned != null && owner in scanned.postsByOwner -> enqueueOffline(owner, posts, start = true, keptFailures = Int.MAX_VALUE)
+            job != null || scanned != null && owner in scanned.postsByOwner -> enqueueOffline(owner, posts, start = true, keptFailures = Int.MAX_VALUE)
             scanned == null -> scope.launch { store.load(); keepOffline(owner, posts) }
         }
     }

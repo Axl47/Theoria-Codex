@@ -43,9 +43,10 @@ import com.theoriacodex.domain.series.SeriesId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -67,7 +68,7 @@ class QueuedDownloadsTest {
     private val salt = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_2"), "/salt")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @After fun stop() = scope.cancel()
+    @After fun stop() = runBlocking { scope.coroutineContext.job.cancelAndJoin() }
 
     @Test
     fun theRingSaysHowManyAreDoneWithoutRecomposingWhatHoldsIt() {

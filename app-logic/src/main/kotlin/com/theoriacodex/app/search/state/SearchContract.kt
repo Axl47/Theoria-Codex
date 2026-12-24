@@ -36,6 +36,7 @@ data class SearchUiState(
     val relatedPosts: RelatedPostsUiState = RelatedPostsUiState.Idle,
     val history: SearchQueryHistory = SearchQueryHistory(),
     val editingSavedSearchId: String? = null,
+    val inboxOpenedSearches: Set<String> = emptySet(),
     val playRequestId: Long? = null,
 ) {
     val playWaiting: Boolean get() = playRequestId != null && playRequestId == execution.activeRequestId
@@ -197,7 +198,6 @@ data class SearchExecutionUiState(
     val continuation: SearchContinuation? = null,
     val pageRetrySource: SourceKey? = null,
     val lastCompletedRequestId: Long? = null,
-    val lastCancelledRequestId: Long? = null,
     val liveSearchWaiting: Boolean = false,
 ) {
     val activeRequestId: Long? get() = request?.id
@@ -282,6 +282,7 @@ sealed interface SearchAction {
         val query: Query,
         val sourceScope: SearchSourceScope = SearchSourceScope.fromQuery(query),
         val play: Boolean = false,
+        val fromInbox: String? = null,
     ) : SearchAction
     data class PlayResults(val visibleResults: List<Post>, val visibilityFilters: SearchVisibilityFilters, val pagingPaused: Boolean = false) : SearchAction
     data object CancelPlay : SearchAction

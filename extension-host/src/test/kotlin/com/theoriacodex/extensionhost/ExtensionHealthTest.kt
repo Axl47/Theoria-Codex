@@ -7,6 +7,7 @@ import com.theoriacodex.domain.series.RepoExtension.Status
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,7 +26,7 @@ class ExtensionHealthTest {
     private val second = "https://second.example/anime"
 
     private val site = mutableMapOf<String, String>()
-    private val requests = mutableListOf<String>()
+    private val requests = Collections.synchronizedList(mutableListOf<String>())
     private var offline = false
     private val device = mutableListOf<ExtensionPackage>()
     private var clock = START_MS

@@ -100,9 +100,9 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         perform("Hide Miku artist")
         compose.waitForValue("the creator is hidden again", listOf("Miku artist")) { hiddenCreators() }
         activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
-        waitFor("Filters offers Hidden tags") { showsText("Hidden tags") }
-        activate(compose.onNode(hasText("Hidden tags") and hasClickAction()))
-        waitFor("Hidden tags lists the creator") { showsText("Miku artist") && showsText("Creator · Gelbooru") }
+        waitFor("Filters offers Hidden") { showsText("Hidden") }
+        activate(compose.onNode(hasText("Hidden") and hasClickAction()))
+        waitFor("Hidden lists the creator") { showsText("Miku artist") && showsText("Creator · Gelbooru") }
         activate(compose.onNode(hasContentDescription("Unhide Miku artist") and hasClickAction()))
         compose.waitForValue("the creator is unhidden", emptyList()) { hiddenCreators() }
         waitFor("the list offers Undo") { showsText("Unhid Miku artist") }
