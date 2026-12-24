@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 
 internal class MediaSpool(
     internal val directory: File,
@@ -49,6 +50,7 @@ internal class MediaSpool(
     private val accepts: (File) -> Unit = ::validateOfflineMediaFile,
 ) {
     private val client = client.newBuilder()
+        .protocols(listOf(Protocol.HTTP_1_1))
         .readTimeout(stallMs, TimeUnit.MILLISECONDS)
         .addNetworkInterceptor { chain ->
             chain.proceed(chain.request()).let { response ->

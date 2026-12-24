@@ -60,24 +60,6 @@ class SpoolStateTest {
     }
 
     @Test
-    fun `a multiplexed host never runs two claims at once, and its dead stream resumes one range at a time from the prefix (ADR 0232)`() {
-        var state = SpoolState.start(policy)
-        val stream = state.claimed(4).also { state = it.first }.second
-        state = state.head(stream.id, ranged.copy(multiplexed = true)).written(stream, 300)
-        assertFalse(state.parallelRanges)
-        assertNull(state.claimNext(4).second)
-
-        state = state.release(stream.id)
-        val resumed = state.claimed(4).also { state = it.first }.second
-        assertEquals(SpoolSpan(300, 400), SpoolSpan(resumed.start, resumed.end!!))
-        assertNull(state.claimNext(4).second)
-        state = state.written(resumed, 100)
-        val next = state.claimed(4).second
-        assertEquals(SpoolSpan(400, 600), SpoolSpan(next.start, next.end!!))
-        assertEquals(1L, state.transferId)
-    }
-
-    @Test
     fun `a range answer that is not the transfer's version falls back to a new sequential transfer, old claims can no longer write and readers see the id and prefix together (ADR 0232)`() {
         var state = SpoolState.start(policy).attach()
         val stream = state.claimed(1).also { state = it.first }.second
@@ -98,7 +80,7 @@ class SpoolStateTest {
         assertTrue(fresh.sequential && fresh.id != stream.id && fresh.id != range.id)
         state = state.head(fresh.id, ranged.copy(validator = "\"v2\"")).written(fresh, 100)
         assertEquals(SpoolView(2, 100, 5_000, null), state.view)
-        assertFalse(state.parallelRanges)
+        assertFalse(state.resumesWithRanges)
         assertNull(state.claimNext(4).second)
     }
 
@@ -150,7 +132,7 @@ class SpoolStateTest {
         refused = refused.head(next.id, ranged.copy(validator = "\"v2\""))
         assertEquals(2L, refused.transferId)
         assertTrue(refused.rangesRefused)
-        assertFalse(refused.parallelRanges)
+        assertFalse(refused.resumesWithRanges)
         assertNull(refused.claimNext(4).second)
     }
 

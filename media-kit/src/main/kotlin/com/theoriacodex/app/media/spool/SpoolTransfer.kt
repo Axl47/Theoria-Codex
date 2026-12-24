@@ -29,7 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.nanoseconds
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
 import okhttp3.Response
 
 internal class SpoolTransfer(
@@ -144,7 +143,7 @@ internal class SpoolTransfer(
             } catch (failure: IOException) {
                 return@withResponse end(claim, SpoolFailure.of(failure))
             }
-            val head = SpoolHead(length.takeIf { it >= 0 }, response.headValidator(), response.acceptsRanges(), response.multiplexed(), response.origin())
+            val head = SpoolHead(length.takeIf { it >= 0 }, response.headValidator(), response.acceptsRanges(), response.origin())
             val headed = advance { it.head(claim.id, head) }
             settle()
             if (headed.claims.any { it.id == claim.id }) pump(response.body.byteStream(), claim, turns)
@@ -346,8 +345,6 @@ private fun Response.strongDate(): Boolean {
 }
 
 private fun Response.acceptsRanges(): Boolean = header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
-
-private fun Response.multiplexed(): Boolean = protocol != Protocol.HTTP_1_1 && protocol != Protocol.HTTP_1_0
 
 private const val HTTP_OK = 200
 private const val HTTP_PARTIAL_CONTENT = 206
