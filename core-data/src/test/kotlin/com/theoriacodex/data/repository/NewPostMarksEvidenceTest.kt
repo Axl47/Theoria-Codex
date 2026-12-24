@@ -16,7 +16,7 @@ class NewPostMarksEvidenceTest {
         val first = scrolled.checked(listOf("a", "b", "c"), 10L)
         assertEquals(0, first.newPostCount)
         assertFalse(first.unannounced)
-        assertEquals(listOf("a", "b", "c").toSet(), first.seenPostIds.toSet())
+        assertEquals(listOf("a", "b", "c").toSet(), first.knownPostIds.toSet())
     }
 
     @Test fun `a seeded follow keeps its snapshot as the anchor so a post added before the first check is new`() {
@@ -91,8 +91,8 @@ class NewPostMarksEvidenceTest {
 
     @Test fun `scrolling past an already seen post leaves the seen order alone (ADR 0250)`() {
         val marks = NewPostMarks().checked(listOf("a", "b"), 0L).including(listOf("a", "b")).including(listOf("c"))
-        assertEquals(listOf("c", "a", "b"), marks.seenPostIds)
-        assertEquals(marks.seenPostIds, marks.including(listOf("b")).seenPostIds)
+        assertEquals(listOf("c", "a", "b"), marks.knownPostIds)
+        assertEquals(marks.knownPostIds, marks.including(listOf("b")).knownPostIds)
     }
 
     @Test fun `announcing clears only evidence that was read (ADR 0250)`() {

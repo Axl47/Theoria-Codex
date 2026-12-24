@@ -29,7 +29,7 @@ class CreatorChecks(
         lanes: CheckLanes,
         onError: (FollowedCreator, String) -> Unit = { _, _ -> },
     ) {
-        val follows = repository.observe().first().filter(due).sortedBy { listOfNotNull(it.checkedAtEpochMs, it.attemptedAtEpochMs).maxOrNull() ?: Long.MIN_VALUE }
+        val follows = repository.observe().first().filter(due).sortedBy { listOfNotNull(it.marks.checkedAtEpochMs, it.attemptedAtEpochMs).maxOrNull() ?: Long.MIN_VALUE }
         val overall = lanes.overall?.let { Semaphore(it) }
         val perSource = HashMap<SourceKey, Semaphore>()
         val pending = LinkedHashMap<String, CheckResult?>()

@@ -58,8 +58,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens; downloads stand down, and spool range requests never mark it.
   The player retries a 429 once, then the Viewer tries another stream. [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
-- Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
-  40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
+- Video HTTP is HTTP/1.1 only. A seek abandons an unanswered request at once, and closing a half-read response cancels it
+  instead of draining it, except that a feed card idle for 40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
   [0118](../adr/0118-video-http-transport.md)
   [0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md)
 - Every progressive video read checks its response the same way (`ProgressiveVideoHttp`): one 206 interval at the
@@ -125,8 +125,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   players plays, and every lease starts at its requested item. [0119](../adr/0119-video-player-tuning.md)
 - A pooled feed player keeps its decoder across a rebind only on a settled feed, once ready and without an error;
   otherwise the slot stops and clears first. [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
-- A feed card and the Viewer retry the same decoder errors once; a card only while it plays.
-  [0301](../adr/0301-feed-card-decoder-retry.md)
+- A feed card and the Viewer retry the same decoder errors once. A visible card whose video, GIF or animation fails
+  for a reason that can pass keeps asking, 1 to 60 s apart. [0301](../adr/0301-feed-card-decoder-retry.md)
 - An open Viewer stops every feed preview, so none holds a decoder, a download or a cache range the Viewer needs.
   [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
 - `viewerPlayback` is the one place the Viewer's player and prefetcher get a stream, so both use the same location,

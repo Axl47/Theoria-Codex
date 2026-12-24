@@ -97,6 +97,9 @@ fun SeriesTabScreen(
     LaunchedEffect(content.searchQuery) { query = content.searchQuery }
     val grids = SeriesGrids(rememberLazyGridState(), rememberLazyGridState(), rememberLazyListState())
 
+    var showDownloads by rememberSaveable { mutableStateOf(false) }
+    val downloadRing = rememberDownloadRing(viewModel.downloadQueue?.progress) { showDownloads = true }
+
     SeriesTabHomeContent(
         state = state,
         content = content,
@@ -109,11 +112,13 @@ fun SeriesTabScreen(
         onOpenSource = { key -> viewModel.openSource(key, onOpenSource) },
         onOpenExtensions = onOpenExtensions,
         settingsButton = { SettingsButton(extensionAlerts, onOpenSettings) },
+        downloadRing = downloadRing,
         hold = rememberSeriesHold(state.sources, checking = state.checking != null, viewModel, canSwitchSource = switchSource != null),
         failureTools = CheckFailureTools(snackbar, switchSource, onOpenSeries),
         modifier = modifier,
     )
 
+    if (showDownloads) QueuedDownloads(viewModel, onOpenSeries, onDismiss = { showDownloads = false })
     val sheet = state.filterSheet
     val sheetSourceName = state.browse?.name
     if (sheet != null && sheetSourceName != null) {
@@ -136,6 +141,7 @@ private fun SeriesTabHomeContent(
     onOpenSource: (SourceKey) -> Unit,
     onOpenExtensions: () -> Unit,
     settingsButton: @Composable () -> Unit,
+    downloadRing: (@Composable () -> Unit)?,
     hold: SeriesHold,
     failureTools: CheckFailureTools,
     modifier: Modifier,
@@ -155,6 +161,7 @@ private fun SeriesTabHomeContent(
             searchBarDismissed = false
             focusRequest++
         },
+        leadingControl = { if (!oldSearchBar) downloadRing?.invoke() },
         trailingControl = settingsButton,
         horizontalPadding = 16.dp,
         contentHorizontalPadding = 0.dp,
@@ -168,14 +175,26 @@ private fun SeriesTabHomeContent(
                 onQueryChange = search.onQueryChange,
                 onSearch = search.onSearch,
                 onClear = search.onClear,
-                trailing = { if (oldSearchBar) Box(Modifier.padding(end = 8.dp)) { settingsButton() } },
+                trailing = {
+                    if (oldSearchBar) {
+                        Row(Modifier.padding(end = 8.dp)) {
+                            downloadRing?.invoke()
+                            settingsButton()
+                        }
+                    }
+                },
             )
         },
     ) {
         ScrollChromeBox(Modifier.fillMaxSize()) {
             ScrollToTopOnTabReselect(TopLevelDestination.Series, scrollable) { searchBarDismissed = false }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SeriesViewSwitch(content.view, besideCollapsedSearch = searchBarDismissed && !oldSearchBar, onChoose = viewModel::chooseView)
+                SeriesViewSwitch(
+                    content.view,
+                    besideCollapsedSearch = searchBarDismissed && !oldSearchBar,
+                    besideDownloads = downloadRing != null,
+                    onChoose = viewModel::chooseView,
+                )
                 SeriesTabViewBody(state, content, grids, viewModel, onOpenSeries, onOpenSource, onOpenExtensions, hold, failureTools)
             }
         }
@@ -291,8 +310,9 @@ private fun SeriesTabViewBody(
 }
 
 @Composable
-private fun SeriesViewSwitch(view: SeriesView, besideCollapsedSearch: Boolean, onChoose: (SeriesView) -> Unit) {
-    val end by animateDpAsState(if (besideCollapsedSearch) COLLAPSED_SEARCH_CLEARANCE else 16.dp, label = "Series view switch end")
+private fun SeriesViewSwitch(view: SeriesView, besideCollapsedSearch: Boolean, besideDownloads: Boolean, onChoose: (SeriesView) -> Unit) {
+    val clearance = COLLAPSED_SEARCH_CLEARANCE + if (besideDownloads) DOWNLOAD_RING_CLEARANCE else 0.dp
+    val end by animateDpAsState(if (besideCollapsedSearch) clearance else 16.dp, label = "Series view switch end")
     SingleChoiceSegmentedButtonRow(
         Modifier
             .hidesOnScroll()
@@ -543,6 +563,7 @@ internal fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Uni
 
 internal val CARD_WIDTH = 104.dp
 private val COLLAPSED_SEARCH_CLEARANCE = 128.dp
+private val DOWNLOAD_RING_CLEARANCE = 52.dp
 private val FAILURE_WIDTH = 280.dp
 private fun noExtensionsOn(kind: SeriesKind?): String =
     kind?.let { "No ${it.label.lowercase(Locale.getDefault())} extensions on" } ?: "No extensions on"

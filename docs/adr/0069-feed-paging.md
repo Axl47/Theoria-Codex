@@ -10,7 +10,7 @@ Feeds load more pages when the viewport nears the end or local filters leave too
 - A request is acknowledged only by its route owner's settled generation, which changes even when a provider page adds no canonical posts; repeated viewport callbacks cannot acknowledge it.
 - A failed page stops demand at the generation it failed on (`failedGeneration`), so scrolling never asks a failing source again. Only Retry, a reconnect, a refresh or a new feed does; once a page then settles on a later generation without failing, scrolling pages again. Search and For You advance the generation only when posts arrive, a creator page on every request; a request still running or failing again keeps the stop under both. A live Codex reports no failure here because a branch that failed cannot load more until it is retried.
 - A saved place is a known target: its pages load until it is present or the provider runs out, without the automatic page cap; failures, a refresh or paging in progress, and duration lookups that block paging still hold them back. Capping them would strand the restore on a grid that cannot show Continue without a scroll, and a scroll supersedes the restore.
-- `mergeFeedPosts` keeps accepted order, admits new canonical IDs and fresher payloads for existing IDs, and leaves out a new ID whose file the feed already shows from another site, so the first copy keeps its place.
+- `FeedCards.refreshedBy` and `FeedCards.plus` keep accepted order, admit new canonical IDs and fresher payloads for existing IDs, and leave out a new ID whose file the feed already shows from another site, so the first copy keeps its place.
 - `FeedCursor` admits a request for any source in `pageTokens`; a null token retries the first page after a root failure. A source that answered keeps its next token or leaves at its end, an excluded one leaves, a failed one keeps its token.
 - `DurationFilterReadiness.blocksPaging` (read by `FeedPageDemand` as `durationsBlockPaging`) lets the next page load while a few duration lookups remain (`DURATION_PAGING_ALLOWANCE`), so scrolling meets posts instead of a wait.
 
@@ -19,7 +19,7 @@ Search and For You page the same way. Changing the page limit must keep the rest
 
 ## Applies to
 - `app-logic/src/main/kotlin/com/theoriacodex/app/feed/FeedPageDemand.kt`: `FeedPageDemand`
-- `app-logic/src/main/kotlin/com/theoriacodex/app/feed/FeedResults.kt`: `mergeFeedPosts`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/FeedCards.kt`: `FeedCards`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/feed/FeedCursor.kt`: `FeedCursor`, `accept`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/media/DurationFilterReadiness.kt`: `blocksPaging`
 

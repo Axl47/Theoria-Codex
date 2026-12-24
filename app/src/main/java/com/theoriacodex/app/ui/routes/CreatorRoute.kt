@@ -68,8 +68,8 @@ internal fun CreatorRoute(
         factory = CreatorProfileViewModel.factory(coordinator, relatedPostsLoader, LocalNetworkOnline.current),
     )
     val state by owner.state.collectAsStateWithLifecycle()
-    val durationPosts = remember(state.results, state.relatedPosts) {
-        (state.results + state.relatedPosts.loadedPosts).distinctBy(Post::id)
+    val durationPosts = remember(state.cards, state.relatedPosts) {
+        (state.cards.listed + state.relatedPosts.loadedPosts).distinctBy(Post::id)
     }
     val duration = rememberMediaDurationRouteBinding(
         coordinator = mediaDurationCoordinator,
@@ -123,11 +123,11 @@ private fun CreatorRouteContent(
     }
     val undo = LocalUndoSlot.current
     val seen by owner.seenAtOpen.collectAsStateWithLifecycle()
-    val newPosts = remember(config.newPosts, state.members, state.suppliers, state.copies) {
-        config.newPosts?.forMembers(state.members, state.suppliers.takeIf { state.merged })?.forCopies(state.copies)
+    val newPosts = remember(config.newPosts, state.members, state.suppliers, state.cards) {
+        config.newPosts?.forMembers(state.members, state.suppliers.takeIf { state.merged })?.forCopies(state.cards.copies)
     }
-    val newPostIds = remember(state.results, state.selectedFeed, newPosts) {
-        newPosts?.among(state.results, withFollowed = state.selectedFeed == AccountFeed.UPLOADS).orEmpty()
+    val newPostIds = remember(state.cards, state.selectedFeed, newPosts) {
+        newPosts?.among(state.cards.listed, withFollowed = state.selectedFeed == AccountFeed.UPLOADS).orEmpty()
     }
     CreatorProfileScreen(
         related = related,

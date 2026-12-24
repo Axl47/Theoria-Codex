@@ -2,6 +2,7 @@ package com.theoriacodex.app.creator
 
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RemovedFollow
 import com.theoriacodex.data.repository.GroupFollowChange
 import com.theoriacodex.data.repository.RemovedFollows
@@ -32,7 +33,7 @@ class CreatorNewPostsPolicyTest {
     @Test fun `sheet rows put new posts first and hold an unfollowed creator's place until restored`() {
         fun follow(id: String, new: Int = 0) = FollowedCreator(
             creator.copy(profileId = id, uploadsQuery = "user:$id"), "m$id",
-            latestPostIds = List(new) { "p$it" },
+            NewPostMarks(latestPostIds = List(new) { "p$it" }),
         )
         val quiet = follow("1")
         val busy = follow("2", new = 2)

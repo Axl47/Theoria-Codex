@@ -35,7 +35,7 @@ class DataStoreOpenFailureTest {
     private val stores: Map<String, (File, CoroutineScope, FileStoreRecoveryRegistry) -> Opened> = mapOf(
         DATASTORE_SETTINGS_FILE_NAME to { directory, scope, recoveries ->
             DataStoreSettingsRepository(directory, scope, recoveries).let {
-                Opened(it, it.observeSettings()) { it.setCacheFullImageOnSave(true) }
+                Opened(it, it.observeSettings()) { it.updateSettings { settings -> settings.copy(cache = settings.cache.copy(cacheFullImageOnSave = true)) } }
             }
         },
         DATASTORE_STATISTICS_FILE_NAME to { directory, scope, recoveries ->

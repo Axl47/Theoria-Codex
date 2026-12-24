@@ -38,6 +38,7 @@ import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -259,7 +260,7 @@ class SearchFeedFramesTest {
         assertEquals(listOf(SearchAction.LoadNextPage), actions.toList())
         assertEquals(0, grid.firstVisibleItemIndex)
 
-        state = state.copy(content = state.content.copy(results = posts))
+        state = state.copy(content = state.content.copy(cards = FeedCards(posts)))
         assertEquals(Frame(ids(0..11), filterPasses = 1), frame())
         assertEquals(listOf(SearchAction.LoadNextPage, SearchAction.ScrollRestorationApplied(1L)), actions.toList())
         assertEquals(9, grid.firstVisibleItemIndex)
@@ -332,7 +333,7 @@ class SearchFeedFramesTest {
     private fun ids(range: IntRange) = range.map { "v$it" }
 
     private fun searchState(results: List<Post>) = SearchUiState(
-        content = SearchContentUiState(results = results, hasExecutedSearch = true, canLoadMore = true),
+        content = SearchContentUiState(cards = FeedCards(results), hasExecutedSearch = true, canLoadMore = true),
         restoration = SearchRestorationUiState.Restored(),
     )
 

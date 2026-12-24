@@ -46,7 +46,7 @@ Progress writes cannot be cancelled by closing the Viewer, but they queue behind
 
 ## Guarded by
 
-- `app/src/test/java/com/theoriacodex/app/series/SeriesReaderTest.kt`: `a session reopens each unread chapter where the reader was inside its page (ADR 0192)`
+- `app/src/test/java/com/theoriacodex/app/series/SeriesReaderTest.kt`: `a session reopens each unread chapter where the reader was inside its page (ADR 0192)`, `an episode opened or reached under its address from before a turnover plays the episode listed now, as the post the Viewer asked for (ADR 0192, 0256)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepositoryTest.kt`: `a chapter keeps how far into its page the reader was until another page is reached (ADR 0192)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SeriesProgressTest.kt`: `an offset comes back only with the page it was measured on (ADR 0192)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileBackupServiceTest.kt`: `a chapter's place inside its page is backed up with its page without raising the version (ADR 0024, 0192)`

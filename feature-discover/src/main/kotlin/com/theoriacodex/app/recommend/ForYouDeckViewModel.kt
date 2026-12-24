@@ -1,5 +1,8 @@
 package com.theoriacodex.app.recommend
 
+import kotlinx.coroutines.withTimeoutOrNull
+import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
+import com.theoriacodex.domain.model.MediaFilter
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.creator.creatorProfileActions
@@ -12,15 +15,18 @@ import com.theoriacodex.app.search.retriesOnReconnect
 import com.theoriacodex.app.trails.TrailSpec
 import com.theoriacodex.app.trails.asTriageFeed
 import com.theoriacodex.app.trails.nextOrNull
+import com.theoriacodex.app.triage.HideRules
 import com.theoriacodex.app.triage.TriageDecisionEvent
 import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.triage.TriageFeedSnapshot
 import com.theoriacodex.app.triage.TriageNotice
 import com.theoriacodex.app.triage.hiddenBy
+import com.theoriacodex.app.triage.hideRules
 import com.theoriacodex.app.triage.noticeLabel
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.adapter.CreatorBrowsing
@@ -30,7 +36,6 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -83,7 +88,7 @@ class ForYouDeckViewModel(
 
     private var plannedUnder: List<ForYouBlacklistEntry> = emptyList()
 
-    private val hiddenTokens = MutableStateFlow(emptyMap<SourceKey, Set<String>>())
+    private val hideRules = MutableStateFlow(HideRules())
     private var kept: Set<PostId> = emptySet()
     private var creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty
     private var grid = false
@@ -119,17 +124,17 @@ class ForYouDeckViewModel(
     private val forking = SoleJob(workScope)
     private val toppingUp = SoleJob(workScope)
 
-    private val vetting = ForYouVetting(wiring.pictures, hiddenTokens, workScope, ::isKnown, ::shows) { mix ->
-        if (mix.wanted) makeUp(mix) else publish()
+    private val vetting = ForYouVetting(wiring.pictures, hideRules, workScope, ::isKnown, ::shows) { mix ->
+        if (mix.wanted) makeUp(mix) else refill(mix)
     }
 
-    private val levelFactory = ForYouLevelFactory(wiring, hiddenTokens, viewModelScope.coroutineContext, ::keepUpcoming)
+    private val levelFactory = ForYouLevelFactory(wiring, hideRules, viewModelScope.coroutineContext, ::keepUpcoming)
 
     private val relatedState = MutableStateFlow<RelatedPostsUiState>(RelatedPostsUiState.Idle)
     private val relatedPosts = RelatedPostsRouteController(
         scope = viewModelScope,
         loader = object : RelatedPostsLoading by wiring.relatedLoader {
-            override suspend fun load(seed: Post): List<Post> = wiring.relatedLoader.load(seed).filter(media::admits)
+            override suspend fun load(seed: Post): List<Post> = wiring.relatedLoader.within(media.filter).load(seed).filter(media::admits)
         },
         currentState = { relatedState.value },
         canonicalPosts = { top.feed.value.posts },
@@ -184,7 +189,8 @@ class ForYouDeckViewModel(
             settings.activeProfileId, available, environment.selectedSources.intersect(available.toSet()),
             environment.sortMode, environment.media,
         )
-        val blacklist = settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty()
+        val rules = settings.hideRules()
+        val blacklist = settings.hiddenSeeds(rules)
         this.settings = settings
         kept = environment.kept
         grid = environment.grid
@@ -199,13 +205,12 @@ class ForYouDeckViewModel(
         inputs = next
         val launched = engine.takeCodexSeed(next.profileId)
         if (launched != null) codexSeed = launched
-        val hiddenChanged = blacklist != hidden
+        val hiddenChanged = blacklist != hidden || rules != hideRules.value
         val unhidden = hidden - blacklist.toSet()
         if (hiddenChanged) {
             val vetted = vetting.vetsPictures
             hidden = blacklist
-            hiddenTokens.value = blacklist.filter { it.tags.size == 1 }
-                .groupBy({ it.source }) { normalizeMatchToken(it.tags.single()) }.mapValues { it.value.toSet() }
+            hideRules.value = rules
             if (!vetted && vetting.vetsPictures) mix?.revet(vetting::needsLook)
         }
         when {
@@ -223,6 +228,7 @@ class ForYouDeckViewModel(
                 if (unhidden.any { it in plannedUnder }) restoreLanes(unhidden)
             }
         }
+        if (controls.snoozed() != ui.value.snoozed) followDials()
         keepUpcoming()
     }
 
@@ -496,6 +502,7 @@ class ForYouDeckViewModel(
 
     private fun refill(mix: ForYouMix) {
         while (true) load(mix, mix.lanesToRefill().firstOrNull() ?: break)
+        if (mix.dry) topUp(mix)
         publish()
         if (!opening) vetting.vet(mix)
     }
@@ -515,7 +522,7 @@ class ForYouDeckViewModel(
 
     private val media: ForYouMedia get() = inputs?.media ?: ForYouMedia.Any
 
-    private fun shows(post: Post): Boolean = media.admits(post) && !post.hiddenBy(hiddenTokens.value, wiring.pictures)
+    private fun shows(post: Post): Boolean = media.admits(post) && !post.hiddenBy(hideRules.value, wiring.pictures)
 
     private fun showsAgain(post: Post): Boolean = !post.copyOfAny(::isKnown) && shows(post)
 
@@ -525,8 +532,9 @@ class ForYouDeckViewModel(
     }
 
     private fun switchLanes(mix: ForYouMix) {
+        ui.update { it.copy(snoozed = controls.snoozed()) }
         mix.hideLanes(laneOff())
-        if (mix.lanes.isEmpty()) return topUp(mix)
+        if (mix.dry) return
         toppingUp.cancel()
         mix.replan = Replan.Idle
     }
@@ -559,6 +567,8 @@ class ForYouDeckViewModel(
     }
 
     private fun followDials() {
+        ui.update { it.copy(snoozed = controls.snoozed()) }
+        if (ui.value.mix == ForYouMixState.NoLanes) return rebuild(keepSeed = true)
         val mix = mix ?: return
         controls.weigh(mix)
         switchLanes(mix)
@@ -572,7 +582,7 @@ class ForYouDeckViewModel(
         if (this@ForYouDeckViewModel.mix !== mix) return@launchIfIdle
         mix.replan = Replan.Idle
         plan.onFailure { error ->
-            Diagnostics.report("for-you", "For You could not plan lanes for an empty Mix", error)
+            Diagnostics.report("for-you", "For You could not plan lanes for a dry Mix", error)
             mix.replan = Replan.Failed
         }
         plan.getOrNull()?.let { addLanes(mix, it.second) }
@@ -581,6 +591,10 @@ class ForYouDeckViewModel(
 
     fun snooze(laneId: String) {
         laneFor(laneId)?.let { (profile, lane) -> controls.snooze(profile, lane) }
+    }
+
+    fun wake(lane: ForYouLaneDialKey) {
+        inputs?.let { controls.wake(it.profileId, lane) }
     }
 
     fun showLess(laneId: String) {
@@ -713,20 +727,20 @@ class ForYouDeckViewModel(
     }
 
     private fun askForMore(mix: ForYouMix, post: Post) {
-        val animatedOnly = media == ForYouMedia.Animated
+        val media = media
         val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
         val job = workScope.launch(start = CoroutineStart.LAZY) {
-            suspend fun more(request: TrailRequest, origin: DeckOrigin, taken: List<DeckCard> = emptyList()): List<DeckCard> {
-                val spec = wiring.trails(request, animatedOnly) ?: return emptyList()
-                val page = withContext(wiring.fetchContext) { spec.pager.nextOrNull() }
+            suspend fun cards(posts: List<Post>, origin: DeckOrigin, taken: List<DeckCard> = emptyList()): List<DeckCard> {
                 val excluded = taken.flatMapTo(mutableSetOf(post.id)) { wiring.copiesOf(it.post) + it.post.id }
-                return vetting.vetted(page?.posts.orEmpty().map { DeckCard(it, origin) }.filter { card ->
+                return vetting.vetted(posts.map { DeckCard(it, origin) }.filter { card ->
                     !card.post.copyOfAny { it in excluded || isKnown(it) } && !mix.isDealt(card.post.id) && shows(card.post)
                 }.distinctBy { it.post.id }, INJECTED - taken.size)
             }
-            var fresh = more(TrailRequest.Similar(post), DeckOrigin.Similar(post.id))
+            var fresh = cards(similarTo(post, media.filter), DeckOrigin.Similar(post.id))
             if (fresh.size < INJECTED && creator != null) {
-                fresh = fresh + more(TrailRequest.Creator(creator, post), DeckOrigin.Creator(post.id, creator), fresh)
+                val spec = wiring.trails(TrailRequest.Creator(creator, post), media == ForYouMedia.Animated)
+                val page = withContext(wiring.fetchContext) { spec?.pager?.nextOrNull() }
+                fresh = fresh + cards(page?.posts.orEmpty(), DeckOrigin.Creator(post.id, creator), fresh)
             }
             if (fresh.isEmpty()) return@launch
             mix.steering = mix.steering.inject(fresh)
@@ -737,7 +751,14 @@ class ForYouDeckViewModel(
         job.start()
     }
 
+    private suspend fun similarTo(post: Post, media: MediaFilter): List<Post> = withContext(wiring.fetchContext) {
+        withTimeoutOrNull(SIMILAR_TIMEOUT_MS) {
+            runCatchingUnlessCallerCancelled { wiring.relatedLoader.within(media).load(post) }.getOrNull()
+        }
+    }.orEmpty()
+
     private companion object {
+        const val SIMILAR_TIMEOUT_MS = 15_000L
         const val DECK_DEAL = 4
         const val GRID_DEAL = 12
 

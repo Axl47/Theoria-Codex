@@ -4,10 +4,10 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.distinctByFile
+import com.theoriacodex.domain.model.foldedByFile
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,7 +28,8 @@ class CreatorFoldRecordTest {
             .reduce(CreatorAction.LoadNextPage).answered(listOf(copyOfCopy, next))
 
         assertEquals(listOf(card, next), paged.results)
-        assertEquals(mapOf(card.id to setOf(copy.id, copyOfCopy.id)), paged.copies)
+        assertEquals(setOf(copy.id, copyOfCopy.id), paged.cards.copies[card.id])
+        assertEquals(listOf(card, copy, copyOfCopy, next), paged.uploads)
     }
 
     @Test
@@ -41,9 +42,8 @@ class CreatorFoldRecordTest {
             .reduce(CreatorAction.SelectFeed(AccountFeed.UPLOADS)).state
         val refreshed = back.reduce(CreatorAction.Refresh).answered(listOf(card))
 
-        assertEquals(mapOf(card.id to setOf(copy.id)), back.copies)
-        assertEquals(emptyMap<PostId, Set<PostId>>(), refreshed.copies)
-        assertEquals(emptyList<Post>(), refreshed.folded)
+        assertEquals(setOf(copy.id), back.cards.copies[card.id])
+        assertEquals(FeedCards(listOf(card)), refreshed.cards)
     }
 
     @Test
@@ -96,11 +96,11 @@ class CreatorFoldRecordTest {
 
     private fun assertCovers(seed: Int, loaded: List<Post>, state: CreatorUiState) {
         val cards = state.results.map(Post::id).toSet()
-        val hidden = state.copies.values.flatten()
+        val hidden = state.results.flatMap { state.cards.copies[it.id].orEmpty() }
         assertEquals("seed $seed: cards and copies cover the load", loaded.map(Post::id).toSet(), cards + hidden)
         assertTrue("seed $seed: a copy is never a card", hidden.none { it in cards })
-        assertEquals("seed $seed: the folded posts are the recorded copies", hidden.toSet(), state.folded.map(Post::id).toSet())
-        assertEquals("seed $seed: one card per file", loaded.distinctByFile().size, state.results.size)
+        assertEquals("seed $seed: the folded posts are the recorded copies", hidden.toSet(), state.cards.folded.map(Post::id).toSet())
+        assertEquals("seed $seed: one card per file", loaded.foldedByFile().posts.size, state.results.size)
     }
 
     private fun CreatorTransition.answered(posts: List<Post>): CreatorUiState {

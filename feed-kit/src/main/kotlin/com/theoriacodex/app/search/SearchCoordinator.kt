@@ -31,6 +31,7 @@ import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.model.ImageRef
@@ -77,6 +78,7 @@ class SearchCoordinator(
     private val uiRestoreRepository: UiRestoreRepository,
     private val recentsRepository: RecentsRepository,
     private val statisticsRepository: StatisticsRepository,
+    private val tagCounts: TagCountCoordinator,
     private val tagSuggestionStore: TagSuggestionStore = NoOpTagSuggestionStore,
     private val firstPageStore: FirstPageStore? = null,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -114,9 +116,6 @@ class SearchCoordinator(
             if (profileId == null || owner == profileId) counts else emptyMap()
         },
     )
-    private val tagCounts = TagCountCoordinator(registry, tagSuggestionStore, ::autocompletePrefixForSource,
-        clock = clock, dispatcher = computationDispatcher)
-    private val searchTermCounts = SearchTermCountCoordinator(registry, clock, computationDispatcher)
     private val resolvedPostsByExecution = linkedMapOf<String, LinkedHashMap<PostId, Post>>()
     private val resolveFailuresByExecution = mutableMapOf<String, MutableMap<PostId, ResolveFailureRecord>>()
     private val queryPreparation = UnifiedQueryPreparation(
@@ -267,7 +266,7 @@ class SearchCoordinator(
             onPartial = onPartial?.let { publish ->
                 { partial ->
                     fileMirrors.learn(partial.items)
-                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses), folded = partial.folded))
+                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses)))
                 }
             },
         )
@@ -279,7 +278,7 @@ class SearchCoordinator(
                 unifiedFailureMessage(statuses), next)
         }
         if (!listing) listed(result.items)
-        return base.found(result.items, statuses, next, result.folded)
+        return base.found(result.items, statuses, next)
     }
 
     private suspend fun executeSourceInitial(base: SearchContinuation, mode: QueryMode.Source, listing: Boolean): SearchExecutionResult {
@@ -332,7 +331,7 @@ class SearchCoordinator(
             )
         }
         listed(result.items)
-        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)), result.folded)
+        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)))
     }
 
     private suspend fun retrySingleSource(base: SearchContinuation, source: SourceKey): SearchPageResult = runCatchingExceptionsPreservingCancellation {
@@ -390,7 +389,7 @@ class SearchCoordinator(
         val next = continuation.accept(result, pageable)
         val gone = pageable - registry.availableSources()
         return SearchPageResult.Success(continuation.executionKey, result.items, statuses,
-            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)), result.folded)
+            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)))
     }
 
     private suspend fun executeSourcePage(continuation: SearchContinuation, source: SourceKey): SearchPageResult {
@@ -420,8 +419,7 @@ class SearchCoordinator(
         posts: List<Post>,
         statuses: List<SourceRunStatus>,
         next: SearchContinuation = this,
-        folded: List<Post> = emptyList(),
-    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next, folded = folded)
+    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next)
 
     private fun SearchContinuation.ended() = copy(cursor = cursor.copy(pageTokens = emptyMap()))
 
@@ -471,13 +469,13 @@ class SearchCoordinator(
         tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.getCount(source, it) }
 
     fun tagNamesSeries(source: SourceKey, tag: String): Boolean? =
-        tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.namesSeries(source, it) }
+        tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.kind(source, it) }?.let { it == TagKind.SERIES }
 
     suspend fun fetchTagVideoCounts(source: SourceKey, tags: List<String>): Map<String, Int?> =
-        tagCounts.fetch(source, tags, withSeriesTypes = true)
+        tagCounts.fetch(source, tags, withKinds = true)
 
     suspend fun fetchSearchTermCounts(source: SourceKey, terms: List<SearchTerm>): Map<SearchTerm, Int?> =
-        searchTermCounts.fetch(source, terms)
+        tagCounts.fetchTerms(source, terms)
 
     suspend fun resolveNhentaiGalleryById(galleryId: String): Post? {
         val id = galleryId.trim().takeIf { it.isNotBlank() && it.all(Char::isDigit) } ?: return null

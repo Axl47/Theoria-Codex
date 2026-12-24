@@ -16,6 +16,11 @@ import com.theoriacodex.app.diagnostics.noteMediaDemand
 import java.io.File
 import java.io.IOException
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +40,13 @@ import org.robolectric.shadows.ShadowSystemClock
 @Config(application = Application::class)
 class FeedPreviewPrepareTest {
     private val application = RuntimeEnvironment.getApplication()
-    private val infrastructure = VideoPlaybackInfrastructure(application)
+    private val asked = AtomicInteger()
+    private val abandoned = AtomicInteger()
+    private val calls = object : EventListener() {
+        override fun requestHeadersEnd(call: Call, request: Request) { asked.incrementAndGet() }
+        override fun canceled(call: Call) { abandoned.incrementAndGet() }
+    }
+    private val infrastructure = VideoPlaybackInfrastructure(application, OkHttpClient.Builder().eventListener(calls).build())
     private val feed = infrastructure.feedPreviewPlayerPool
     private val movieBytes = application.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
     private val tempFiles = mutableListOf<File>()
@@ -57,6 +68,20 @@ class FeedPreviewPrepareTest {
         assertEquals(1, moving.preparedCount())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FEED_PREVIEW_PREPARE_SPACING_MS))
         assertEquals(2, moving.preparedCount())
+    }
+
+    @Test
+    fun `a card that leaves before its video starts gives up its request at once (ADR 0270)`() {
+        StreamFixtureServer(mapOf("/slow.mp4" to FixtureRoute.Stall)).use { server ->
+            val lease = feed.acquire("${server.base}/slow.mp4", STREAM_FIXTURE_HEADERS, paced = false)
+            awaitCondition(lease.player) { asked.get() == 1 }
+            assertEquals(0, abandoned.get())
+
+            feed.recycle(lease, retainBinding = true)
+
+            awaitCondition(lease.player) { abandoned.get() == 1 }
+            assertEquals(Player.STATE_IDLE, lease.player.playbackState)
+        }
     }
 
     @Test
@@ -256,6 +281,22 @@ class FeedPreviewPrepareTest {
     }
 
     @Test
+    fun `a player taken from a card that left before its video started serves the next card (ADR 0270)`() {
+        val first = feed.acquire(fixtureFile("left_first.mov"), emptyMap(), paced = false)
+        awaitReady(first.player)
+        feed.recycle(first, retainBinding = true)
+        val passing = feed.acquire(fixtureFile("left_passing.mov"), emptyMap(), paced = false)
+        feed.recycle(passing, retainBinding = true)
+        val nextPath = fixtureFile("left_next.mov")
+
+        val next = feed.acquire(nextPath, emptyMap(), paced = false)
+
+        assertSame(first.player, next.player)
+        awaitReady(next.player)
+        assertEquals(nextPath, next.player.currentMediaItem?.localConfiguration?.uri?.path)
+    }
+
+    @Test
     fun `an outgoing error that arrives across a warm rebind recovers and prepares the replacement without failing it (ADR 0264)`() {
         val first = feed.acquire(fixtureFile("race_first.mov"), emptyMap(), paced = false)
         awaitReady(first.player)
@@ -270,9 +311,6 @@ class FeedPreviewPrepareTest {
 
         val seen = MediaTimings.log.snapshot().toSet()
         val secondPath = fixtureFile("race_second.mov")
-        val initialSecond = feed.acquire(secondPath, emptyMap(), paced = false)
-        assertSame(first.player, initialSecond.player)
-        feed.recycle(initialSecond, retainBinding = true)
         val second = feed.acquire(secondPath, emptyMap(), paced = false)
         assertSame(first.player, second.player)
         val recoveredRef = MediaDebugRef("feed-prepare-test", "recovered-race")

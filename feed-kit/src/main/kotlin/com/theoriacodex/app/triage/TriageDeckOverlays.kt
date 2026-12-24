@@ -90,13 +90,17 @@ internal fun BoxScope.TriageConfirmation(notice: TriageNotice?) {
 fun noticeLabel(notice: TriageNotice): String? = when (val decision = notice.decision) {
     is TriageDecision.Liked -> if (notice.failed) "Couldn't like" else "Liked"
     is TriageDecision.Saved -> if (notice.failed) "Couldn't save" else "Saved to ${decision.codexName}"
-    is TriageDecision.Hid -> if (notice.failed) "Couldn't hide" else "Hid ${tagLabel(decision.tag)}"
+    is TriageDecision.Hid -> if (notice.failed) "Couldn't hide" else "Hid ${decision.target.label}"
     is TriageDecision.Removed -> if (notice.failed) "Couldn't remove" else "Removed"
     is TriageDecision.Kept -> "Kept"
     is TriageDecision.Skipped -> null
 }
 
-internal fun tagLabel(tag: String): String = tag.replace('_', ' ')
+internal val HideTarget.label: String
+    get() = when (this) {
+        is HideTarget.Tag -> tag.replace('_', ' ')
+        is HideTarget.Creator -> creator.displayName
+    }
 
 private fun noticeAlignment(decision: TriageDecision): Alignment = when (decision) {
     is TriageDecision.Liked, is TriageDecision.Kept -> Alignment.CenterEnd

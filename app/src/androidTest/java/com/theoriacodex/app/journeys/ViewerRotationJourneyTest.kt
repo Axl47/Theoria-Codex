@@ -4,9 +4,9 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.provider.Settings
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import com.theoriacodex.app.testing.captureFromDevice
 import com.theoriacodex.domain.model.Post
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -54,7 +54,7 @@ class ViewerRotationJourneyTest : AppJourneyFixture() {
         val rotate = compose.onNodeWithContentDescription("Rotate to landscape")
         waitFor("rotate is offered") { rotateButtons() == 1 }
         compose.waitForIdle()
-        val settled = rotate.captureToImage().toPixelMap()
+        val settled = rotate.captureFromDevice().toPixelMap()
 
         scenario.onActivity { it.viewerPictureInPictureActive = true }
         waitFor("picture-in-picture hides the controls") { rotateButtons() == 0 }
@@ -64,7 +64,7 @@ class ViewerRotationJourneyTest : AppJourneyFixture() {
             var frames = 0
             while (rotateButtons() == 0 && frames++ < MAX_FRAMES) compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeByFrame()
-            val returning = rotate.captureToImage().toPixelMap()
+            val returning = rotate.captureFromDevice().toPixelMap()
             val changed = (0 until settled.width).sumOf { x ->
                 (0 until settled.height).count { y -> abs(settled[x, y].red - returning[x, y].red) > PIXEL_CHANGE }
             }

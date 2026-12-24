@@ -1,6 +1,7 @@
 package com.theoriacodex.app.checks
 
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertFalse
@@ -12,7 +13,7 @@ class CreatorCheckDueTest {
     private val now = 10 * day
     private fun follow(checkedAt: Long?, attemptedAt: Long?) =
         FollowedCreator(CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1"), "m1")
-            .copy(checkedAtEpochMs = checkedAt, attemptedAtEpochMs = attemptedAt)
+            .copy(marks = NewPostMarks(checkedAtEpochMs = checkedAt), attemptedAtEpochMs = attemptedAt)
 
     @Test fun `a skipped creator whose last request was a recent failed attempt waits two days like a successful check (ADR 0250)`() {
         assertFalse(creatorCheckDue(follow(checkedAt = 3 * day, attemptedAt = now - day), setOf("m1"), now))

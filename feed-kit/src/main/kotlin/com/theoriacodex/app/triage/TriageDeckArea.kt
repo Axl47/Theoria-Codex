@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,6 +60,7 @@ import com.theoriacodex.app.ui.components.CollectTargetsState
 import com.theoriacodex.app.ui.components.FeedPostCard
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.viewer.ViewerReturnCard
+import com.theoriacodex.data.repository.identityKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -76,10 +78,10 @@ internal fun TriageDeckArea(
 ) {
     val post = checkNotNull(state.current)
     val suggestions = rememberTriageSuggestions(listOfNotNull(post, state.next), query)
-    val targets = rememberTriageTargets(post, suggestions[post.id], query, deck)
+    val targets = rememberTriageTargets(post, suggestions[post.id], query, deck, creatorFeed = if (deck.ofCreator) state.posts else emptyList())
     val drag = remember(post.id) { TriageDrag() }
     val saveState = remember(post.id) { CollectTargetsState<SaveTarget>() }
-    val hideState = remember(post.id) { CollectTargetsState<String>() }
+    val hideState = remember(post.id) { CollectTargetsState<HideTarget>() }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val onDecide by rememberUpdatedState { choice: TriageChoice, card: PostId ->
@@ -121,7 +123,7 @@ internal fun TriageDeckArea(
     }
 }
 
-private class ReleasedOn(val save: SaveTarget?, val hide: String?) {
+private class ReleasedOn(val save: SaveTarget?, val hide: HideTarget?) {
     suspend fun choice(direction: SwipeDirection, post: Post, suggestions: SaveSuggestionsByPost, removes: Boolean): TriageChoice? {
         val saveTarget = if (direction != SwipeDirection.Up) null else when (save) {
             SaveTarget.New, SaveTarget.More -> null
@@ -135,7 +137,7 @@ private class ReleasedOn(val save: SaveTarget?, val hide: String?) {
 private fun TriageDeckCallbacks.saveElsewhere(post: Post, target: SaveTarget?) =
     if (target == SaveTarget.New) onNewCodex(post) else onOpenSavePicker(post)
 
-internal class TriageTargets(val save: List<CollectTarget<SaveTarget>>, val hide: List<CollectTarget<String>>)
+internal class TriageTargets(val save: List<CollectTarget<SaveTarget>>, val hide: List<CollectTarget<HideTarget>>)
 
 @Composable
 private fun rememberTriageTargets(
@@ -143,20 +145,23 @@ private fun rememberTriageTargets(
     suggestions: SaveSuggestions?,
     query: Query?,
     deck: TriageDeck,
+    creatorFeed: List<Post>,
 ): TriageTargets {
-    val hidden by deck.hiddenTags.collectAsStateWithLifecycle(emptySet())
+    val hidden by deck.hidden.collectAsStateWithLifecycle(HideRules())
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
-    val candidates = remember(post, affinity, hidden, query) {
-        val skipped = query?.let { it.includeTags + it.excludeTags }.orEmpty() +
-            hidden.filter { it.source == post.id.source }.map(HiddenTag::tag)
-        hideCandidates(post, affinity, skipped)
-    }
+    val candidates = remember(post, affinity, hidden, query, creatorFeed) { hideTargets(post, affinity, hidden, query, creatorFeed) }
     return remember(suggestions, candidates) {
         TriageTargets(
             save = suggestions?.let { loaded -> saveMenuTargets(loaded.targets) { it } }.orEmpty(),
-            hide = candidates.map { tag -> CollectTarget(tag, tagLabel(tag), CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), tag) },
+            hide = candidates.map(::hideMenuTarget),
         )
     }
+}
+
+private fun hideMenuTarget(target: HideTarget): CollectTarget<HideTarget> = when (target) {
+    is HideTarget.Tag -> CollectTarget(target.tag, target.label, CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), target)
+    is HideTarget.Creator ->
+        CollectTarget("creator:${target.creator.identityKey()}", target.label, CollectTargetVisual.Icon(Icons.Outlined.PersonOff), target)
 }
 
 @Composable
@@ -251,17 +256,16 @@ private fun triageActions(
     },
     CustomAccessibilityAction("New Codex") { onSaveElsewhere(SaveTarget.New); true },
     CustomAccessibilityAction("Choose Codex") { onSaveElsewhere(SaveTarget.More); true },
-    targets.hide.firstOrNull()?.payload?.let { tag ->
-        CustomAccessibilityAction("Hide ${tagLabel(tag)}") { onDecide(TriageChoice.Hide(tag)); true }
-    },
-)
+) + targets.hide.map(CollectTarget<HideTarget>::payload).filterIndexed { index, target -> index == 0 || target is HideTarget.Creator }.map { target ->
+    CustomAccessibilityAction("Hide ${target.label}") { onDecide(TriageChoice.Hide(target)); true }
+}
 
 @Composable
 internal fun TriageDragOverlays(
     drag: TriageDrag,
     targets: TriageTargets,
     saveState: CollectTargetsState<SaveTarget>,
-    hideState: CollectTargetsState<String>,
+    hideState: CollectTargetsState<HideTarget>,
     thresholds: SwipeThresholds,
     removes: Boolean,
 ) {
@@ -292,7 +296,7 @@ private fun BoxScope.VerticalEdgeHint(
     drag: TriageDrag,
     targets: TriageTargets,
     saveState: CollectTargetsState<SaveTarget>,
-    hideState: CollectTargetsState<String>,
+    hideState: CollectTargetsState<HideTarget>,
 ) {
     val fade = Modifier.graphicsLayer { alpha = progress() }
     val pointer = { drag.rowPointer }

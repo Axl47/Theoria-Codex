@@ -1,23 +1,10 @@
 package com.theoriacodex.app.search.state
 
-import com.theoriacodex.domain.model.keepingListingDataOf
 import com.theoriacodex.domain.model.Post
 
 fun SearchUiState.withResolvedPosts(queryHash: String, posts: List<Post>): SearchUiState {
     if (query.appliedQueryHash != queryHash) return this
-    val replacements = posts.associateBy(Post::id)
-    if (replacements.isEmpty()) return this
-    var changed = false
-    val updated = content.results.map { post ->
-        replacements[post.id]?.keepingListingDataOf(post)?.also { replacement ->
-            if (replacement != post) changed = true
-        } ?: post
-    }
-    if (!changed) return this
-    return copy(
-        content = content.copy(
-            results = updated,
-            displayVersion = content.displayVersion + 1,
-        ),
-    )
+    val cards = content.cards.refreshedBy(posts)
+    if (cards == content.cards) return this
+    return copy(content = content.copy(cards = cards, displayVersion = content.displayVersion + 1))
 }

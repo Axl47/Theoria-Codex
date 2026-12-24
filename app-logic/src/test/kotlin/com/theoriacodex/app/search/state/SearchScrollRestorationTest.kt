@@ -1,6 +1,7 @@
 package com.theoriacodex.app.search.state
 
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -51,7 +52,7 @@ class SearchScrollRestorationTest {
         canLoadMore: Boolean = true,
         error: SearchErrorUiState? = null,
     ) = SearchUiState(restoration = request, content = SearchContentUiState(
-        results = List(loaded) { post(it) }, hasExecutedSearch = true, canLoadMore = canLoadMore, error = error,
+        cards = FeedCards(List(loaded) { post(it) }), hasExecutedSearch = true, canLoadMore = canLoadMore, error = error,
     ))
 
     private fun SearchUiState.step(visibilityDecided: Boolean = true, presented: Int = 40, wasShowingPosts: Boolean = false, wasAtTop: Boolean = false) =
