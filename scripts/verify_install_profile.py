@@ -15,9 +15,9 @@ import zlib
 PROFILE = "assets/art-profile/baseline.prof"
 S_FORMAT = b"pro\x00015\x00"
 DEX_FILES, CLASSES = 0, 2
-# The committed rules name about 9,400 classes, of which R8 leaves about 3,000. Far fewer means the rules were
-# written for other code, or were not translated to R8's names.
-MINIMUM_CLASSES = 1_500
+# The app's own profile and its libraries' cover about 8,300 classes; the libraries' alone cover about 3,000. Fewer
+# than this means the app's rules are missing, name other code, or were not translated to R8's names.
+MINIMUM_CLASSES = 6_000
 
 
 def sections(profile: bytes) -> dict[int, bytes]:
@@ -49,6 +49,8 @@ def class_count(section: bytes) -> int:
         _dex, classes = struct.unpack_from("<HH", section, offset)
         total += classes
         offset += 4 + 2 * classes
+    if offset != len(section):
+        raise ValueError(f"{PROFILE} is damaged: its class list is cut short")
     return total
 
 

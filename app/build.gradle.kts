@@ -492,6 +492,10 @@ androidComponents {
             dexMetadata.set(compiled.flatMap { it.dexMetadataDirectory })
         }
         variant.sources.assets?.addGeneratedSourceDirectory(embedProfile, EmbedInstallProfileTask::assets)
+        // The generator writes the app's own profile for `release`; without it the others would only get the libraries'.
+        if (variant.buildType != "release") {
+            variant.sources.baselineProfiles?.addStaticSourceDirectory("src/release/generated/baselineProfiles")
+        }
     }
     // Baseline Profile otherwise derives measurement builds from these two. Personal ones would be
     // debug-signed production-ID copies of an export source; acceptance ones would inherit its update feed.

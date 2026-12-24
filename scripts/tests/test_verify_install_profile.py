@@ -17,12 +17,12 @@ SPEC.loader.exec_module(checker)
 DEX = {"classes.dex": b"dex one", "classes2.dex": b"dex two"}
 
 
-def profile(checksums, classes=2_000):
+def profile(checksums, classes=8_000, listed=None):
     names = b"".join(
         struct.pack("<IIIH", checksum, 10, 10, len(name)) + name.encode() for name, checksum in checksums.items())
     contents = {
         checker.DEX_FILES: struct.pack("<H", len(checksums)) + names,
-        checker.CLASSES: struct.pack("<HH", 0, classes) + bytes(2 * classes),
+        checker.CLASSES: struct.pack("<HH", 0, classes) + bytes(2 * (classes if listed is None else listed)),
     }
     header, body = b"", b""
     start = 12 + 16 * len(contents)
@@ -65,6 +65,7 @@ class VerifyInstallProfileTest(unittest.TestCase):
         self.assert_refused(None, "is missing")
         self.assert_refused(b"pro\x00010\x00" + bytes(40), "not in the format")
         self.assert_refused(profile(self.matching)[:40], "is damaged")
+        self.assert_refused(profile(self.matching, listed=0), "is damaged")
         self.assert_refused(profile({}), "covers no code")
 
     def test_refuses_a_profile_whose_rules_no_longer_name_the_apps_classes_adr_0357(self):

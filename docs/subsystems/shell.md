@@ -141,8 +141,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   (`UpdateTargetOwner.tidy`). [0204](../adr/0204-update-feed-and-download-rules.md)
 - The updater shows one dialog at a time, and a visit that arrived through a link, shared picture or notification
   never gets the automatic prompt. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
-- An update runs compiled from its first launch: its APK carries the install profile, checked against the code before
-  release. Benchmark builds carry none. [0357](../adr/0357-updates-compile-at-install-from-a-profile-inside-the-apk.md)
+- Android compiles an update while installing it, from a profile inside the APK that is checked against the code
+  before release. Benchmark builds carry none. [0357](../adr/0357-updates-compile-at-install-from-a-profile-inside-the-apk.md)
 
 ### App lock
 
