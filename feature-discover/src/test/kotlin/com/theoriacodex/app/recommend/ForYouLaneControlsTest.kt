@@ -7,7 +7,9 @@ import com.theoriacodex.data.repository.ForYouLaneDials
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -151,5 +154,31 @@ class ForYouLaneControlsTest {
         assertEquals("Couldn't save", owner.messages.first())
         assertFalse(owner.softened("b"))
         assertEquals(listOf("a", "b", "c"), owner.labels)
+    }
+
+    @Test fun `hiding a creator takes their cards out of every lane and keeps the lanes, the plan and Undo (ADR 0089)`() {
+        val owner = owner()
+        val mika = CreatorProfile(SourceKey.PIXIV, "Mika", "7", uploadsQuery = "7")
+        val byMika = owner.posts.first { it.id != owner.current.id }
+        owner.top.remember(byMika.copy(creatorProfiles = listOf(mika)))
+        owner.skip(1)
+        owner.synchronize(deckEnvironment(hidingCreator(mika)))
+
+        assertFalse(byMika.id in owner.posts.map(Post::id))
+        assertNotEquals(byMika.id, owner.current.id)
+        assertEquals(listOf("a", "b", "c"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+        assertEquals(1, engine.builds)
+        assertTrue(owner.top.deck.state.value.last != null)
+
+        owner.synchronize(deckEnvironment())
+        assertTrue(byMika.id in owner.posts.map(Post::id))
+    }
+
+    @Test fun `hiding a booru artist takes the lane of their tag until they are unhidden (ADR 0089)`() {
+        val owner = owner(deckEnvironment(hidingCreator(CreatorProfile(DECK_SOURCE, "b", "b", uploadsQuery = "b"))))
+        assertEquals(listOf("a", "c"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+
+        owner.synchronize(deckEnvironment())
+        assertEquals(listOf("a", "c", "b"), owner.state.value.lanes.map(ForYouLaneChoice::label))
     }
 }
