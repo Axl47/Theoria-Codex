@@ -10,7 +10,9 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.width
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
@@ -151,6 +153,22 @@ class NavigationHostTest {
             shadowOf(Looper.getMainLooper()).idle()
         }
         assertEquals(1, host.depth)
+    }
+
+    @Test fun `a screen on its way out takes no touches (ADR 0350)`() {
+        show()
+        step { host.open(Kind.SETTINGS) }
+        val settings = host.currentId
+        dragUp(settings)
+        compose.waitForIdle()
+        val left = screens.lists.getValue(settings).firstVisibleItemIndex
+        assertTrue(left > 0)
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread(host::back)
+        compose.mainClock.advanceTimeBy(100)
+        dragUp(settings)
+        assertEquals(left, screens.lists.getValue(settings).firstVisibleItemIndex)
+        assertTrue(settings in screens.drawn)
     }
 
     @Test fun `a cancelled gesture pops nothing, on a screen, a Viewer and a Codex`() {
@@ -377,6 +395,12 @@ class NavigationHostTest {
             compose.runOnIdle { dispatcher.dispatchOnBackProgressed(BackEventCompat(it * 400f, 400f, it, BackEventCompat.EDGE_LEFT)) }
             compose.mainClock.advanceTimeBy(48)
         }
+    }
+
+    private fun dragUp(id: String) = compose.onNodeWithTag("list-$id").performTouchInput {
+        down(Offset(10f, height * 0.8f))
+        repeat(10) { moveBy(Offset(0f, -height * 0.05f), 4) }
+        up()
     }
 
     private fun pressBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }

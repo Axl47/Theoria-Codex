@@ -8,7 +8,7 @@ import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.backstack.rememberAppBackStack
 
 internal enum class Kind(val screen: AppScreen) {
-    HOME(AppScreen.Home), SETTINGS(AppScreen.Settings), SEARCH(AppScreen.BranchSearch()), CREATOR(AppScreen.CreatorProfile),
+    HOME(AppScreen.Home), SETTINGS(AppScreen.Settings()), SEARCH(AppScreen.BranchSearch()), CREATOR(AppScreen.CreatorProfile),
     VIEWER(AppScreen.Viewer), CODEX(AppScreen.CodexDetail("codex")),
 }
 

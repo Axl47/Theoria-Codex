@@ -1,5 +1,6 @@
 package com.theoriacodex.app.imagelookup
 
+import com.theoriacodex.app.settings.SettingsLink
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -121,7 +122,7 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
         },
         onPictureTags = {
             owner.dismiss()
-            shell.openSettings(SettingsPage.PICTURE_TAGS)
+            shell.openSettings(SettingsLink(SettingsPage.PICTURE_TAGS))
         },
     )
 }

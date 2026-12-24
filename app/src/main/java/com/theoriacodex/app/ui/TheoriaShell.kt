@@ -64,16 +64,13 @@ import com.theoriacodex.app.search.SearchViewModel
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.codex.SearchSaveMemory
-import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsViewModel
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.source.parseExternalCreatorDeepLink
 import com.theoriacodex.app.TheoriaApplication
 import com.theoriacodex.app.settings.SettingsDiagnosticsEntry
-import com.theoriacodex.app.statistics.STATS_SHARE_MAX_BYTES
 import com.theoriacodex.app.statistics.StatsShareFile
 import com.theoriacodex.app.statistics.encodeStatsShare
-import com.theoriacodex.app.statistics.parseStatsShare
 import com.theoriacodex.app.statistics.statisticsPostKey
 import com.theoriacodex.app.source.SharedPostFix
 import com.theoriacodex.app.source.SiteChecks
@@ -153,6 +150,8 @@ internal class HomeNavigation(
     private val scope: CoroutineScope,
 ) {
     var homeTabRoute by homeTabRoute
+
+    val place: String get() = placeOf(backStack.current, pagerState.targetPage)
 
     fun showTab(destination: TopLevelDestination) {
         homeTabRoute = destination.route
@@ -306,6 +305,8 @@ internal class TheoriaShell(
     val transfers: LibraryTransferTools,
     val owners: ShellOwners,
     val codexImportLauncher: ActivityResultLauncher<Array<String>>,
+    val compareStats: () -> Unit,
+    val statsComparisons: StatsComparisons,
     val routes: RouteOwners,
     val navigation: HomeNavigation,
     val pendingSave: PendingCodexSave,
@@ -513,15 +514,6 @@ internal class TheoriaShell(
     private fun statsDocument(file: StatsShareFile) =
         ExportDocument("Theoria stats", file.year?.let { "theoria-stats-$it.json" } ?: "theoria-stats.json", encodeStatsShare(file))
 
-    suspend fun readStatsFile(document: String): StatsShareFile? {
-        val file = runCatchingPreservingCancellation {
-            readBoundedTextDocument(STATS_SHARE_MAX_BYTES) { appContext.contentResolver.openInputStream(document.toUri()) }
-                ?.let { raw -> withContext(Dispatchers.Default) { parseStatsShare(raw) } }
-        }.onFailure { Diagnostics.report("stats-share", "Could not read a stats file", it) }.getOrNull()
-        if (file == null) toast("That isn't a Theoria stats file")
-        return file
-    }
-
     private suspend fun shareDiagnosticsReport(report: String) {
         if (!shareExportDocument(diagnosticsDocument(report), "text/plain", "Share diagnostics")) toast("Could not share the report")
     }
@@ -605,7 +597,7 @@ internal class TheoriaShell(
             val unaddedHost = unaddedBooruPostHost(url, customSites)
             if (unaddedHost != null) {
                 container.customSites.requestSetup(unaddedHost, linkAfterSetup = url)
-                owners.settings.onAction(SettingsAction.OpenCustomSites)
+                openSites()
             } else {
                 toast("Unsupported URL format")
             }
@@ -632,9 +624,9 @@ internal class TheoriaShell(
             when (sharedPostFix(deepLink.source, error)) {
                 SharedPostFix.ADD_KEY -> {
                     container.customSites.requestKeyEntry(deepLink.source.id)
-                    owners.settings.onAction(SettingsAction.OpenCustomSites)
+                    openSites()
                 }
-                SharedPostFix.OPEN_SITES -> owners.settings.onAction(SettingsAction.OpenCustomSites)
+                SharedPostFix.OPEN_SITES -> openSites()
                 SharedPostFix.VERIFY -> owners.siteChecks.open(deepLink.source) { scope.launch { openExternalPost(deepLink) } }
                 null -> Unit
             }
@@ -696,16 +688,17 @@ internal class TheoriaShell(
         }
     }
 
-    suspend fun openStatisticsPost(postId: PostId) {
-        openSinglePostViewer("stats:${statisticsPostKey(postId)}") {
+    suspend fun openStatisticsPost(postId: PostId, canNavigate: () -> Boolean) {
+        openSinglePostViewer("stats:${statisticsPostKey(postId)}", canNavigate = canNavigate) {
             data.codexRepository.getPost(postId) ?: viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.RECENTS)
         }
     }
 
-    suspend fun openStatisticsPosts(postIds: List<PostId>, startIndex: Int) {
+    suspend fun openStatisticsPosts(postIds: List<PostId>, startIndex: Int, canNavigate: () -> Boolean) {
         val targetId = postIds.getOrNull(startIndex) ?: postIds.firstOrNull() ?: return
         val targetPost = data.codexRepository.getPost(targetId)
             ?: runCatchingPreservingCancellation { viewerRouteWorkflow.resolvePost(targetId, ViewerStreamSource.RECENTS) }.getOrNull()
+        if (!canNavigate()) return
         if (targetPost == null) {
             snackbarHostState.showSnackbar("This post could not be opened. Try again.")
             return
@@ -717,7 +710,7 @@ internal class TheoriaShell(
             }
         }
         val selected = posts.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
-        openViewerSession("$STATS_LIST_QUERY_HASH_PREFIX${statisticsPostKey(targetId)}", posts, startIndex = selected)
+        openViewerSession("$STATS_LIST_QUERY_HASH_PREFIX${statisticsPostKey(targetId)}", posts, startIndex = selected, canNavigate = canNavigate)
     }
 
     suspend fun previewStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {
@@ -748,6 +741,7 @@ internal fun rememberTheoriaShell(
     val codexImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) ShellDeliveries(appShellOwner, owners.codexImports).openPicked(uri.toString())
     }
+    val statsComparisons = viewModel { StatsComparisons() }
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val likeTargets = owners.postMutations.likeTargets.collectAsStateWithLifecycle()
     val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
@@ -757,10 +751,11 @@ internal fun rememberTheoriaShell(
     val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
     val overlays = remember { ShellOverlays() }
     val navigation = remember(backStack, pagerState) { HomeNavigation(backStack, homeTabRoute, pagerState, scope) }
-    return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, navigation) {
+    val compareStats = rememberStatsFilePicker(appContext, statsComparisons) { navigation.place }
+    return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, statsComparisons, navigation) {
         TheoriaShell(
             container, viewerSessions, appShellOwner, appContext, scope, snackbarHostState, registry, transfers, owners,
-            codexImportLauncher, routes, navigation, pendingSave, overlays, savedSearches, likeTargets, pendingCreatorProfile,
+            codexImportLauncher, compareStats, statsComparisons, routes, navigation, pendingSave, overlays, savedSearches, likeTargets, pendingCreatorProfile,
         )
     }
 }

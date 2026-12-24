@@ -69,7 +69,7 @@ internal fun ShellOwnerHosts(shell: TheoriaShell) {
     }
     CodexImportHost(owners.codexImports, snackbarHostState) { host ->
         shell.container.customSites.requestSetup(host)
-        owners.settings.onAction(SettingsAction.OpenCustomSites)
+        shell.openSites()
     }
 }
 
@@ -218,6 +218,7 @@ internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val owners = shell.owners
     val codexCollection = codexCollectionOwner(shell.data)
+    StatsComparisonEffect(shell)
     CollectRouteEffects(owners.follows.messages) { message -> shell.toast(message) }
     CollectRouteEffects(owners.settings.effects) { effect ->
         when (effect) {
@@ -229,7 +230,7 @@ internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
             ).show()
             SettingsEffect.ShowChangelog -> shell.appShellOwner.openWhatsNew(shell.updates.updater)
             SettingsEffect.ThumbnailCacheCleared -> codexCollection.thumbnailCacheCleared()
-            SettingsEffect.NavigateToSettings -> shell.showSettingsRoute()
+            SettingsEffect.OpenSites -> shell.openSites()
         }
     }
 }

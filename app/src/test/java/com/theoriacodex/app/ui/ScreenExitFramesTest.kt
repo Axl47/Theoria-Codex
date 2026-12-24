@@ -95,7 +95,7 @@ class ScreenExitFramesTest {
             }
         }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.push(AppScreen.Settings) }
+        compose.runOnIdle { navigation.push(AppScreen.Settings()) }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         return navigation

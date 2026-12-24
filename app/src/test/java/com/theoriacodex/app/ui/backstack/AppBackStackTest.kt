@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui.backstack
 
+import com.theoriacodex.app.settings.SettingsLink
+import com.theoriacodex.app.settings.SettingsPage
 import android.app.Application
 import com.theoriacodex.app.series.ExtensionsSubpage
 import com.theoriacodex.app.series.SeriesPageLink
@@ -24,7 +26,7 @@ class AppBackStackTest {
 
     @Test fun `Home never leaves, and every closed screen not yet released is released once (ADR 0350)`() {
         assertFalse(stack.pop())
-        stack.push(AppScreen.Settings)
+        stack.push(AppScreen.Settings())
         val settings = stack.current.id
         stack.push(AppScreen.Viewer)
         val viewer = stack.current.id
@@ -64,7 +66,10 @@ class AppBackStackTest {
     @Test fun `a list saved by an earlier release loads every screen (ADR 0350)`() {
         val everything = listOf(
             AppScreen.Home,
-            AppScreen.Settings,
+            AppScreen.Settings(),
+            AppScreen.Settings(SettingsLink(SettingsPage.SITES, search = "key")),
+            AppScreen.BuiltInSite(SourceKey.PIXIV),
+            AppScreen.SiteForm,
             AppScreen.Extensions(ExtensionsSubpage.REPOS, addRepo = "https://repo.example"),
             AppScreen.Series(
                 SeriesId(source, "/manga/1"), entry = "/ch/2", shared = SharedEntryFocus("/ch/2", 2f, 3, 4), link = SeriesPageLink("https://web.example"),
@@ -79,10 +84,10 @@ class AppBackStackTest {
         )
         val restored = decodeBackStack(SAVED)
         assertEquals(everything, restored.map { it.screen })
-        assertEquals(AppScreen.serializer().descriptor.getElementDescriptor(1).elementsCount, everything.size)
+        assertEquals(AppScreen.serializer().descriptor.getElementDescriptor(1).elementsCount, everything.distinctBy { it::class }.size)
         assertEquals(2, restored.last().revision)
         assertEquals(EntryMarks("cat", "tag:cat", "danbooru\ncat", listOf("danbooru\ndog"), true, true, true), restored.last().marks)
-        assertEquals(restored[9].id, restored.last().searchOrigin)
+        assertEquals(restored[12].id, restored.last().searchOrigin)
         val again = decodeBackStack(encodeBackStack(restored))
         assertEquals(restored.map { listOf(it.id, it.screen, it.revision, it.marks) }, again.map { listOf(it.id, it.screen, it.revision, it.marks) })
     }
@@ -92,7 +97,7 @@ class AppBackStackTest {
         val home = """{"id":"1","screen":{"type":"home"}}"""
         val settings = """{"id":"2","screen":{"type":"settings","new":1},"later":true}"""
         val viewer = """{"id":"4","screen":{"type":"viewer"}}"""
-        assertEquals(listOf(AppScreen.Home, AppScreen.Settings), kinds("""[$home,$settings,{"id":"3","screen":{"type":"gone"}},$viewer]"""))
+        assertEquals(listOf(AppScreen.Home, AppScreen.Settings()), kinds("""[$home,$settings,{"id":"3","screen":{"type":"gone"}},$viewer]"""))
         assertEquals(listOf(AppScreen.Home), kinds("""[$home,{"id":"3","screen":{"type":"series","source":"no such site","address":"/1"}}]"""))
         listOf(null, "", "[]", "{}", "{", "[$settings]", "[$home,$home]").forEach { assertEquals(it, listOf(AppScreen.Home), kinds(it)) }
     }
@@ -103,6 +108,9 @@ class AppBackStackTest {
         val source = SourceKey.parseOrThrow("custom_mihon_1")
         const val SAVED = """[{"id":"0","screen":{"type":"home"}},""" +
             """{"id":"1","screen":{"type":"settings"}},""" +
+            """{"id":"1a","screen":{"type":"settings","link":{"page":"SITES","search":"key"}}},""" +
+            """{"id":"1b","screen":{"type":"built-in-site","source":"PIXIV"}},""" +
+            """{"id":"1c","screen":{"type":"site-form"}},""" +
             """{"id":"2","screen":{"type":"extensions","page":"REPOS","addRepo":"https://repo.example"}},""" +
             """{"id":"3","screen":{"type":"series","source":"custom_mihon_1","address":"/manga/1","entry":"/ch/2","sharedEntry":"/ch/2",""" +
             """"sharedNumber":2.0,"sharedPage":3,"sharedAt":4,"linked":true,"linkWeb":"https://web.example"}},""" +

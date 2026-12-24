@@ -185,13 +185,19 @@ internal fun TheoriaShell.openRecentSection(
     }
 }
 
-internal suspend fun TheoriaShell.openSinglePostViewer(queryHash: String, initialMediaIndex: Int = 0, load: suspend () -> Post?) {
+internal suspend fun TheoriaShell.openSinglePostViewer(
+    queryHash: String,
+    initialMediaIndex: Int = 0,
+    canNavigate: () -> Boolean = { true },
+    load: suspend () -> Post?,
+) {
     val post = runCatchingPreservingCancellation { load() }.getOrNull()
+    if (!canNavigate()) return
     if (post == null) {
         snackbarHostState.showSnackbar("This post could not be opened. Try again.")
         return
     }
-    openViewerSession(queryHash, listOf(post), initialMediaIndex)
+    openViewerSession(queryHash, listOf(post), initialMediaIndex, canNavigate = canNavigate)
 }
 
 internal suspend fun TheoriaShell.openViewerSession(
@@ -199,8 +205,10 @@ internal suspend fun TheoriaShell.openViewerSession(
     posts: List<Post>,
     initialMediaIndex: Int = 0,
     startIndex: Int = 0,
+    canNavigate: () -> Boolean = { true },
 ) {
     data.fileMirrors.learn(posts)
+    if (!canNavigate()) return
     if (backStack.current.screen == AppScreen.Viewer) {
         routes.viewer.current?.clearSession(retainPresentation = true)
         viewerSessions.clear()
@@ -213,5 +221,5 @@ internal suspend fun TheoriaShell.openViewerSession(
         liveSearchBinding = false,
         initialMediaIndices = posts.getOrNull(selected)?.let { current -> mapOf(current.id to initialMediaIndex) }.orEmpty(),
     )
-    launchViewer(session, saveContext = true, singleTop = false)
+    launchViewer(session, saveContext = true, singleTop = false, canNavigate = canNavigate)
 }

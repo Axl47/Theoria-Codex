@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui.backstack
 
+import com.theoriacodex.app.settings.SettingsPage
+import com.theoriacodex.app.settings.SettingsLink
 import com.theoriacodex.app.series.ExtensionsSubpage
 import com.theoriacodex.app.series.SeriesPageLink
 import com.theoriacodex.app.series.SharedEntryFocus
@@ -50,7 +52,17 @@ internal sealed interface AppScreen {
 
     @Serializable
     @SerialName("settings")
-    data object Settings : AppScreen
+    data class Settings(val link: SettingsLink = SettingsLink()) : AppScreen {
+        constructor(page: SettingsPage) : this(SettingsLink(page))
+    }
+
+    @Serializable
+    @SerialName("built-in-site")
+    data class BuiltInSite(@Serializable(with = SourceKeySerializer::class) val source: SourceKey) : AppScreen
+
+    @Serializable
+    @SerialName("site-form")
+    data object SiteForm : AppScreen
 
     @Serializable
     @SerialName("extensions")
@@ -99,3 +111,16 @@ internal sealed interface AppScreen {
         val request get() = TriageRequest(source, feedKey, removesAlsoIn?.let(TriageMode::RemoveFromCodex) ?: TriageMode.Browse)
     }
 }
+
+internal val AppScreen.showsSites: Boolean
+    get() = this is AppScreen.BuiltInSite || this == AppScreen.SiteForm || (this as? AppScreen.Settings)?.link?.page == SettingsPage.SITES
+
+internal val AppScreen.showsSettings: Boolean get() = this is AppScreen.Settings || showsSites
+
+private fun AppScreen.sharesVisitWith(below: AppScreen): Boolean = when (this) {
+    is AppScreen.Extensions -> addRepo == null && below is AppScreen.Extensions
+    else -> showsSites && below.showsSites
+}
+
+internal val BackStackEntry.visitStart: BackStackEntry
+    get() = generateSequence(this) { entry -> entry.below?.takeIf { entry.screen.sharesVisitWith(it.screen) } }.last()

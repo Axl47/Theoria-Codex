@@ -15,8 +15,7 @@ Settings:
 
 - Settings shows current values beside their names. Controls and Downloads open pages. A short choice opens a
   sheet over the page that owns it. Local search shares the global setting definitions, keywords and actions.
-- Back from the entry page (`closesFrom`) closes Settings. Sharing and comparing from Stats return there, including
-  the open Wrapped recap if present. Direct links from Search return to Search. Other child pages return home.
+- Back from any page returns to the page or screen that opened it, with the open Wrapped recap still showing on Stats.
 - The updates section follows Viewing. Check for updates remains available on every build because it checks followed
   series, creators and saved searches (ADR 0250). Only builds with extensions offer automatic removal of finished chapter and episode downloads
   and show Extensions under Sources (ADR 0221).
@@ -27,9 +26,8 @@ Settings:
   settings, whatever the interval: once the permission is refused repeatedly, Android stops showing its prompt, and
   the system settings are the only way back. Whether the app may notify is read again every time Settings resumes, so
   returning from the system settings updates the row.
-- Compare opens the system file picker once each time the Compare page is entered without a file, with the originating
-  page kept behind the picker. A readable stats file opens the comparison; a cancelled pick or an unreadable file goes
-  back as Back would.
+- Compare opens the system file picker over the current page. A readable stats file opens the comparison; a cancelled
+  pick or an unreadable file changes nothing.
 - The Storage page shows its own cache controls only when the library transfer tools, which include cache controls,
   are absent.
 
@@ -51,7 +49,7 @@ normalization means changing it for both the chips and the supplied counts.
 ## Applies to
 
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SettingsScreen.kt`: `SettingsScreen`,
-  `SettingsHomeGroups`, `StatsFilePicker`, `FallbackCacheControls`
+  `SettingsHomeGroups`, `FallbackCacheControls`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroup.kt`: `SeriesSettingsGroup`,
   `notificationSettingsOpener`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/DownloadPreferencesSection.kt`: `SettingsChoiceSheet`

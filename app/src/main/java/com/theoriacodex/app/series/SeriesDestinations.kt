@@ -1,5 +1,9 @@
 package com.theoriacodex.app.series
 
+import com.theoriacodex.app.ui.onTop
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.visitStart
+import com.theoriacodex.app.ui.rememberVisitOwner
 import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.backstack.BackStackEntry
 import com.theoriacodex.app.ui.LeaveWhenOnTop
@@ -106,24 +110,37 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
 }
 
 @Composable
-internal fun ExtensionsDestination(shell: TheoriaShell, screen: AppScreen.Extensions) {
+internal fun ExtensionsDestination(shell: TheoriaShell, entry: BackStackEntry, screen: AppScreen.Extensions) {
     val series = shell.container.series ?: return
-    val viewModel = viewModel {
-        ExtensionsViewModel(series.extensions, series.repos, screen.page, initialRepoUrl = screen.addRepo, entryExtension = screen.extension, savedState = createSavedStateHandle())
+    val viewModel = viewModel(rememberVisitOwner(entry)) {
+        val visit = entry.visitStart.screen as AppScreen.Extensions
+        ExtensionsViewModel(series.extensions, series.repos, initialRepoUrl = visit.addRepo, savedState = createSavedStateHandle())
     }
-    val missing = remember(series) {
+    val missing = remember(series, entry.id) {
         MissingExtensionsActions(
             missing = { MissingSeriesViewModel(series.repository, series.sources, series.extensions.revision) },
             switchSource = shell.switchSources(series),
-            onOpenSeries = { id -> shell.backStack.push(AppScreen.Series(id)) },
+            onOpenSeries = { id -> shell.backStack.onTop(entry) { push(AppScreen.Series(id)) } },
         )
     }
     ExtensionsScreen(
         viewModel,
-        onBack = { shell.backStack.pop() },
+        onBack = { shell.backStack.onTop(entry) { pop() } },
+        page = ExtensionsPage(screen.page, screen.extension),
+        onOpen = { page -> shell.backStack.onTop(entry) { openExtensionsPage(page.subpage, page.extension) } },
+        onTop = shell.backStack.current.id == entry.id,
+        gone = { LeaveMissingExtension(shell.backStack, entry) },
         missing = missing,
         onShareRepo = shell::shareRepo,
     )
+}
+
+@Composable
+private fun LeaveMissingExtension(stack: AppBackStack, entry: BackStackEntry) {
+    LaunchedEffect(stack.current.id) {
+        if (stack.current.id != entry.id) return@LaunchedEffect
+        if (entry.below?.screen is AppScreen.Extensions) stack.pop() else stack.replaceTop(AppScreen.Extensions())
+    }
 }
 
 private fun TheoriaShell.switchSourceViewModel(

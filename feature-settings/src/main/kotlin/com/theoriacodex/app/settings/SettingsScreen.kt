@@ -1,10 +1,7 @@
 package com.theoriacodex.app.settings
 
+import com.theoriacodex.data.repository.SettingToggles
 import androidx.activity.compose.BackHandler
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.animation.AnimatedContent
-import com.theoriacodex.app.ui.motion.depthTransform
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,9 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,9 +45,7 @@ import com.theoriacodex.app.ui.components.NameEntryDialog
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.app.ui.components.ActionMenuSheet
 import com.theoriacodex.data.repository.SettingDestinations
-import com.theoriacodex.data.repository.SettingToggles
 import com.theoriacodex.data.storage.CorruptionRecovery
-import kotlinx.coroutines.launch
 import com.theoriacodex.app.ui.components.SettingsHeader
 import com.theoriacodex.app.ui.components.SettingsGroup
 import com.theoriacodex.app.ui.components.SettingsRowDivider
@@ -66,53 +58,36 @@ private val STORAGE_TOGGLES = listOf(SettingToggles.KeepMediaOffline, SettingTog
 fun SettingsScreen(
     state: SettingsUiState,
     onAction: (SettingsAction) -> Unit,
+    link: SettingsLink = SettingsLink(),
     statistics: StatisticsSummary = StatisticsSummary(),
     wrapped: StatsWrappedEntry = StatsWrappedEntry(),
     host: SettingsHost = SettingsHost(),
 ) {
-    val openHome = { if (state.page == host.closesFrom) host.onClose() else onAction(SettingsAction.OpenPage(SettingsPage.HOME)) }
-    var query by rememberSaveable { mutableStateOf(state.initialSearch) }
+    var sheet by rememberSaveable { mutableStateOf(link.sheet) }
     val openPost = rememberPostOpener(host.statsActions.openPost)
-    val choosingStatsFile = state.page == SettingsPage.STATS_COMPARE && state.statsComparison == null
-    StatsFilePicker(choosingStatsFile, host.statsActions, onAction, openHome)
-    BackHandler(enabled = state.page != SettingsPage.HOME, onBack = openHome)
-    AnimatedContent(
-        targetState = when {
-            !choosingStatsFile -> state.page
-            state.returnToStats -> SettingsPage.STATS
-            else -> SettingsPage.HOME
-        },
-        transitionSpec = { depthTransform(forward = targetState != SettingsPage.HOME) },
-        label = "Settings page",
-    ) { page ->
-        val activeStatistics = statistics.takeIf { it.profileId == state.activeProfile.profileId }
-            ?: StatisticsSummary(profileId = state.activeProfile.profileId)
-        when (page) {
-            SettingsPage.HOME -> SettingsHome(state, activeStatistics, onAction, query, { query = it }, host)
-            SettingsPage.CONTROLS -> ControlsPage(state, onAction, openHome)
-            SettingsPage.DOWNLOADS -> DownloadsPage(state, onAction, openHome)
-            SettingsPage.SITES -> host.sites?.page?.invoke(
-                openHome,
-                BuiltInAccounts(
-                    summary = { builtInAccountSummary(it, state.accounts) },
-                    controls = { BuiltInAccountControls(it, state.accounts, onAction) },
-                ),
-            )
-            SettingsPage.STORAGE -> StoragePage(state, onAction, host.storageTools, openHome)
-            SettingsPage.BACKUP -> host.backup?.let { BackupPage(it, openHome) }
-            SettingsPage.STATS -> StatsScreen(activeStatistics, openPost, openHome, wrapped, host.statsActions, state.openWrapped, onAction)
-            SettingsPage.STATS_SHARE -> StatsSharePage(state, statistics.profiles, wrapped, host.statsActions, openPost, openHome)
-            SettingsPage.STATS_COMPARE -> state.statsComparison?.let { theirs ->
-                StatsComparePage(theirs, state, activeStatistics, wrapped, host.statsActions, openPost) {
-                    onAction(SettingsAction.SetStatsComparison(null))
-                    if (host.closesFrom == SettingsPage.STATS_COMPARE) host.onClose()
-                }
-            }
-            SettingsPage.DIAGNOSTICS -> host.diagnostics?.let { DiagnosticsPage(it, openHome) }
-            SettingsPage.PICTURE_TAGS -> host.pictures?.page?.invoke(openHome)
+    val activeStatistics = statistics.takeIf { it.profileId == state.activeProfile.profileId }
+        ?: StatisticsSummary(profileId = state.activeProfile.profileId)
+    val onBack = host.onClose
+    when (link.page) {
+        SettingsPage.HOME -> SettingsHome(state, activeStatistics, onAction, link.search, { sheet = it }, host)
+        SettingsPage.CONTROLS -> ControlsPage(state, onAction, onBack)
+        SettingsPage.DOWNLOADS -> DownloadsPage(state, onAction, { sheet = SettingsSheet.DOWNLOAD_QUALITY }, onBack)
+        SettingsPage.SITES -> host.sites?.page?.invoke(builtInAccounts(state.accounts, onAction))
+        SettingsPage.STORAGE -> StoragePage(state, onAction, host.storageTools, onBack)
+        SettingsPage.BACKUP -> host.backup?.let { BackupPage(it, onBack) }
+        SettingsPage.STATS -> StatsScreen(
+            activeStatistics, openPost, onBack, wrapped, host.statsActions,
+            onShare = { year -> host.onOpen(SettingsLink(SettingsPage.STATS_SHARE, shareYear = year)) },
+            onCompare = host.onCompareStats,
+        )
+        SettingsPage.STATS_SHARE -> StatsSharePage(link.shareYear, state, statistics.profiles, wrapped, host.statsActions, openPost, onBack)
+        SettingsPage.STATS_COMPARE -> host.comparedStats?.let { theirs ->
+            StatsComparePage(theirs, state, activeStatistics, wrapped, host.statsActions, openPost, onBack)
         }
+        SettingsPage.DIAGNOSTICS -> host.diagnostics?.let { DiagnosticsPage(it, onBack) }
+        SettingsPage.PICTURE_TAGS -> host.pictures?.page?.invoke(onBack)
     }
-    SettingsChoiceSheet(state, onAction)
+    sheet?.let { SettingsChoiceSheet(it, state, onAction) { sheet = null } }
     ProfileDeleteDialog(state, onAction)
 }
 
@@ -121,21 +96,22 @@ private fun SettingsHome(
     state: SettingsUiState,
     statistics: StatisticsSummary,
     onAction: (SettingsAction) -> Unit,
-    query: String?,
-    onQuery: (String?) -> Unit,
+    initialSearch: String?,
+    onSheet: (SettingsSheet) -> Unit,
     host: SettingsHost,
 ) {
+    var query by rememberSaveable { mutableStateOf(initialSearch) }
     var profileMenu by rememberSaveable { mutableStateOf(false) }
     var showAddProfile by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<RecommendationProfile?>(null) }
-    val closeSearch = if (state.initialSearch == null) ({ onQuery(null) }) else host.onClose
+    val closeSearch = if (initialSearch == null) ({ query = null }) else host.onClose
     BackHandler(enabled = query != null, onBack = closeSearch)
     SettingsPageColumn {
         if (query != null) {
-            SettingsSearchField(query, onQuery, closeSearch)
+            SettingsSearchField(query.orEmpty(), { query = it }, closeSearch)
         } else {
             SettingsHeader(SettingDestinations.Home.title, onBack = host.onClose) {
-                IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Search, "Search settings") }
+                IconButton(onClick = { query = "" }) { Icon(Icons.Default.Search, "Search settings") }
             }
         }
         if (query.isNullOrBlank()) {
@@ -145,12 +121,12 @@ private fun SettingsHome(
                 SettingsRow(
                     SettingDestinations.Stats.title, icon = Icons.Default.BarChart,
                     value = statistics.totalForegroundMs.takeIf { it > 0 }?.let(::formatStatsDuration),
-                    onClick = { onAction(SettingsAction.OpenPage(SettingsPage.STATS)) },
+                    onClick = { host.onOpen(SettingsLink(SettingsPage.STATS)) },
                 )
             }
-            host.SettingsHomeGroups(state, onAction)
+            host.SettingsHomeGroups(state, onAction, onSheet)
         } else {
-            host.SettingsSearchResults(query, state, onAction) { profileMenu = true }
+            host.SettingsSearchResults(query.orEmpty(), state, onAction, onSheet) { profileMenu = true }
         }
     }
     if (showAddProfile) {
@@ -189,8 +165,8 @@ internal fun ProfileRow(state: SettingsUiState, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun SettingsHost.SettingsHomeGroups(state: SettingsUiState, onAction: (SettingsAction) -> Unit) {
-    val open = { page: SettingsPage -> onAction(SettingsAction.OpenPage(page)) }
+private fun SettingsHost.SettingsHomeGroups(state: SettingsUiState, onAction: (SettingsAction) -> Unit, onSheet: (SettingsSheet) -> Unit) {
+    val open = { page: SettingsPage -> onOpen(SettingsLink(page)) }
     SettingsGroup("Sources") {
         if (sites != null) {
             SettingsRow(
@@ -214,7 +190,7 @@ private fun SettingsHost.SettingsHomeGroups(state: SettingsUiState, onAction: (S
             })
         }
     }
-    SeriesSettingsGroup(state, series != null, onAction)
+    SeriesSettingsGroup(state, series != null, onAction) { onSheet(SettingsSheet.SERIES_UPDATES) }
     StorageSettingsGroup(state, open)
     SettingsGroup("App") {
         appLock?.let {
@@ -294,26 +270,6 @@ private fun ProfileMenuSheet(
         ) {
             onDismiss()
             onAction(SettingsAction.RequestRemoveProfile(state.activeProfile.profileId))
-        }
-    }
-}
-
-@Composable
-private fun StatsFilePicker(choosing: Boolean, statsActions: StatsActions, onAction: (SettingsAction) -> Unit, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val currentOnBack by rememberUpdatedState(onBack)
-    var launched by rememberSaveable { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        launched = false
-        scope.launch {
-            val file = uri?.let { statsActions.readFile(it.toString()) }
-            if (file != null) onAction(SettingsAction.SetStatsComparison(file)) else currentOnBack()
-        }
-    }
-    LaunchedEffect(choosing) {
-        if (choosing && !launched) {
-            launched = true
-            picker.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
         }
     }
 }

@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.visitStart
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -40,6 +43,8 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.ViewModelStoreProvider
@@ -172,18 +177,30 @@ internal fun TheoriaScreenHost(
             remember(stores) { ViewModelStoreNavEntryDecorator(stores) },
             remember(stack) { CoveredDecorator(stack) },
         ),
-    ) { entry -> NavEntry(entry, entry.id, metadata { put(EntryKey, entry) }) { ScreenFrame(stack, entry, sharedScope) { content(entry) } } }
+    ) { entry -> NavEntry(entry, entry.id, metadata { put(EntryKey, entry) }) {
+        ScreenFrame(stack, entry, sharedScope, Modifier.touchedOnlyOnTop(stack, entry)) { content(entry) }
+    } }
     val scenes = rememberSceneState(entries, listOf(SinglePaneSceneStrategy())) { stack.pop() }
     val gesture = rememberNavigationEventState(scenes)
     CloseScreenOnBack(stack, scenes, gesture)
-    NavDisplay(
-        scenes,
-        gesture,
-        modifier,
-        transitionSpec = { screenEnter() togetherWith screenExit() },
-        popTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
-        predictivePopTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
-    )
+    CompositionLocalProvider(LocalScreenStores provides stores) {
+        NavDisplay(
+            scenes,
+            gesture,
+            modifier,
+            transitionSpec = { screenEnter() togetherWith screenExit() },
+            popTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
+            predictivePopTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
+        )
+    }
+}
+
+private val LocalScreenStores = staticCompositionLocalOf<ViewModelStoreProvider> { error("Screens are drawn by TheoriaScreenHost") }
+
+@Composable
+internal fun rememberVisitOwner(entry: BackStackEntry): ViewModelStoreOwner {
+    val start = remember(entry) { entry.visitStart }
+    return rememberViewModelStoreOwner(start.id, LocalScreenStores.current, savedStateRegistryOwner = start.savedState)
 }
 
 @Composable
@@ -213,8 +230,17 @@ private class CoveredDecorator(stack: AppBackStack) : NavEntryDecorator<BackStac
     },
 )
 
+private fun Modifier.touchedOnlyOnTop(stack: AppBackStack, entry: BackStackEntry): Modifier = pointerInput(stack, entry.id) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (stack.current.id != entry.id) event.changes.forEach { it.consume() }
+        }
+    }
+}
+
 @Composable
-private fun ScreenFrame(stack: AppBackStack, entry: BackStackEntry, sharedScope: SharedTransitionScope, content: @Composable () -> Unit) {
+private fun ScreenFrame(stack: AppBackStack, entry: BackStackEntry, sharedScope: SharedTransitionScope, touches: Modifier, content: @Composable () -> Unit) {
     val inset = Modifier.padding(screenBottomInsets.asPaddingValues())
     val background = Modifier.background(MaterialTheme.colorScheme.background)
     when (val screen = entry.screen) {
@@ -222,15 +248,15 @@ private fun ScreenFrame(stack: AppBackStack, entry: BackStackEntry, sharedScope:
             val covered = remember(stack, entry) { { stack.covers(entry.id) } }
             CompositionLocalProvider(LocalViewerEntryId provides entry.id, LocalViewerCovered provides covered) {
                 ViewerReturnLifetime(LocalNavAnimatedContentScope.current) { stack.current.screen != AppScreen.Viewer && !entry.isTrailLevel() }
-                Box(inset, propagateMinConstraints = true) { content() }
+                Box(touches.then(inset), propagateMinConstraints = true) { content() }
             }
         }
         is AppScreen.CodexDetail -> {
             BackHandler { stack.backFrom(entry.id) }
-            Box(Modifier.fillMaxSize().codexMorph(screen.codexId, rememberCodexMorph(sharedScope)).then(background).then(inset)) { content() }
+            Box(touches.fillMaxSize().codexMorph(screen.codexId, rememberCodexMorph(sharedScope)).then(background).then(inset)) { content() }
         }
-        AppScreen.Home -> Box(Modifier.fillMaxSize().then(background), propagateMinConstraints = true) { content() }
-        else -> Box(Modifier.fillMaxSize().then(background).then(inset), propagateMinConstraints = true) { content() }
+        AppScreen.Home -> Box(touches.fillMaxSize().then(background), propagateMinConstraints = true) { content() }
+        else -> Box(touches.fillMaxSize().then(background).then(inset), propagateMinConstraints = true) { content() }
     }
 }
 

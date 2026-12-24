@@ -33,6 +33,11 @@
 
 ### Fixed
 
+- Back in Settings, Sites and Extensions always returns to the page you came from. It used to skip to the Settings or Extensions home from some pages.
+- Undo for a removed site still works after you open another site and come back.
+- A cancelled or unreadable file under Compare stats leaves you on the page you were on.
+- Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
+- Closing a post after unlocking the app returns it to its card again.
 - A saved search opened from the Inbox still shows as saved in Search when it was saved with another sort, and saving it again no longer adds a second one.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
