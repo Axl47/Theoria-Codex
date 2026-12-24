@@ -241,7 +241,7 @@ class UpdateInterleavingTest {
             updater = AppUpdater(
                 context = context,
                 feedClient = harness.feed,
-                downloadManager = ApkDownloadManager(context, LEGACY_APK, harness.transport, io = io, move = ::publish),
+                downloadManager = ApkDownloadManager(context, harness.transport, io = io, move = ::publish),
                 validator = validator,
                 stateStore = harness.store,
                 scope = process,

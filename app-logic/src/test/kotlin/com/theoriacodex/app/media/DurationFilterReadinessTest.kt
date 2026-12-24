@@ -27,7 +27,6 @@ class DurationFilterReadinessTest {
             ),
         )
 
-        assertEquals(2, readiness.candidateCount)
         assertEquals(1, readiness.pendingCount)
         assertTrue(readiness.isResolving)
     }
@@ -66,7 +65,7 @@ class DurationFilterReadinessTest {
 
     @Test
     fun `a few remaining lookups do not hold back the next page (ADR 0069)`() {
-        assertEquals(false, DurationFilterReadiness(pendingCount = 8, candidateCount = 40).blocksPaging)
-        assertEquals(true, DurationFilterReadiness(pendingCount = 9, candidateCount = 40).blocksPaging)
+        assertEquals(false, DurationFilterReadiness(pendingCount = 8).blocksPaging)
+        assertEquals(true, DurationFilterReadiness(pendingCount = 9).blocksPaging)
     }
 }

@@ -32,6 +32,7 @@ import com.theoriacodex.app.media.MediaDurationAcquisitionEngine
 import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.OfflineAwareCacheRepository
 import com.theoriacodex.app.media.OfflineMediaCoordinator
+import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.downloadablePages
 import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.media.validateOfflineMediaFile
@@ -179,7 +180,7 @@ class JourneyAppContainer(
         registry, accounts.availableSources,
     )
     override val updates = UpdateDependencies(
-        AppUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
+        AppUpdater(appContext, feed, ApkDownloadManager(appContext),
             ApkUpdateValidator(appContext), updateState, scope = ownerScope),
         updaterEnabled,
     )
@@ -206,7 +207,8 @@ class JourneyAppContainer(
     override val workflows = WorkflowDependencies(
         com.theoriacodex.app.codex.CodexCleaningService(content),
         LikesCodexSyncService(content, content, content, canonicalizePost = offline::withoutOfflineLocations),
-        CodexTransferService(content, content, data.cacheRepository, registry, canonicalizePost = offline::withoutOfflineLocations),
+        CodexTransferService(content, content, data.cacheRepository, registry, canonicalizePost = offline::withoutOfflineLocations,
+            keepOffline = { codexId, posts -> offline.keepOffline(codexOfflineOwner(codexId), posts) }),
         profileDeletion = ProfileDeletionService(settings, content,
             storageDirectory.resolve("pending_profile_deletion.json"), profileWriteGuard,
             removeProfileStatistics = {
@@ -253,7 +255,7 @@ class JourneyAppContainer(
         try {
             data.flushPendingWrites()
             features.mediaDurationCoordinator.close()
-            tags.close()
+            tags.flush()
             ownerJob.cancelAndJoin()
             try {
                 settings.close()
