@@ -23,6 +23,7 @@ import com.theoriacodex.app.ui.navigation.TrailOutcome
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerBlocker
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.channelDeadline
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -101,6 +102,13 @@ class ViewerUpNextTest {
         assertTrue("moved $largest of ${before - steps.last()} px in one frame: $steps", largest < (before - steps.last()) / 2)
         assertTrue(steps.last() < before)
         compose.onNodeWithTag(VIEWER_UP_NEXT_TAG).assertDoesNotExist()
+    }
+
+    @Test fun `the chip stays while the Viewer is paused or covered, so it does not come and go with the screen (ADR 0260)`() {
+        queue.add(feed[2])
+        show()
+        compose.runOnIdle { owner.onAction(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true)) }
+        compose.onNodeWithTag(VIEWER_UP_NEXT_TAG).assertTextEquals("Up next · 1")
     }
 
     @Test fun `a chapter being read shows no chip, because a series does not own the queue (ADR 0260)`() {
