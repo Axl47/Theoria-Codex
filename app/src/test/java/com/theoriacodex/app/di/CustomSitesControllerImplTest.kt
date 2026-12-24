@@ -224,6 +224,16 @@ class CustomSitesControllerImplTest {
     }
 
     @Test
+    fun `a link that led to setup gives way to a newer site waiting for the save (ADR 0243)`() = runTest {
+        val graph = graph()
+        graph.controller.requestSetup("https://other.example", probe = false)
+
+        graph.controller.add(draft().copy(linkAfterSetup = "https://booru.example/index.php?page=post&s=view&id=7"))
+
+        assertNull(graph.controller.linkAfterSetup.value)
+    }
+
+    @Test
     fun `adding a site, changing its keys and a passing re-test each lift its down mark`() = runTest {
         val graph = graph()
         val markDown = { outages.record("https://booru.example/posts.json", HostOutageKind.CHALLENGE) }

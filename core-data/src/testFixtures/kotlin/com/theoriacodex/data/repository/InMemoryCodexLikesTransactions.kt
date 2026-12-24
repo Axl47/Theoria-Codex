@@ -41,28 +41,20 @@ class InMemoryCodexLikesTransactions(
         check(!ProfileLibraryIds.isSmartCodex(codexId)) { "A Smart Codex holds no items" }
         val codex = codices.ensureCodex(codexId, name)
         val uniquePosts = posts.distinctBy(Post::id)
-        val before = codices.observeCodexItems(codex.codexId).first().map { it.postId }.toSet()
         val newPosts = uniquePosts.filter { codices.getPost(it.id) == null }.mapTo(mutableSetOf(), Post::id)
         uniquePosts.forEach { post -> codices.addItem(codex.codexId, post) }
         return CodexBulkImportResult(
             codex = codex,
             acceptedPosts = uniquePosts.size,
-            insertedMemberships = uniquePosts.count { post -> post.id !in before },
             newPosts = newPosts,
         )
     }
 
-    override suspend fun reorderCodices(codexIdsInOrder: List<String>): CodexBulkReorderResult {
+    override suspend fun reorderCodices(codexIdsInOrder: List<String>) {
         val current = codices.observeCodices().first()
-        val resolved = CodexLikesPolicy.resolveCompleteCodexOrder(current, codexIdsInOrder)
-            ?: return CodexBulkReorderResult(applied = false, movedCodices = 0)
-        val originalIndices = current.mapIndexed { index, codex -> codex.codexId to index }.toMap()
+        val resolved = CodexLikesPolicy.resolveCompleteCodexOrder(current, codexIdsInOrder) ?: return
         val store = checkNotNull(codices as? InMemoryCodexRepository) { "Reordering needs an InMemoryCodexRepository" }
         resolved.forEachIndexed { index, codex -> store.reorderCodex(codex.codexId, index) }
-        return CodexBulkReorderResult(
-            applied = true,
-            movedCodices = resolved.count { codex -> originalIndices[codex.codexId] != resolved.indexOf(codex) },
-        )
     }
 
     override suspend fun toggleLikeAndSyncSystemCodex(
@@ -72,13 +64,9 @@ class InMemoryCodexLikesTransactions(
         post: Post,
         tags: List<String>,
         eligibleAutomaticCodexIds: Set<String>,
-    ): CodexLikeSyncResult {
-        if (CodexLikesPolicy.normalizeProfileId(profileId).isBlank()) return CodexLikeSyncResult(nowLiked = false, membershipChanged = false)
+    ): Boolean {
+        if (CodexLikesPolicy.normalizeProfileId(profileId).isBlank()) return false
         val codex = codices.observeCodex(systemCodexId).first() ?: codices.ensureCodex(systemCodexId, systemCodexName)
-        val before = codices.observeCodexItems(codex.codexId).first().any { it.postId == post.id }
-        val automaticMembershipsBefore = eligibleAutomaticCodexIds.associateWith { automaticCodexId ->
-            codices.observeCodexItems(automaticCodexId).first().any { item -> item.postId == post.id }
-        }
         val nowLiked = likes.toggleLike(profileId, post.id, tags)
         if (nowLiked) {
             codices.addItem(codex.codexId, post)
@@ -94,40 +82,22 @@ class InMemoryCodexLikesTransactions(
         } else {
             codices.removeItems(codex.codexId, setOf(post.id))
         }
-        val after = codices.observeCodexItems(codex.codexId).first().any { it.postId == post.id }
-        val automaticMembershipsAdded = if (nowLiked) {
-            eligibleAutomaticCodexIds.count { automaticCodexId ->
-                automaticMembershipsBefore[automaticCodexId] == false &&
-                    codices.observeCodexItems(automaticCodexId).first().any { item -> item.postId == post.id }
-            }
-        } else {
-            0
-        }
-        return CodexLikeSyncResult(
-            nowLiked = nowLiked,
-            membershipChanged = before != after,
-            automaticMembershipsAdded = automaticMembershipsAdded,
-        )
+        return nowLiked
     }
 
     override suspend fun clearLikesAndLikedMemberships(
         profileId: String,
         systemCodexId: String,
-    ): CodexLikesClearResult {
+    ): ClearedLikesSnapshot? {
         val likedIds = likes.observeLikedPostIds(profileId).first()
         val removedLikes = likes.observeLikes(profileId).first()
         val memberships = codices.observeCodexItems(systemCodexId).first().filter { it.postId in likedIds }
         val posts = codices.observeCodexPosts(systemCodexId, CodexSortMode.NEWEST_SAVED).first().filter { it.id in likedIds }
-        val before = codices.observeCodexItems(systemCodexId).first().map { it.postId }.toSet()
         likes.clearLikes(profileId)
         likedIds.forEach { postId ->
             codices.removeItems(systemCodexId, setOf(postId))
         }
-        return CodexLikesClearResult(
-            clearedLikes = likedIds.size,
-            removedMemberships = likedIds.count(before::contains),
-            undo = ClearedLikesSnapshot(memberships, posts, removedLikes).takeIf { removedLikes.isNotEmpty() },
-        )
+        return ClearedLikesSnapshot(memberships, posts, removedLikes).takeIf { removedLikes.isNotEmpty() }
     }
 
     override suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot) {

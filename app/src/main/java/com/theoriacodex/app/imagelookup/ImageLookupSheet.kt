@@ -59,7 +59,6 @@ import com.theoriacodex.app.ui.components.PostThumbnail
 import com.theoriacodex.app.ui.openSettings
 import com.theoriacodex.app.ui.openViewerSession
 import com.theoriacodex.app.vision.PictureResult
-import com.theoriacodex.app.ui.deliveries
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTermGroup
@@ -69,12 +68,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal fun imageLookupOmniboxEntry(): OmniboxEntry =
-    OmniboxEntry.Action(OmniboxKind.IMAGE_SEARCH, "Search by image", keywords = listOf("image", "picture", "photo")) { IncomingImages.requestPick() }
+    OmniboxEntry.Action(OmniboxKind.IMAGE_SEARCH, "Search by image", keywords = listOf("image", "picture", "photo")) { ImagePicks.requestPick() }
 
 @Composable
-internal fun ImageLookupHost(shell: TheoriaShell) {
+internal fun imageLookupOwner(shell: TheoriaShell): ImageLookupViewModel {
     val pictures = shell.container.pictures
-    val owner = viewModel(key = "image-lookup") {
+    return viewModel(key = "image-lookup") {
         ImageLookupViewModel(
             read = { picture -> readIncomingPicture(shell.appContext, picture) },
             analyse = { picture -> pictures?.tagger?.analyzePicture(picture) ?: PictureResult.Unavailable },
@@ -84,10 +83,11 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
             modelId = { pictures?.tagger?.modelId },
         )
     }
-    val offered by IncomingImages.offered.collectAsStateWithLifecycle()
-    LaunchedEffect(offered) {
-        offered?.takeIf(IncomingImages::take)?.let { shell.deliveries.present(it, owner) }
-    }
+}
+
+@Composable
+internal fun ImageLookupHost(shell: TheoriaShell) {
+    val owner = imageLookupOwner(shell)
     val profileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     var lookedUpFor by remember { mutableStateOf(profileId) }
     LaunchedEffect(profileId) {
