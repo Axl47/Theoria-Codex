@@ -20,6 +20,7 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
+import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -354,6 +355,29 @@ class SearchComposerModelTest {
 
         assertEquals("mika", save(listOf(other)).suggestedName)
         assertEquals("Evening", save(listOf(other, evening)).suggestedName)
+    }
+
+    @Test fun `a search the Inbox opened newest first is still its saved search, until its terms or sort change (ADR 0152)`() {
+        val ran = searched(pixiv).let { it.copy(query = it.query.copy(applied = it.query.applied.copy(sort = SortMode.NEWEST))) }
+        val top = RecentSearchEntry(ran.query.applied.copy(sort = SortMode.TOP), "old", 1L)
+        val evening = SavedSearchEntry("evening", "Evening", top, 1L)
+        var saved: RecentSearchEntry? = null
+        fun composer(state: SearchUiState) = composerSavedSearches(state, listOf(evening), { _, search -> saved = search }, { _, _ -> }, {}, {})
+
+        val opened = ran.copy(inboxOpenedSearches = setOf(evening.id))
+        val save = composer(opened).action as ComposerSavedSearchAction.Save
+        save.onSave("Evenings")
+        assertEquals(true, composer(opened).isCurrent(evening))
+        assertEquals("Evening", save.suggestedName)
+        assertEquals(top, saved)
+
+        assertEquals(false, composer(ran).isCurrent(evening))
+        val random = opened.copy(query = opened.query.copy(applied = opened.query.applied.copy(sort = SortMode.RANDOM)))
+        assertEquals(false, composer(random).isCurrent(evening))
+
+        val newest = SavedSearchEntry("newest", "Newest evening", top.copy(query = ran.query.applied), 2L)
+        val both = composerSavedSearches(opened, listOf(evening, newest), { _, _ -> }, { _, _ -> }, {}, {})
+        assertEquals(listOf(false, true), listOf(evening, newest).map(both::isCurrent))
     }
 
     @Test fun `opening or playing a saved search closes the composer before it, updating one closes it after`() {

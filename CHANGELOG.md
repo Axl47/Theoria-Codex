@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- A saved search opened from the Inbox still shows as saved in Search when it was saved with another sort, and saving it again no longer adds a second one.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
