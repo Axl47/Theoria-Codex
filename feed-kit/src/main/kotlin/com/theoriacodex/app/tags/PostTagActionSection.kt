@@ -206,7 +206,7 @@ private fun ScrollToKeyEffect(key: Any, listState: LazyListState, keyIndex: Lazy
 @Composable
 private fun FilterOnTopEffect(enabled: Boolean, text: String, listState: LazyListState, keyIndex: LazyListKeyIndex) {
     LaunchedEffect(enabled, text) {
-        if (enabled) snapshotFlow { listState.layoutInfo.viewportSize }.collect { keyIndex.indexOf(TAG_FILTER_KEY)?.let { listState.scrollToItem(it) } }
+        if (enabled) snapshotFlow { listState.layoutInfo.viewportSize }.collect { keyIndex.indexOf(TAG_FILTER_KEY)?.let { listState.requestScrollToItem(it) } }
     }
 }
 
