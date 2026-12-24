@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -65,7 +64,6 @@ fun FollowedCreatorsSheet(owner: CreatorFollowsViewModel, onDismiss: () -> Unit,
     LaunchedEffect(owner) { owner.refreshIfStale(System.currentTimeMillis()) }
     TheoriaBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = null,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
