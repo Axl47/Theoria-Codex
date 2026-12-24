@@ -37,7 +37,7 @@ data class RateLimit(val untilEpochMs: Long, val coversSubdomains: Boolean)
 
 data class RefusedRequest(val url: String, val userAgent: String)
 
-class HostUnavailableException(val host: String, val kind: HostOutageKind) : IOException(kind.userMessage)
+class HostUnavailableException(val host: String, val kind: HostOutageKind, val retryAfterMs: Long? = null) : IOException(kind.userMessage)
 
 class HostOutageTracker(
     private val clock: () -> Long = System::currentTimeMillis,
@@ -60,6 +60,10 @@ class HostOutageTracker(
     private val firstDnsMiss = ConcurrentHashMap<String, Long>()
 
     private val longestRateLimitMs = maxOf(outageMs, MAX_RATE_LIMIT_MS)
+
+    private val refusedMedia = object : LinkedHashMap<String, Unit>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, Unit>) = size > REFUSED_MEDIA_KEPT
+    }
 
     fun ensureAvailable(url: String) {
         val host = hostKey(url) ?: return
@@ -123,6 +127,8 @@ class HostOutageTracker(
             }
             record(url, kind, holdMs = holdMs, coversSubdomains = owned)
         }
+
+    fun isFirstRefusal(mediaUrl: String): Boolean = synchronized(refusedMedia) { refusedMedia.put(mediaUrl, Unit) == null }
 
     fun rateLimits(): Map<String, RateLimit> {
         val now = clock()
@@ -240,6 +246,7 @@ class HostOutageTracker(
         private const val LIFT_CHECK_MS = 5_000L
         private const val DNS_MISS_WINDOW_MS = 2 * 60 * 1000L
         private const val PASS_BUFFER = 16
+        private const val REFUSED_MEDIA_KEPT = 512
 
         fun normalizeHost(host: String): String = host.lowercase(Locale.ROOT).removePrefix("www.")
 

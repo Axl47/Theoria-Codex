@@ -109,7 +109,7 @@ Adding a custom site:
 - A 429 is never retried: it becomes a rate limit on the host, and on its subdomains when a source owns it, lifted by time, or by a site test the user starts that the site answers without a 429, during which
   every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
   opens whose address is known still load. Source clients record a 429 as they settle it, and one met past a redirect
-  under the host that answered; media, warm-up, extension and Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
+  under the host that answered; media (once per address), warm-up, extension and Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)
 

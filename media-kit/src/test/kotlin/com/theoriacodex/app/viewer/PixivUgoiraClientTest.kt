@@ -7,6 +7,8 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolPolicy
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimit
+import com.theoriacodex.sources.http.RateLimitInterceptor
 import com.theoriacodex.sources.http.heldHost
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
@@ -25,10 +27,15 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -439,6 +446,25 @@ class PixivUgoiraClientTest {
         assertEquals(listOf("app-api.pixiv.net", null), results.map { it.exceptionOrNull()?.heldHost })
         assertTrue(results.last().getOrThrow().isComplete)
         assertEquals(2, asks.get())
+    }
+
+    @Test
+    fun `a card asking after Pixiv's hold ends does not start another when it is refused again (ADR 0112)`() = runIo {
+        val outages = HostOutageTracker().apply { record("https://app-api.pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = 300) }
+        val asks = AtomicInteger()
+        val refusing = OkHttpClient.Builder().addInterceptor(RateLimitInterceptor(outages)).addInterceptor { chain ->
+            asks.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(429).message("No").body("".toResponseBody()).build()
+        }.build()
+        val client = PixivUgoiraClient(
+            FixedCredentialsProvider, UnusedHttpClient, archiveDirectory = temporaryFolder.newFolder(), downloadClient = refusing, outages = outages,
+        )
+
+        val results = client.observeLoad("held", UgoiraSizeBucket.CARD).take(2).toList()
+
+        assertEquals(List(2) { "app-api.pixiv.net" }, results.map { it.exceptionOrNull()?.heldHost })
+        assertEquals(1, asks.get())
+        assertEquals(emptyMap<String, RateLimit>(), outages.rateLimits())
     }
 
     @Test

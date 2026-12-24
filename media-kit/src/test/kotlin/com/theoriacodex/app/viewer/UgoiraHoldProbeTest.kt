@@ -49,6 +49,31 @@ class UgoiraHoldProbeTest {
     }
 
     @Test
+    fun `a site that keeps refusing is asked by one card at a time, at least a minute apart or as long as it says, and holds nothing else (ADR 0112)`() = runTest {
+        val outages = HostOutageTracker(clock = { testScheduler.currentTime })
+        outages.record(FRAME_LIST, HostOutageKind.RATE_LIMITED, holdMs = HOLD)
+        val asked = mutableListOf<Long>()
+        val probe = UgoiraHoldProbe()
+        val card = probe.reloadingAfterHolds(outages, flowOf(true)) {
+            flow {
+                emit(
+                    runCatching {
+                        outages.ensureNotRateLimited(FRAME_LIST)
+                        asked += testScheduler.currentTime
+                        val named = NAMED_WAIT.takeIf { asked.size == 2 }
+                        if (asked.size <= 3) throw HostUnavailableException("app-api.pixiv.net", HostOutageKind.RATE_LIMITED, named)
+                    },
+                )
+            }
+        }
+
+        List(3) { launch { card.first { it.isSuccess } } }.forEach { it.join() }
+
+        assertEquals(listOf(0L, MINUTE, MINUTE + NAMED_WAIT, 2 * MINUTE + NAMED_WAIT).map { HOLD + it }, asked.take(4))
+        assertEquals(2, asked.drop(4).size)
+    }
+
+    @Test
     fun `a card on screen asks next when the card asking first leaves before its answer (ADR 0112)`() = runTest {
         val outages = HostOutageTracker(clock = { testScheduler.currentTime })
         outages.record(FRAME_LIST, HostOutageKind.RATE_LIMITED, holdMs = HOLD)
@@ -82,5 +107,7 @@ class UgoiraHoldProbeTest {
         const val FRAME_LIST = "https://app-api.pixiv.net/v1/ugoira/metadata"
         const val HOLD = 600_000L
         const val ANSWER = 100L
+        const val MINUTE = 60_000L
+        const val NAMED_WAIT = 300_000L
     }
 }

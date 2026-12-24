@@ -8,5 +8,8 @@ val Throwable.isRateLimitHold: Boolean
             it.isRateLimitedSourceFailure
     }
 
-val Throwable.heldHost: String?
-    get() = generateSequence(this) { it.cause }.filterIsInstance<HostUnavailableException>().firstOrNull { it.kind == HostOutageKind.RATE_LIMITED }?.host?.takeIf(String::isNotBlank)
+val Throwable.rateLimitHold: HostUnavailableException?
+    get() = generateSequence(this) { it.cause }.filterIsInstance<HostUnavailableException>()
+        .firstOrNull { it.kind == HostOutageKind.RATE_LIMITED && it.host.isNotBlank() }
+
+val Throwable.heldHost: String? get() = rateLimitHold?.host

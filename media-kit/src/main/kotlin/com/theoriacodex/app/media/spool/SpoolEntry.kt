@@ -7,6 +7,8 @@ import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.validateOfflineMediaFile
+import com.theoriacodex.app.viewer.LONGEST_BURST_RETRY_MS
+import com.theoriacodex.sources.http.retryAfterMs
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -109,7 +111,9 @@ internal class SpoolLease internal constructor(
 internal class SpoolRestartedException : IOException("The file changed while it was read; start again from its new transfer")
 
 internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : IOException(message, cause) {
-    class Http(val code: Int) : SpoolFailure("The media host answered HTTP $code")
+    class Http(val code: Int, val headers: Map<String, List<String>> = emptyMap()) : SpoolFailure("The media host answered HTTP $code") {
+        val outlastsPause: Boolean get() = (headers.retryAfterMs(System.currentTimeMillis()) ?: 0L) > LONGEST_BURST_RETRY_MS
+    }
 
     class TooLarge(maxBytes: Long) : SpoolFailure("Media exceeds its $maxBytes-byte limit")
 

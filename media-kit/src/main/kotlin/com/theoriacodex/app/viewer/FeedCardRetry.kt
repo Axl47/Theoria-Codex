@@ -6,6 +6,7 @@ import android.graphics.ImageDecoder
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
 import coil.network.HttpException
+import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.UndecodableImageException
 import com.theoriacodex.app.media.spool.SpoolFailure
 import com.theoriacodex.domain.adapter.SourceAdapterException
@@ -16,9 +17,8 @@ import java.io.IOException
 import kotlinx.coroutines.delay
 
 private const val FIRST_RETRY_MS = 1_000L
-private const val LONGEST_RETRY_MS = 15_000L
 private const val FIRST_LIMITED_RETRY_MS = 15_000L
-private const val LONGEST_LIMITED_RETRY_MS = 60_000L
+internal const val LONGEST_RETRY_MS = 60_000L
 private const val HTTP_TOO_MANY_REQUESTS = 429
 
 private val PASSING_PLAYER_ERRORS = setOf(
@@ -38,7 +38,7 @@ suspend fun retryingFeedCard(load: suspend () -> List<Throwable>) {
     }
 }
 
-fun List<Throwable>.feedCardRetryDelayMs(earlierFailures: Int): Long? = mapNotNull { it.feedCardRetryDelayMs(earlierFailures) }.minOrNull()
+fun List<Throwable>.feedCardRetryDelayMs(earlierFailures: Int): Long? = mapNotNull { it.feedCardRetryDelayMs(earlierFailures) }.maxOrNull()
 
 fun Throwable.feedCardRetryDelayMs(earlierFailures: Int, nowMs: Long = System.currentTimeMillis()): Long? {
     val causes = generateSequence(this, Throwable::cause).toList()
@@ -46,8 +46,7 @@ fun Throwable.feedCardRetryDelayMs(earlierFailures: Int, nowMs: Long = System.cu
     val hostDelayMs = causes.firstNotNullOfOrNull { it.httpHeaders()?.retryAfterMs(nowMs) }
     val limited = hostDelayMs == null && causes.any { it.isRateLimitedSourceFailure || it.httpStatus() == HTTP_TOO_MANY_REQUESTS }
     var delayMs = if (limited) FIRST_LIMITED_RETRY_MS else FIRST_RETRY_MS
-    val longestMs = if (limited) LONGEST_LIMITED_RETRY_MS else LONGEST_RETRY_MS
-    repeat(earlierFailures) { delayMs = (delayMs * 2).coerceAtMost(longestMs) }
+    repeat(earlierFailures) { delayMs = (delayMs * 2).coerceAtMost(LONGEST_RETRY_MS) }
     return maxOf(delayMs, hostDelayMs ?: 0L)
 }
 
@@ -73,11 +72,14 @@ private fun Throwable.httpStatus(): Int? = when (this) {
     is HttpDataSource.InvalidResponseCodeException -> responseCode
     is HttpException -> response.code
     is SpoolFailure.Http -> code
+    is MediaHttpException -> code
     else -> null
 }
 
 private fun Throwable.httpHeaders(): Map<String, List<String>>? = when (this) {
     is HttpDataSource.InvalidResponseCodeException -> headerFields
     is HttpException -> response.headers.toMultimap()
+    is SpoolFailure.Http -> headers
+    is MediaHttpException -> headers
     else -> null
 }

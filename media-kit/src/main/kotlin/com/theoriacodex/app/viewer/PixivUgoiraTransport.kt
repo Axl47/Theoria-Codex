@@ -1,6 +1,8 @@
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.withoutRateLimitRecording
 import com.theoriacodex.sources.http.await
 import com.theoriacodex.sources.http.isRateLimitHold
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
@@ -16,11 +18,13 @@ internal class PixivUgoiraTransport(
     private val client: OkHttpClient,
     private val tokenCoordinator: PixivTokenCoordinator,
 ) {
-    suspend fun fetchMetadata(postId: String, accessToken: String): TextResponse {
+    suspend fun fetchMetadata(postId: String, accessToken: String, recordsLimit: Boolean = true): TextResponse {
         val url = "${PIXIV_API_BASE}/v1/ugoira/metadata?illust_id=$postId"
-        val standingDown = request(url, ugoiraMetadataHeaders(accessToken)).newBuilder().standingDownWhileHeld().build()
+        val standingDown = request(url, ugoiraMetadataHeaders(accessToken)).newBuilder().standingDownWhileHeld()
+            .apply { if (!recordsLimit) withoutRateLimitRecording() }
+            .build()
         return client.newCall(standingDown).await { response ->
-            TextResponse(statusCode = response.code, body = response.body.string())
+            TextResponse(statusCode = response.code, body = response.body.string(), headers = response.headers.toMultimap())
         }
     }
 
@@ -50,13 +54,14 @@ internal class PixivUgoiraTransport(
             if (didRefreshAfterAuthFailure) throw IOException("Pixiv ugoira metadata request failed ($status)")
             tokens = tokenCoordinator.refreshAfterAuthFailure(tokens)
             didRefreshAfterAuthFailure = true
-        }) { request(tokens.accessToken) }
+        }, headersOf = TextResponse::headers) { request(tokens.accessToken) }
     }
 
     private suspend fun <R> withUgoiraRetry(
         label: String,
         statusOf: (R) -> Int,
         refreshAuth: (suspend (status: Int) -> Unit)? = null,
+        headersOf: (R) -> Map<String, List<String>> = { emptyMap() },
         request: suspend () -> R,
     ): R {
         repeat(UGOIRA_NETWORK_MAX_ATTEMPTS) { attempt ->
@@ -78,6 +83,8 @@ internal class PixivUgoiraTransport(
                 isRetryableUgoiraStatus(status) && attempt < UGOIRA_NETWORK_MAX_ATTEMPTS - 1 -> {
                     delay(ugoiraRetryDelayMs(attempt))
                 }
+
+                isRetryableUgoiraStatus(status) -> throw MediaHttpException(status, headersOf(response))
 
                 refusesUgoira(status) -> throw MediaRefused("Pixiv ugoira $label request failed ($status)")
 
@@ -139,6 +146,7 @@ internal fun ugoiraRetryDelayMs(attempt: Int): Long {
 data class TextResponse(
     val statusCode: Int,
     val body: String,
+    val headers: Map<String, List<String>> = emptyMap(),
 )
 
 internal const val UGOIRA_NETWORK_MAX_ATTEMPTS = 3

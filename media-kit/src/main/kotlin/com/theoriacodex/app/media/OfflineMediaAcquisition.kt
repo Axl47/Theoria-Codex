@@ -178,7 +178,7 @@ private fun mediaTooLarge(maxBytes: Long) = IOException(
     if (maxBytes == MAX_OFFLINE_MEDIA_BYTES) "This file exceeds the 2 GiB offline limit" else "Media exceeds its byte limit",
 )
 
-class MediaHttpException(val code: Int) : IOException("Media download returned HTTP $code")
+class MediaHttpException(val code: Int, val headers: Map<String, List<String>> = emptyMap()) : IOException("Media download returned HTTP $code")
 
 class UnsupportedMediaException : IOException("The downloaded file is not supported image or video media")
 

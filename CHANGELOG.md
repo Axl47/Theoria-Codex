@@ -45,7 +45,6 @@
 - When Android closes the app in the background, Search comes back with the tags and sites of a Select several search, and a saved search you were editing still offers Update instead of Save.
 - When filters hide the first posts of a search, opening the app shows the newest posts at the top. They used to go below the old ones as if you had scrolled.
 - Back inside a group of the source picker, such as R34 or Custom, returns to the list and keeps the sites ticked in Select several. It used to close the picker.
-- Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
 - Tags on Iwara and rule34.paheal.net no longer show a small number that looked like a post count but was only how often the tag appeared on one page.
 - When a source is slow or fails to answer, a post's tag counts load the next time you open its tags instead of staying blank for a minute.
 - On Hitomi, the rule34video sites and Safebooru-style sites, a post with many tags shows the tag counts that arrived in time instead of none.

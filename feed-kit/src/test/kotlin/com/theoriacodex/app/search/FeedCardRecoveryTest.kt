@@ -39,6 +39,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitInterceptor
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import java.io.IOException
@@ -51,6 +53,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -72,10 +75,12 @@ class FeedCardRecoveryTest {
         val pictures = CopyOnWriteArrayList<String>()
         @Volatile var refusals = 0
         @Volatile var refusal = 503
+        @Volatile var clock = { 0L }
+        val outages = HostOutageTracker(clock = { clock() })
         private val movie by lazy { assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() } }
 
         override val videoPlaybackInfrastructure by lazy {
-            VideoPlaybackInfrastructure(this, OkHttpClient.Builder().addInterceptor(::answer).build())
+            VideoPlaybackInfrastructure(this, OkHttpClient.Builder().addInterceptor(RateLimitInterceptor(outages)).addInterceptor(::answer).build())
         }
 
         private fun answer(chain: Interceptor.Chain): Response {
@@ -115,6 +120,24 @@ class FeedCardRecoveryTest {
 
         await { playerOrNull()?.let { it.playbackState == Player.STATE_READY && it.playWhenReady } == true }
         assertTrue("${origin.videoRequests.get()}", origin.videoRequests.get() > 10)
+    }
+
+    @Test
+    fun `a visible card keeps asking a site that answers 429 without prolonging its hold, and plays within a minute of its answer (ADR 0301)`() {
+        origin.clock = { compose.mainClock.currentTime }
+        origin.refusals = Int.MAX_VALUE
+        origin.refusal = 429
+        showCard(video())
+        await { origin.outages.isRateLimited(VIDEO) }
+
+        settle(HOLD_AND_MORE_MS, LONG_STEP_MS)
+        assertFalse(origin.outages.isRateLimited(VIDEO))
+        assertTrue("${origin.videoRequests.get()}", origin.videoRequests.get() > 10)
+
+        origin.refusals = 0
+        settle(60_000L, LONG_STEP_MS)
+        await { playerOrNull()?.playbackState == Player.STATE_READY }
+        assertFalse(origin.outages.isRateLimited(VIDEO))
     }
 
     @Test
@@ -208,7 +231,7 @@ class FeedCardRecoveryTest {
         settle(STEP_MS)
     }
 
-    private fun video() = testPost(SourceKey.GELBOORU, "clip").withMedia(ImageRef("https://cdn.test/clip.mp4", null, "video/mp4"), null)
+    private fun video() = testPost(SourceKey.GELBOORU, "clip").withMedia(ImageRef(VIDEO, null, "video/mp4"), null)
 
     private fun animation(poster: String?) =
         testPost(SourceKey.GELBOORU, "gif$poster").withMedia(ImageRef("https://cdn.test/$poster/a.gif", null, "image/gif"), poster)
@@ -227,15 +250,15 @@ class FeedCardRecoveryTest {
         }
     }
 
-    private fun settle(ms: Long) {
+    private fun settle(ms: Long, stepMs: Long = STEP_MS) {
         var left = ms
         do {
             compose.runOnUiThread { Snapshot.sendApplyNotifications() }
-            compose.mainClock.advanceTimeBy(STEP_MS)
-            playerOrNull()?.let { shadowOf(it.playbackLooper).idleFor(Duration.ofMillis(STEP_MS)) }
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(STEP_MS))
+            compose.mainClock.advanceTimeBy(stepMs)
+            playerOrNull()?.let { shadowOf(it.playbackLooper).idleFor(Duration.ofMillis(stepMs)) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(stepMs))
             Thread.sleep(2L)
-            left -= STEP_MS
+            left -= stepMs
         } while (left > 0)
     }
 
@@ -264,6 +287,9 @@ class FeedCardRecoveryTest {
         const val FRAME_LIST =
             """{"ugoira_metadata":{"zip_urls":{"medium":"https://example.test/a.zip"},"frames":[{"file":"0.png","delay":50}]}}"""
         const val STEP_MS = 50L
+        const val LONG_STEP_MS = 500L
         const val LONG_WAIT_MS = 20_000L
+        const val HOLD_AND_MORE_MS = 11 * 60_000L
+        const val VIDEO = "https://cdn.test/clip.mp4"
     }
 }

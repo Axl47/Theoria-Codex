@@ -3,6 +3,7 @@ package com.theoriacodex.app.media.spool
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import com.theoriacodex.app.viewer.feedCardRetryDelayMs
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.Collections
@@ -204,6 +205,29 @@ class MediaSpoolRefusalTest {
             assertEquals("$code", code, (failure as SpoolFailure.Http).code)
             assertEquals("$code", requests, host.requests.size)
             assertEquals("$code", code == HTTP_TOO_MANY_REQUESTS, host.outages.isSiteRateLimited(URL))
+        }
+    }
+
+    @Test
+    fun `a 429 that names a long wait ends the download at once, and a card waits that long (ADR 0233, 0301)`() = spoolTest {
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/") { exchange ->
+                requests.incrementAndGet()
+                exchange.responseHeaders.add("Retry-After", "300")
+                exchange.sendResponseHeaders(HTTP_TOO_MANY_REQUESTS, -1)
+                exchange.close()
+            }
+            start()
+        }
+        try {
+            val spool = MediaSpool(temporary.newFolder(), OkHttpClient(), SpoolPolicy(backoffMs = SHORT_BACKOFF_MS), scope = scope)
+            val address = "http://127.0.0.1:${server.address.port}/limited.gif"
+            val failure = spool.open(SpoolRequest(address, emptyMap()), AdmissionRole.ACTIVE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+            assertEquals(300_000L, failure?.feedCardRetryDelayMs(0))
+            assertEquals(1, requests.get())
+        } finally {
+            server.stop(0)
         }
     }
 

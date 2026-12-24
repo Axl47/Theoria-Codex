@@ -505,7 +505,7 @@ class PixivUgoiraClient constructor(
             val response = transport.withUgoiraAuthRetry { accessToken ->
                 metadataFetcher?.let { fetch ->
                     runInterruptible(Dispatchers.IO) { fetch(postId, accessToken) }
-                } ?: transport.fetchMetadata(postId, accessToken)
+                } ?: transport.fetchMetadata(postId, accessToken, recordsLimit = !holdProbe.asking)
             }
             metadataStore.parseMetadata(response.body).also { metadataCache.put(postId, response.body) }
         }
