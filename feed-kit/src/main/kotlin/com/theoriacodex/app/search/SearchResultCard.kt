@@ -671,9 +671,14 @@ private fun SearchCardMedia(
                 },
             )
         }
-        else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(text = "No preview", style = MaterialTheme.typography.bodySmall)
-        }
+        else -> MissingPreview()
+    }
+}
+
+@Composable
+private fun MissingPreview() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text = "No preview", style = MaterialTheme.typography.bodySmall)
     }
 }
 
