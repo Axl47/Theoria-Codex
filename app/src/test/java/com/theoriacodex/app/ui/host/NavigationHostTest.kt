@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.host
 
+import com.theoriacodex.app.ui.motion.TheoriaMotion
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
@@ -347,7 +348,8 @@ class NavigationHostTest {
         val home = host.currentId
         listOf(Kind.CREATOR, Kind.VIEWER, Kind.SEARCH).forEach { cover ->
             step { screens.openViewer("a") }
-            covering("Viewer under $cover", { if (cover == Kind.VIEWER) screens.openViewer("b") else host.open(cover) })
+            val stopped = framesUntilStopped(Kind.VIEWER) { if (cover == Kind.VIEWER) screens.openViewer("b") else host.open(cover) }
+            assertTrue("Viewer under $cover: $stopped", stopped <= 1)
             step { host.back() }
             step { host.back() }
         }
@@ -364,7 +366,18 @@ class NavigationHostTest {
         assertFalse(screens.lifecycles.getValue(home).currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 
-    private fun covering(label: String, open: () -> Unit) {
+    @Test fun `Home plays on until the screen sliding over it has arrived, and stops at once under a Viewer (ADR 0350)`() {
+        show()
+        listOf(Kind.CREATOR, Kind.CODEX).forEach { cover ->
+            val stopped = framesUntilStopped(Kind.HOME) { host.open(cover) }
+            assertTrue("Home under $cover: $stopped", stopped >= TheoriaMotion.SCREEN_MS / FRAME_MS)
+            step { host.back() }
+        }
+        val underViewer = framesUntilStopped(Kind.HOME) { screens.openViewer("a") }
+        assertTrue("Home under the Viewer: $underViewer", underViewer <= 1)
+    }
+
+    private fun framesUntilStopped(kind: Kind, open: () -> Unit): Int {
         compose.mainClock.autoAdvance = false
         screens.events.clear()
         compose.runOnUiThread(open)
@@ -378,8 +391,7 @@ class NavigationHostTest {
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        val stopped = frames.firstOrNull { "VIEWER ON_STOP" in it }
-        assertTrue("$label: $frames", stopped != null && stopped.substringAfter('f').substringBefore(' ').toInt() <= 1)
+        return checkNotNull(frames.firstOrNull { "$kind ON_STOP" in it }) { "$frames" }.substringAfter('f').substringBefore(' ').toInt()
     }
 
     private fun widths(tag: String): List<Int> = (0 until 40).mapNotNull {
@@ -442,3 +454,5 @@ class NavigationHostTest {
 
     private fun unlock() = step { lock.session.unlock() }
 }
+
+private const val FRAME_MS = 16

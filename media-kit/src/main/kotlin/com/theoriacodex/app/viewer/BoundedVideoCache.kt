@@ -10,6 +10,7 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
+import com.theoriacodex.sources.http.header
 import java.io.IOException
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
@@ -145,7 +146,7 @@ internal class RangeRecordingDataSource(
             if (read == spec.length) return C.RESULT_END_OF_INPUT
             if (!answer.partial) {
                 if (answer.total == UNKNOWN_SIZE && upstream.responseStatus == 200 &&
-                    upstream.responseHeaders.headerValue("Transfer-Encoding").equals("chunked", true)
+                    upstream.responseHeaders.header("Transfer-Encoding").equals("chunked", true)
                 ) record(spec.position + read, ignored = false)
                 return C.RESULT_END_OF_INPUT
             }
@@ -157,6 +158,3 @@ internal class RangeRecordingDataSource(
 
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 }
-
-internal fun Map<String, List<String>>.headerValue(name: String): String? =
-    entries.firstOrNull { (header, _) -> header.equals(name, ignoreCase = true) }?.value?.firstOrNull()

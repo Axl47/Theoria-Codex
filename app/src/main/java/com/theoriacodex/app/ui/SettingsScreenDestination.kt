@@ -73,3 +73,9 @@ internal fun TheoriaShell.enterSettings() {
 }
 
 internal fun TheoriaShell.openSites() = openSettings(SettingsLink(SettingsPage.SITES))
+
+internal fun TheoriaShell.openSiteSetup(address: String, linkAfterSetup: String? = null, probe: Boolean = true) {
+    container.customSites.requestSetup(address, linkAfterSetup, probe)
+    enterSettings()
+    backStack.openSiteSetupPage()
+}

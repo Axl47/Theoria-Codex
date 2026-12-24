@@ -163,14 +163,10 @@ private fun TheoriaShell.markSeenOnDecision(
     scope: CoroutineScope,
     search: SearchScope,
 ): (TriageDecisionEvent) -> Unit {
-    val codexId = request.codexId
-    val markSeen = if (codexId != null) newPostsDecisionHandler(data, codexId, seed.copies) else feedDecisionHandler(request, search)
-    return markDecidedPosts(scope, markSeen ?: return {})
-}
-
-private fun TheoriaShell.feedDecisionHandler(request: TriageRequest, search: SearchScope): (suspend (Set<PostId>) -> Unit)? {
-    val feed = routes.feed(request.source, search) ?: return null
-    return { decided -> data.markFeedPostsSeen(decided, feed.viewerFeed.copies, (feed as? CreatorProfileViewModel)?.state?.value) }
+    val feed = routes.feed(request.source, search)
+    return markDecidedPosts(scope) { decided ->
+        data.markFeedPostsSeen(decided, feed?.viewerFeed?.copies ?: seed.copies, (feed as? CreatorProfileViewModel)?.state?.value)
+    }
 }
 
 private fun TheoriaShell.triageCallbacks(

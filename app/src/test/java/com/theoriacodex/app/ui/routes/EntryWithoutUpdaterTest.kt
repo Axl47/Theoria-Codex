@@ -1,7 +1,7 @@
 package com.theoriacodex.app.ui.routes
 
 import android.app.Application
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.IncomingDelivery
+import com.theoriacodex.app.LatestDelivery
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.fixtures.JourneyAppContainer
@@ -29,7 +31,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -47,7 +48,7 @@ class EntryWithoutUpdaterTest {
         val feed = SilentFeed()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var shellOwner: AppShellViewModel? = null
-        var linkHandedOff = false
+        LatestDelivery.offer(IncomingDelivery.Link("https://example.test/post/1".toUri()))
         val graph = runBlocking(Dispatchers.IO) {
             JourneyAppContainer(ApplicationProvider.getApplicationContext(), temporary.newFolder(), emptyMap(), scope, feed = feed, updaterEnabled = true)
                 .also { it.data.uiRestoreRepository.setLastTab(TopLevelDestination.Library.route) }
@@ -58,17 +59,13 @@ class EntryWithoutUpdaterTest {
             hideApp = compose.showJourney {
                 val appShell = viewModel<AppShellViewModel>()
                 SideEffect { shellOwner = appShell }
-                TheoriaAppContent(
-                    graph, viewModel<ViewerSessionRetentionViewModel>(), appShell,
-                    incomingUri = Uri.parse("https://example.test/post/1"),
-                    onIncomingUriConsumed = { linkHandedOff = true },
-                )
+                TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), appShell)
             }
             compose.waitUntilSettled(15_000) {
                 feed.calls.get() > 0 && compose.onAllNodesWithContentDescription("Library").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Library").assertIsSelected()
-            assertTrue(linkHandedOff)
+            assertNull(LatestDelivery.waiting.value)
             compose.waitUntilSettled(5_000) { shellOwner?.state?.value?.pendingIncomingUri == null }
             assertNull(shellOwner?.state?.value?.updateSheet)
             assertEquals(TopLevelDestination.Library.route, runBlocking { graph.data.uiRestoreRepository.getLastTab() })

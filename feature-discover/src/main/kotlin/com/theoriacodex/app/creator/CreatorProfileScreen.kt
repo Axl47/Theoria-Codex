@@ -1,6 +1,7 @@
 package com.theoriacodex.app.creator
 
 import com.theoriacodex.app.ui.components.SeenPostsEffect
+import com.theoriacodex.app.ui.components.SeenPostsReport
 import com.theoriacodex.app.ui.components.FeedGrid
 import com.theoriacodex.app.ui.components.FeedGridDivider
 import com.theoriacodex.app.ui.components.rememberFeedView
@@ -110,7 +111,7 @@ fun CreatorProfileScreen(
     onToggleFollow: () -> Unit = {},
     seenAtOpen: Set<String>? = null,
     newPostIds: Set<PostId> = emptySet(),
-    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)? = null,
+    onNewPostsSeen: SeenPostsReport? = null,
     marks: FeedMarks,
     pixivUgoiraClient: PixivUgoiraClient? = null,
     durations: FeedDurations = FeedDurations.NONE,
@@ -205,11 +206,11 @@ private fun CreatorSeenPosts(
     state: CreatorUiState,
     gridState: LazyStaggeredGridState,
     newPostIds: Set<PostId>,
-    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
+    onNewPostsSeen: SeenPostsReport?,
     covered: () -> Boolean,
 ) {
     onNewPostsSeen?.let { seen ->
-        SeenPostsEffect(gridState, newPostIds, seen, creatorGroupKey(state.members), state.cards.copies, covered)
+        SeenPostsEffect(gridState, newPostIds, seen, state.cards.copies, covered)
     }
 }
 

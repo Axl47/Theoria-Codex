@@ -4,6 +4,7 @@ import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.data.repository.checkDocumentDepth
 import com.theoriacodex.data.repository.rankedStatisticsPosts
+import com.theoriacodex.data.repository.saturatingAdd
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.serialization.SerialName
@@ -86,13 +87,10 @@ fun StatisticsSummary.shareOverall() = StatsShareOverall(
 
 fun profileCodexShareKey(profileId: String, codexId: String): String = "$profileId\u0000$codexId"
 
-internal fun Long.saturatingPlus(delta: Long): Long =
-    if (delta > 0L && this > Long.MAX_VALUE - delta) Long.MAX_VALUE else this + delta
-
 fun shareOverallForProfiles(profiles: List<ProfileStatistics>, includedProfileIds: Set<String>): StatsShareOverall? {
     val selected = profiles.filter { it.profileId in includedProfileIds }
     if (selected.isEmpty()) return null
-    fun sum(value: (ProfileOverallStatistics) -> Long) = selected.fold(0L) { total, profile -> total.saturatingPlus(value(profile.overall)) }
+    fun sum(value: (ProfileOverallStatistics) -> Long) = selected.fold(0L) { total, profile -> total.saturatingAdd(value(profile.overall)) }
     return StatsShareOverall(
         timeInAppMs = sum { it.totalForegroundMs },
         browsingMs = sum { it.browsingMs },

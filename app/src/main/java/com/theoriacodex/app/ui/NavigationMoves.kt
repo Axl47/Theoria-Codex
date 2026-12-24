@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.ui.backstack.showsSites
 import com.theoriacodex.app.settings.SettingsLink
+import com.theoriacodex.app.settings.SettingsPage
 import com.theoriacodex.app.series.ExtensionsSubpage
 import com.theoriacodex.app.series.SeriesPageLink
 import com.theoriacodex.app.series.SharedEntryFocus
@@ -35,6 +36,11 @@ internal fun AppBackStack.openSettingsPage(link: SettingsLink) {
     val target = AppScreen.Settings(link)
     val shown = current.screen
     if (shown != target && !(target.showsSites && shown.showsSites)) push(target)
+}
+
+internal fun AppBackStack.openSiteSetupPage() {
+    openSettingsPage(SettingsLink(SettingsPage.SITES))
+    if (current.screen != AppScreen.SiteForm) push(AppScreen.SiteForm)
 }
 
 internal fun AppBackStack.openSharedRepoPage(url: String) {
