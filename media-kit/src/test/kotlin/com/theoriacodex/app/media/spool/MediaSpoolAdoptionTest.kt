@@ -206,12 +206,13 @@ class MediaSpoolAdoptionTest {
             val directory = temporary.newFolder()
             val dying = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val first = spool(directory, owner = dying)
-            val (plainReader, _, releasePlain) = holdComplete(first, dying)
+            val (plainReader, plainHeld, releasePlain) = holdComplete(first, dying)
             plainReader.discard(plainReader.view)
             host.bytes = gif(SMALL, seed = 3)
             val (generationReader, _, _) = holdComplete(first, dying)
             generationReader.discard(generationReader.view)
             releasePlain.complete(Unit)
+            plainHeld.await()
             first.awaitQuiescent()
             host.bytes = repaired
             first.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }

@@ -21,6 +21,8 @@
 ### Fixed
 
 - The next episode follows the previous one with almost no pause.
+- Going back to an episode you left partway no longer flashes its picture stretched over the whole screen, or its subtitles much too large, before it plays.
+- With the controls locked, tapping the screen no longer puts the Unlock button on top of the subtitles. They move up, as they do for the controls.
 - The loading circle shows from the moment an episode opens. It used to appear only once the episode's address was found; other videos that need a look-up before they play had the same gap.
 - With the phone sideways, holding a card or the Viewer's save button shows every Codex and More. They were cut off at the edge of the screen or hidden behind the card.
 - With the phone sideways, short swipes on a For You or Triage card count again. A swipe could light up a Codex or a tag to hide and then do nothing when you let go.
