@@ -219,12 +219,12 @@ internal class SeriesReader(private val series: SeriesDependencies) {
             .onStart { emit(seed) }
     }
 
-    private fun failureKinds(error: Throwable): String = generateSequence(error) { it.cause }.take(MAX_CAUSES).joinToString(" < ") { cause ->
-        cause.javaClass.simpleName + ((cause as? SourceAdapterException)?.let { "(${it.reason})" } ?: "")
-    }
-
     private suspend fun source(key: SourceKey) =
         checkNotNull(series.source(key)) { "The extension for this series is not installed" }
+}
+
+internal fun failureKinds(error: Throwable): String = generateSequence(error) { it.cause }.take(MAX_CAUSES).joinToString(" < ") { cause ->
+    cause.javaClass.simpleName + ((cause as? SourceAdapterException)?.let { "(${it.reason})" } ?: "")
 }
 
 private fun viewerChapters(source: SourceKey, chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>): Map<PostId, ViewerChapter> {

@@ -3,8 +3,10 @@ package com.theoriacodex.app.journeys
 import android.app.UiAutomation
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.view.accessibility.AccessibilityEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isSelected
@@ -23,6 +25,7 @@ import org.junit.Test
 class SeriesReaderJourneyTest : SeriesJourneyFixture() {
     @After fun restoreChapters() {
         FixtureSeries.extraChapters = emptyList()
+        FixtureSeries.opensFail = false
     }
 
     @Test
@@ -69,6 +72,26 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
         launch()
         openFixtureChapter(number = 1)
         waitFor("chapter 1 opens on its first page") { position(1) == 1L }
+    }
+
+    @Test
+    fun aChapterThatFailsToOpenSaysSoAndLeavesBackWorking_adr_0192() {
+        FixtureSeries.opensFail = true
+        launch()
+        openFixtureSeriesPage()
+        val row = compose.onNode(hasText(FixtureSeries.chapter(5).name) and hasClickAction())
+        waitFor("the series page lists chapter 5") { row.isDisplayed() }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeAndWaitForEvent(
+            { activate(row) },
+            { event -> event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED && "Couldn't open this chapter" in event.text.map { it.toString() } },
+            MESSAGE_TIMEOUT_MS,
+        )
+
+        pressSystemBack()
+        waitFor("Back returns to the Series tab") { compose.onNodeWithText(FixtureSeries.ANIME_TITLE).isDisplayed() }
+        FixtureSeries.opensFail = false
+        openFixtureChapter(number = 1)
+        waitFor("the next chapter opened reads on") { position(1) == 1L }
     }
 
     @Test
@@ -182,5 +205,6 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
     private companion object {
         const val RIGHT_EDGE = 0.92f
         const val CENTRE = 0.5f
+        const val MESSAGE_TIMEOUT_MS = 10_000L
     }
 }
