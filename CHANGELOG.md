@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
