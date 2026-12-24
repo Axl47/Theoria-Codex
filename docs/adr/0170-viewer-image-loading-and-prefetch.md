@@ -9,7 +9,7 @@ Prefetch must produce the cache entry the page will actually read, without evict
 ## Decision
 
 - Prefetch uses the page's own request (`viewerPrefetchImageRequest`), so a decode kept in memory is the hardware bitmap the page shows; with `pageWidthPx` a still is the vertical reader's full-width request. A vertical gallery fills the window's width, which its pages' requests assume (`ViewerImageRenderer` fillWidth), so the prefetch width is the one pages use.
-- Order and reach (`planAdjacentViewerPrefetch`): nearest right neighbours first, then left. Images use the full window; videos and ugoira beyond `VIEWER_VIDEO_PREFETCH_DISTANCE` (1) are left to load when shown. Vertical reading looks further ahead (`VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT` = 6) because it moves forward through a column showing several pages.
+- Order and reach (`viewerPrefetchAction`): nearest right neighbours first, then left. Images use the full window; videos and ugoira beyond `VIEWER_VIDEO_PREFETCH_DISTANCE` (1) are left to load when shown. Vertical reading looks further ahead (`VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT` = 6) because it moves forward through a column showing several pages.
 - Images within `VIEWER_MEMORY_PREFETCH_DISTANCE` (1) are decoded into Coil's memory cache; a page first downloaded while far away is decoded once it becomes a neighbour. Farther images warm the disk cache only, so a full window cannot evict feed grid thumbnails: a far neighbour may reuse an existing memory entry but never adds one (`diskWarmOnly`, `READ_ONLY` memory policy), and a static image decodes subsampled (about `DISK_WARM_DECODE_PX`) since only the download matters.
 - A video neighbour is warmed with the request its player starts with, because no height is chosen for it yet; only a web stream that playback reads through the shared cache is warmed there. A Pixiv ugoira warms its archive only off a metered network, otherwise only its still.
 - Prefetch warms the location the page reads first (`viewerPageLocation`): the first GIF candidate for a GIF and the delivery plan's primary for any other image, each chosen by the page's own candidate rule (its image-location filter and a first page's fallback to the post's full or preview image), so a warm-up never lands on a different spool or cache key than the page opens (#1311).
@@ -32,7 +32,7 @@ Changing the page's request builder changes what prefetch warms. Raising the mem
 
 ## Applies to
 
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `planAdjacentViewerPrefetch`, `viewerPrefetchAction`, `VIEWER_VIDEO_PREFETCH_DISTANCE`, `VIEWER_MEMORY_PREFETCH_DISTANCE`, `VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `viewerPrefetchAction`, `VIEWER_VIDEO_PREFETCH_DISTANCE`, `VIEWER_MEMORY_PREFETCH_DISTANCE`, `VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPlatformPrefetcher.kt`: `prefetchViewerMedia`, `viewerPrefetchImageRequest`, `diskWarmOnly`, `warmViewerPageThumbnails`, `prefetchViewerVideoMedia`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaLocations.kt`: `viewerPrefetchThumbnailLocation`, `viewerPageLocation`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaOverview.kt`: `WarmViewerPageThumbnails`, `ViewerOverviewOriginal`, `overviewStillImageLocation`, `VIEWER_SHARP_SETTLE_MS`

@@ -27,9 +27,6 @@ internal class HitomiNozomiReader(
     )
     private val membershipFlights = SharedFlights<String, IntArray>()
 
-    suspend fun knownSizeSnapshot() = knownNozomiSizes.snapshot()
-    suspend fun membershipSnapshot() = membershipCache.snapshot()
-
     suspend fun scanMatchingIds(
         primary: CompiledIndex,
         initialOffset: Long,

@@ -1,8 +1,9 @@
 package com.theoriacodex.app.settings.sites
 
+import com.theoriacodex.domain.model.SourceKey
+import androidx.compose.runtime.remember
 import com.theoriacodex.app.source.VERIFY_IN_BROWSER_LABEL
 import com.theoriacodex.data.repository.SettingDestinations
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,7 +34,6 @@ import com.theoriacodex.app.ui.components.AnnouncedText
 import com.theoriacodex.app.ui.components.ConfirmDialog
 import com.theoriacodex.app.ui.components.EmptyState
 import com.theoriacodex.app.ui.undo.DeferredRemovalRow
-import com.theoriacodex.app.ui.undo.SurfaceLeaveEffect
 import com.theoriacodex.app.ui.components.SettingsHeader
 import com.theoriacodex.app.ui.components.SettingsGroup
 import com.theoriacodex.app.ui.components.SettingsRowDivider
@@ -47,27 +47,50 @@ fun CustomSitesScreen(
     state: CustomSitesUiState,
     accounts: BuiltInAccounts,
     onAction: (CustomSitesAction) -> Unit,
+    onOpenBuiltIn: (SourceKey) -> Unit,
+    onBack: () -> Unit,
+) = SitesListPage(state, accounts, onAction, onOpenBuiltIn, onBack)
+
+@Composable
+fun BuiltInSiteScreen(
+    state: CustomSitesUiState,
+    source: SourceKey,
+    accounts: BuiltInAccounts,
+    onAction: (CustomSitesAction) -> Unit,
     onBack: () -> Unit,
 ) {
-    SurfaceLeaveEffect { onAction(CustomSitesAction.CommitRemovals) }
-    BackHandler(enabled = state.form != null) { onAction(CustomSitesAction.CloseForm) }
-    BackHandler(enabled = state.form == null && state.openBuiltIn != null) { onAction(CustomSitesAction.CloseBuiltIn) }
-    val builtIn = state.builtInSites.firstOrNull { it.source == state.openBuiltIn }
-    when (val form = state.form) {
-        null -> if (builtIn != null) BuiltInSitePage(builtIn, state.retests[builtIn.source.id], accounts, onAction) else SitesListPage(state, accounts, onAction, onBack)
+    val site = state.builtInSites.firstOrNull { it.source == source } ?: return
+    BuiltInSitePage(site, state.retests[source.id], accounts, onAction, onBack)
+}
+
+@Composable
+fun SiteFormScreen(state: CustomSitesUiState, onAction: (CustomSitesAction) -> Unit) {
+    val last = remember { arrayOfNulls<CustomSitesUiState>(1) }
+    if (state.formShows) last[0] = state
+    val drawn = last[0] ?: return
+    when (val form = drawn.form) {
+        null -> Unit
         is SiteForm.Add -> AddSitePage(form, onAction)
-        is SiteForm.Edit -> state.sites.firstOrNull { it.sourceId == form.sourceId }?.let { site ->
-            EditSitePage(form, site, state.retests[site.sourceId], site.sourceId in state.workingSiteIds, onAction)
+        is SiteForm.Edit -> drawn.sites.firstOrNull { it.sourceId == form.sourceId }?.let { site ->
+            EditSitePage(form, site, drawn.retests[site.sourceId], site.sourceId in drawn.workingSiteIds, onAction)
         }
     }
     ReconnectDialog(state.form, onAction)
 }
+
+private val CustomSitesUiState.formShows: Boolean
+    get() = when (val shown = form) {
+        null -> false
+        is SiteForm.Add -> true
+        is SiteForm.Edit -> sites.any { it.sourceId == shown.sourceId }
+    }
 
 @Composable
 private fun SitesListPage(
     state: CustomSitesUiState,
     accounts: BuiltInAccounts,
     onAction: (CustomSitesAction) -> Unit,
+    onOpenBuiltIn: (SourceKey) -> Unit,
     onBack: () -> Unit,
 ) {
     SettingsPageColumn {
@@ -85,7 +108,7 @@ private fun SitesListPage(
             SettingsGroup("Built-in", action = testAll) {
                 state.builtInSites.forEachIndexed { index, site ->
                     if (index > 0) SettingsRowDivider()
-                    BuiltInSiteRow(site, state.retests[site.source.id], accounts, onAction)
+                    BuiltInSiteRow(site, state.retests[site.source.id], accounts, onAction) { onOpenBuiltIn(site.source) }
                 }
             }
         }

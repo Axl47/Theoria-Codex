@@ -13,56 +13,27 @@ from test_check_architecture import main_sources  # noqa: E402
 class ScreenExitRulesTest(unittest.TestCase):
     adr = "(docs/adr/0220-screens-leave-as-one-opaque-unit.md)"
 
-    def test_reports_a_full_screen_declared_without_opaque_screen_adr_0220(self) -> None:
-        destinations = "app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt"
+    def test_reports_a_second_screen_host_and_another_navigation_library_adr_0350(self) -> None:
+        host = "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt"
+        display = "import androidx.navigation3.ui.NavDisplay\nfun Host() {\n    NavDisplay(\n        backStack = entries,\n    ) { }\n}\n"
         files = {
-            destinations: (
-                "fun NavGraphBuilder.theoriaDestinations() {\n"
-                "    opaqueScreen(AppRoute.Home) { Home() }\n"
-                "    composable(\n"
-                "        route = AppRoute.CodexDetail,\n"
-                "        arguments = codexArguments,\n"
-                "    ) { CodexDetail() }\n"
-                "    composable(AppRoute.Viewer) { Viewer() }\n"
-                "    composable(AppRoute.Settings) { Settings() }\n"
-                "    composable(\n"
-                "        route = AppRoute.Series,\n"
-                "    ) { Series() }\n"
-                "    composable<CreatorRoute> { Creator() }\n"
-                "    composable(\"viewer\") { Viewer() }\n"
-                "    /* composable(AppRoute.Triage) { Triage() } */\n"
-                "}\n"
-            ),
-            "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt": (
-                "fun NavGraphBuilder.opaqueScreen(\n    route: String,\n) {\n"
-                '    val note = """\n'
-                "        opaque\n"
-                '    """.trimIndent()\n'
-                "    composable(route, arguments) { }\n"
-                "}\n"
-                "fun NavGraphBuilder.sheet(route: String) { composable(route) { } }\n"
-                "fun NavGraphBuilder.dialog(route: String) = composable(route) { }\n"
-            ),
-            "app/src/main/java/com/theoriacodex/app/series/SeriesGraph.kt": (
-                "// composable(route) is declared by opaqueScreen\n"
-                "fun NavGraphBuilder.series() { composable(route) { } }\n"
-            ),
-            "app/src/test/java/com/theoriacodex/app/ui/ScreenExitFramesTest.kt": "composable(AppRoute.Settings) { }\n",
+            host: display,
+            "app/src/main/java/com/theoriacodex/app/ui/SubPages.kt": display,
+            "app/src/main/java/com/theoriacodex/app/ui/Old.kt": "import androidx.navigation.NavController\n",
+            "app/src/main/java/com/theoriacodex/app/ui/Saved.kt": "fun Saved() { rememberNavBackStack(Home) }\n",
+            "app/src/main/java/com/theoriacodex/app/ui/Stores.kt": "val stores = rememberViewModelStoreProvider()\n",
+            "app/src/main/java/com/theoriacodex/app/ui/Fine.kt": "// rememberNavBackStack()\nimport androidx.navigation3.runtime.NavEntry\n",
         }
+        breach = "uses Navigation 2 or a library-owned back stack or store; AppBackStack and TheoriaScreenHost own both"
         with main_sources(files):
-            self.assertIn(check_architecture.full_screens_are_opaque, check_architecture.RULES)
+            self.assertIn(check_architecture.one_host_draws_every_screen, check_architecture.RULES)
+            failures = check_architecture.one_host_draws_every_screen()
             self.assertEqual(
-                [f"{relative}:{line} declares {route} with composable; declare full screens with opaqueScreen {self.adr}"
-                 for relative, line, route in [
-                     ("app/src/main/java/com/theoriacodex/app/series/SeriesGraph.kt", 2, "route"),
-                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 9, "route"),
-                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 10, "route"),
-                     (destinations, 8, "AppRoute.Settings"),
-                     (destinations, 9, "AppRoute.Series"),
-                     (destinations, 12, "CreatorRoute"),
-                     (destinations, 13, '""'),
-                 ]],
-                check_architecture.full_screens_are_opaque(),
+                [f"app/src/main/java/com/theoriacodex/app/ui/SubPages.kt shows screens with NavDisplay; only TheoriaScreenHost does, "
+                 f"which draws the opaque frame {self.adr}"]
+                + [f"app/src/main/java/com/theoriacodex/app/ui/{name}.kt {breach} {check_architecture.BACK_STACK_ADR}"
+                   for name in ("Old", "Saved", "Stores")],
+                failures,
             )
 
     def test_reports_a_viewer_launch_that_skips_launch_viewer_adr_0220(self) -> None:
@@ -71,29 +42,29 @@ class ScreenExitRulesTest(unittest.TestCase):
             owner: (
                 "internal suspend fun TheoriaShell.launchViewer(\n    session: ViewerSession,\n): Boolean {\n"
                 "    viewerReturn.launching(session.posts.map { it.id }, target)\n"
-                "    navController.navigate(AppRoute.Viewer) { launchSingleTop = singleTop }\n"
+                "    backStack.push(AppScreen.Viewer, reuseTop = singleTop)\n"
                 "    return true\n"
                 "}\n"
                 "internal fun TheoriaShell.reopenViewer() {\n"
-                "    navController.navigate(AppRoute.Viewer)\n"
+                "    backStack.push(AppScreen.Viewer)\n"
                 "}\n"
             ),
             "app/src/main/java/com/theoriacodex/app/series/SeriesDestinations.kt": (
                 "fun open() {\n"
-                "    shell.navController.navigate(\n"
-                "        route = AppRoute.Viewer,\n"
+                "    shell.backStack.push(\n"
+                "        screen = AppScreen.Viewer,\n"
                 "    )\n"
-                "    if (navigation.currentRoute == AppRoute.Viewer) navController.navigate(AppRoute.ViewerSettings)\n"
-                "    // navController.navigate(AppRoute.Viewer)\n"
+                "    if (backStack.current.screen == AppScreen.Viewer) backStack.push(AppScreen.ViewerSettings)\n"
+                "    // backStack.push(AppScreen.Viewer)\n"
                 "}\n"
             ),
-            "app/src/main/java/com/theoriacodex/app/ui/Reopen.kt": "fun reopen() = navigate(/* card */AppRoute.Viewer)\nfun back() {\n    return/* card */navigate(AppRoute.Viewer)\n}\n",
-            "app/src/test/java/com/theoriacodex/app/ui/ViewerReturnOriginLifetimeTest.kt": "navigation.navigate(AppRoute.Viewer)\n",
+            "app/src/main/java/com/theoriacodex/app/ui/Reopen.kt": "fun reopen() = push(/* card */AppScreen.Viewer)\nfun back() {\n    return/* card */push(AppScreen.Viewer)\n}\n",
+            "app/src/test/java/com/theoriacodex/app/ui/ViewerReturnOriginLifetimeTest.kt": "navigation.push(AppScreen.Viewer)\n",
         }
         with main_sources(files):
             self.assertIn(check_architecture.viewers_launch_through_launch_viewer, check_architecture.RULES)
             self.assertEqual(
-                [f"{relative}:{line} navigates to AppRoute.Viewer outside launchViewer, which hands the launch its card origin {self.adr}"
+                [f"{relative}:{line} opens AppScreen.Viewer outside launchViewer, which hands the launch its card origin {self.adr}"
                  for relative, line in [
                      ("app/src/main/java/com/theoriacodex/app/series/SeriesDestinations.kt", 2),
                      ("app/src/main/java/com/theoriacodex/app/ui/Reopen.kt", 1),

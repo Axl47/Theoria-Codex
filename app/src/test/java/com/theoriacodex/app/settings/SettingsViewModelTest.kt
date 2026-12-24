@@ -1,7 +1,5 @@
 package com.theoriacodex.app.settings
 
-import com.theoriacodex.app.statistics.StatsShareFile
-import com.theoriacodex.app.statistics.WrappedRecap
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.SettingToggles
 import com.theoriacodex.domain.model.VideoQuality
@@ -13,7 +11,6 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.data.repository.InMemorySettingsRepository
-import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
 import com.theoriacodex.data.storage.CorruptionRecovery
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.UserApiKey
@@ -25,7 +22,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,113 +44,6 @@ class SettingsViewModelTest {
 
         assertEquals(1L, owner.statistics.first { it.savedPostCount == 1L }.savedPostCount)
         assertEquals(1, librarySubscriptions)
-    }
-
-    @Test
-    fun `opening Sites from elsewhere selects the page and navigates to Settings`() = runTest {
-        val owner = settingsOwner()
-        runCurrent()
-
-        owner.onAction(SettingsAction.OpenCustomSites)
-        runCurrent()
-
-        assertEquals(SettingsPage.SITES, owner.state.value.page)
-        assertEquals(SettingsEffect.NavigateToSettings, owner.effects.first())
-    }
-
-    @Test
-    fun `a choice sheet opens only over its own page`() = runTest {
-        val owner = settingsOwner()
-        runCurrent()
-
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.HOME, SettingsSheet.SERIES_UPDATES))
-        assertEquals(SettingsSheet.SERIES_UPDATES, owner.state.value.sheet)
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STORAGE))
-        assertNull(owner.state.value.sheet)
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS, SettingsSheet.SERIES_UPDATES))
-        assertNull(owner.state.value.sheet)
-    }
-
-    @Test
-    fun `stats actions return to their origin on Back or cancellation`() = runTest {
-        val owner = settingsOwner()
-        runCurrent()
-        fun open(page: SettingsPage, fromStats: Boolean = false) = owner.onAction(SettingsAction.OpenPage(page, fromStats = fromStats))
-        open(SettingsPage.STATS)
-        open(SettingsPage.STATS_SHARE, fromStats = true)
-        open(SettingsPage.HOME)
-        assertEquals(SettingsPage.STATS, owner.state.value.page)
-        open(SettingsPage.STATS_COMPARE, fromStats = true)
-        open(SettingsPage.HOME)
-        assertEquals(SettingsPage.STATS, owner.state.value.page)
-        open(SettingsPage.STATS_COMPARE, fromStats = true)
-        owner.onAction(SettingsAction.SetStatsComparison(StatsShareFile()))
-        owner.onAction(SettingsAction.SetStatsComparison(null))
-        assertEquals(SettingsPage.STATS, owner.state.value.page)
-        open(SettingsPage.STATS_SHARE)
-        open(SettingsPage.HOME)
-        assertEquals(SettingsPage.HOME, owner.state.value.page)
-    }
-
-    @Test
-    fun `a year share is scoped only while its share page is open`() = runTest {
-        val owner = settingsOwner()
-        runCurrent()
-
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026))
-        assertEquals(2026, owner.state.value.statsShareYear)
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS))
-        assertNull(owner.state.value.statsShareYear)
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS, statsShareYear = 2025))
-        assertNull(owner.state.value.statsShareYear)
-    }
-
-    @Test
-    fun `a Wrapped deck survives a share or compare handoff and Back returns to it on Stats`() = runTest {
-        val owner = settingsOwner()
-        runCurrent()
-        val recap = WrappedRecap(owner.state.value.activeProfile.profileId, "Main", 2026, emptyList())
-        val kept = OpenWrappedRecap(recap, page = 4)
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS))
-        owner.onAction(SettingsAction.SetOpenWrapped(recap))
-        owner.onAction(SettingsAction.SetWrappedPage(4))
-
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026, fromStats = true))
-        assertEquals(2026, owner.state.value.statsShareYear)
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.HOME))
-        assertEquals(SettingsPage.STATS, owner.state.value.page)
-        assertNull(owner.state.value.statsShareYear)
-        assertEquals(kept, owner.state.value.openWrapped)
-
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromStats = true))
-        owner.onAction(SettingsAction.SetStatsComparison(StatsShareFile(year = 2026)))
-        assertEquals(SettingsPage.STATS_COMPARE, owner.state.value.page)
-        owner.onAction(SettingsAction.SetStatsComparison(null))
-        assertEquals(SettingsPage.STATS, owner.state.value.page)
-        assertEquals(kept, owner.state.value.openWrapped)
-
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.HOME))
-        assertEquals(SettingsPage.HOME, owner.state.value.page)
-        assertNull(owner.state.value.openWrapped)
-    }
-
-    @Test
-    fun `switching profiles closes an open Wrapped deck and ignores a late one for the old profile`() = runTest {
-        val settingsRepository = InMemorySettingsRepository()
-        val owner = settingsOwner(settingsRepository = settingsRepository)
-        settingsRepository.addRecommendationProfile("Other")
-        runCurrent()
-        val main = owner.state.value.activeProfile.profileId
-        val other = owner.state.value.settings.recommendationProfiles.first { it.profileId != main }
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS))
-        owner.onAction(SettingsAction.SetOpenWrapped(WrappedRecap(main, "Main", 2026, emptyList())))
-        assertEquals(main, owner.state.value.openWrapped?.recap?.profileId)
-
-        owner.onAction(SettingsAction.SetActiveProfile(other.profileId))
-        runCurrent()
-        assertNull(owner.state.value.openWrapped)
-        owner.onAction(SettingsAction.SetOpenWrapped(WrappedRecap(main, "Main", 2026, emptyList())))
-        assertNull(owner.state.value.openWrapped)
     }
 
     @Test

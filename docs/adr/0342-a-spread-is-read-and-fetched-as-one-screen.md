@@ -17,7 +17,7 @@ Once every half of the selected unit has painted, the Viewer records the unit's 
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerUiState.kt`: `readThroughIndex`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `planAdjacentViewerPrefetch`, `viewerPrefetchAction`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `viewerPrefetchAction`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReadProgress.kt`: `ViewerReadReport`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReadingMode.kt`: `entryMediaIndex`
 

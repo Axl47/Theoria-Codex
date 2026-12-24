@@ -1,28 +1,25 @@
 package com.theoriacodex.app.ui
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavBackStackEntry
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 
 internal class CodexTagSheetRequest(val requested: Boolean, val onHandled: () -> Unit)
 
-@Composable
-internal fun NavBackStackEntry.codexTagSheetRequest(): CodexTagSheetRequest {
-    val requested by savedStateHandle.getStateFlow(CODEX_TAG_SHEET_REQUEST, false).collectAsStateWithLifecycle()
-    return CodexTagSheetRequest(requested) { savedStateHandle[CODEX_TAG_SHEET_REQUEST] = false }
-}
+internal fun BackStackEntry.codexTagSheetRequest() =
+    CodexTagSheetRequest(marks.tagSheetRequested) { marks = marks.copy(tagSheetRequested = false) }
 
 internal fun TheoriaShell.openCodexTagSheet(codexId: String) {
-    val current = navController.currentBackStackEntry
-    val showing = current?.destination?.route == AppRoute.CodexDetail && current.arguments?.getString("codexId") == codexId
-    if (!showing) navController.navigate(AppRoute.codexDetail(codexId))
-    navController.currentBackStackEntry?.savedStateHandle?.set(CODEX_TAG_SHEET_REQUEST, true)
+    val codex = AppScreen.CodexDetail(codexId)
+    if (backStack.current.screen != codex) backStack.push(codex)
+    backStack.requestTagSheet()
 }
 
 internal fun TheoriaShell.openLibrarySearch(profileId: String) {
-    navController.navigate(AppRoute.librarySearch(profileId)) { launchSingleTop = true }
-    navController.currentBackStackEntry?.savedStateHandle?.set(CODEX_TAG_SHEET_REQUEST, true)
+    backStack.push(AppScreen.LibrarySearch(profileId), reuseTop = true)
+    backStack.requestTagSheet()
 }
 
-private const val CODEX_TAG_SHEET_REQUEST = "codex-tag-sheet-request"
+private fun AppBackStack.requestTagSheet() {
+    current.marks = current.marks.copy(tagSheetRequested = true)
+}

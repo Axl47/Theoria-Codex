@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -111,13 +112,12 @@ internal fun TheoriaNavigationChrome(
 }
 
 internal suspend fun navigateTopLevelDestination(
-    navController: androidx.navigation.NavHostController,
+    stack: AppBackStack,
     pager: androidx.compose.foundation.pager.PagerState,
     destination: TopLevelDestination,
 ) {
     val target = TopLevelDestination.entries.indexOf(destination)
-    if (navController.currentBackStackEntry?.destination?.route != AppRoute.Home) {
-        navController.returnHome()
+    if (stack.popToHome()) {
         pager.scrollToPage(target)
     } else if (tabTap(destination, pager.targetPage, pager.settledPage, pager.isScrollInProgress) == TabTap.Move) {
         if (pager.currentPage == target && pager.currentPageOffsetFraction == 0f) pager.scrollToPage(target)

@@ -84,13 +84,13 @@ internal suspend fun TheoriaShell.openShareLink(raw: String): Boolean {
 
 private fun TheoriaShell.openSharedRepo(link: TheoriaShareLink.ExtensionRepo) {
     if (container.series == null) return toast("Extensions are unavailable")
-    navController.openSharedRepoPage(link.url)
+    backStack.openSharedRepoPage(link.url)
 }
 
 private suspend fun TheoriaShell.openSharedSeries(link: TheoriaShareLink.Series) {
     val series = container.series ?: return toast("Series are unavailable")
     val id = series.repository.rememberShared(link)
-    navController.openSharedSeriesPage(id, link.focus(), link.webUrl)
+    backStack.openSharedSeriesPage(id, link.focus(), link.webUrl)
 }
 
 internal fun TheoriaShell.shareSeriesEntry(session: ViewerSession, post: Post, spot: SeriesShareSpot?) {
