@@ -65,7 +65,7 @@ internal const val ADD_REPO_LABEL = "Add repo"
 internal const val REPO_ALREADY_ADDED = "Repo is already added"
 
 @Composable
-internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, onBack: () -> Unit, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
+internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, onBrowse: () -> Unit, onBack: () -> Unit, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
     SettingsPageColumn {
         SettingsHeader(REPOS_TITLE, onBack, parents = listOf(EXTENSIONS_TITLE))
         val repos = state.repos
@@ -81,7 +81,7 @@ internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, o
         }
         SettingsGroup(null) {
             if (!repos.isNullOrEmpty()) {
-                SettingsRow(BROWSE_TITLE, onClick = { viewModel.openSubpage(ExtensionsSubpage.BROWSE) })
+                SettingsRow(BROWSE_TITLE, onClick = onBrowse)
                 SettingsRowDivider()
             }
             SettingsRow(ADD_REPO_LABEL, onClick = { viewModel.askForRepo(true) })

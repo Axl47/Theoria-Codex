@@ -1,5 +1,6 @@
 package com.theoriacodex.app.settings.sites
 
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.customsites.BuiltInSiteSummary
 import com.theoriacodex.app.customsites.BuiltInTestResult
@@ -391,7 +392,7 @@ class CustomSitesViewModelTest {
 
         controller.onRemove = { CustomSiteMutation.NotFound }
         owner.onAction(CustomSitesAction.Remove("custom_other_example"))
-        owner.onAction(CustomSitesAction.CommitRemovals)
+        advanceTimeBy(DEFAULT_UNDO_DURATION.inWholeMilliseconds + 1)
         runCurrent()
         assertEquals("This site is no longer in your list.", owner.state.value.notice)
         assertEquals(PendingRemoval.Status.Failed, owner.state.value.removals["custom_other_example"]?.status)

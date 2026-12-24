@@ -35,7 +35,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.theoriacodex.app.statistics.WrappedRecap
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,6 +99,21 @@ private enum class PostSourceView(val label: String) { WATCHED("Watched"), SAVED
 private enum class TagView(val label: String) { WATCHED("Watched"), SAVED("Saved") }
 private enum class CodexPostView(val label: String) { OPENED("Opened"), VIDEOS("Videos"), IMAGES("Images") }
 
+private class OpenRecap : ViewModel() {
+    var recap by mutableStateOf<WrappedRecap?>(null)
+        private set
+    var page by mutableIntStateOf(0)
+
+    fun open(opened: WrappedRecap) {
+        page = 0
+        recap = opened
+    }
+
+    fun close() {
+        recap = null
+    }
+}
+
 @Composable
 fun StatsScreen(
     statistics: StatisticsSummary,
@@ -102,13 +121,14 @@ fun StatsScreen(
     onBack: () -> Unit,
     wrapped: StatsWrappedEntry = StatsWrappedEntry(),
     actions: StatsActions = StatsActions(),
-    openWrapped: OpenWrappedRecap? = null,
-    onAction: (SettingsAction) -> Unit = {},
+    onShare: (year: Int?) -> Unit = {},
+    onCompare: () -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
-    val open = openWrapped?.takeIf { it.recap.profileId == statistics.profileId }
+    val shown = viewModel { OpenRecap() }
+    val open = shown.recap?.takeIf { it.profileId == statistics.profileId }
     var selectedCodexId by rememberSaveable(statistics.profileId) { mutableStateOf<String?>(null) }
-    var comparingYear by rememberSaveable(statistics.profileId, open != null, open?.recap?.year) { mutableStateOf<Int?>(null) }
+    var comparingYear by rememberSaveable(statistics.profileId, open != null, open?.year) { mutableStateOf<Int?>(null) }
     var loadingWrapped by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openYear: (Int) -> Unit = { year ->
@@ -116,7 +136,7 @@ fun StatsScreen(
             loadingWrapped = true
             scope.launch {
                 try {
-                    runCatchingPreservingCancellation { wrapped.loadRecap(year) }.getOrNull()?.let { onAction(SettingsAction.SetOpenWrapped(it)) }
+                    runCatchingPreservingCancellation { wrapped.loadRecap(year) }.getOrNull()?.let(shown::open)
                 } finally {
                     loadingWrapped = false
                 }
@@ -132,32 +152,32 @@ fun StatsScreen(
             )
             val openPosts = rememberPostsOpener(actions.openPosts)
             WrappedRecapScreen(
-                open.recap, environment, openPosts, actions.openCreator, { comparingYear = it }, actions.recoverPostMedia,
-                canOpenCreator = actions.canOpenCreator, initialPage = open.page,
-                onPageChanged = { onAction(SettingsAction.SetWrappedPage(it)) },
+                open, environment, openPosts, actions.openCreator, { comparingYear = it }, actions.recoverPostMedia,
+                canOpenCreator = actions.canOpenCreator, initialPage = shown.page,
+                onPageChanged = { shown.page = it },
             ) {
                 comparingYear = null
-                onAction(SettingsAction.SetOpenWrapped(null))
+                shown.close()
             }
         }
         selected != null -> {
             BackHandler { selectedCodexId = null }
             CodexStatsDetail(selected, onOpenPost) { selectedCodexId = null }
         }
-        else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, entry.availableYears), entry, today, openYear, onAction) {
+        else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, entry.availableYears), entry, today, openYear, { onShare(null) }, onCompare) {
             selectedCodexId = it
         }
     }
-    comparingYear?.takeIf { open != null && it == open.recap.year }?.let { year ->
+    comparingYear?.takeIf { open != null && it == open.year }?.let { year ->
         CompareYearDialog(
             year,
             onShare = {
                 comparingYear = null
-                onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = year, fromStats = true))
+                onShare(year)
             },
             onCompare = {
                 comparingYear = null
-                onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromStats = true))
+                onCompare()
             },
             onDismiss = { comparingYear = null },
         )
@@ -165,15 +185,11 @@ fun StatsScreen(
 }
 
 @Composable
-private fun StatsFileActions(onAction: (SettingsAction) -> Unit) {
+private fun StatsFileActions(onShare: () -> Unit, onCompare: () -> Unit) {
     SettingsGroup(null) {
-        SettingsRow(SettingDestinations.ShareStats.title, icon = Icons.Default.Share, onClick = {
-            onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, fromStats = true))
-        })
+        SettingsRow(SettingDestinations.ShareStats.title, icon = Icons.Default.Share, onClick = onShare)
         SettingsRowDivider()
-        SettingsRow(SettingDestinations.CompareStats.title, icon = Icons.AutoMirrored.Filled.CompareArrows, onClick = {
-            onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromStats = true))
-        })
+        SettingsRow(SettingDestinations.CompareStats.title, icon = Icons.AutoMirrored.Filled.CompareArrows, onClick = onCompare)
     }
 }
 
@@ -224,7 +240,8 @@ private fun StatsOverview(
     entry: WrappedStatsEntryState,
     today: LocalDate,
     onOpenYear: (Int) -> Unit,
-    onAction: (SettingsAction) -> Unit,
+    onShare: () -> Unit,
+    onCompare: () -> Unit,
     onOpenCodex: (String) -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -258,7 +275,7 @@ private fun StatsOverview(
             item(key = HEADER_KEY) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsHeader("Stats", onBack, SETTINGS_PATH)
-                    StatsFileActions(onAction)
+                    StatsFileActions(onShare, onCompare)
                 }
             }
             item(key = CHIPS_KEY) {

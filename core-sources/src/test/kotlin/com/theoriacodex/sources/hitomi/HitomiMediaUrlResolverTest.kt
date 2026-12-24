@@ -124,7 +124,7 @@ class HitomiMediaUrlResolverTest {
     }
 
     @Test
-    fun `caches configuration until invalidated`() = runTest {
+    fun `a second lookup reuses the configuration`() = runTest {
         val client = QueueHttpClient(fixture(), fixture())
         val resolver = HitomiMediaUrlResolver(client)
         val file = mediaFile()
@@ -132,10 +132,6 @@ class HitomiMediaUrlResolverTest {
         resolver.candidates(file)
         resolver.candidates(file)
         assertEquals(1, client.getCount)
-
-        resolver.invalidate()
-        resolver.candidates(file)
-        assertEquals(2, client.getCount)
     }
 
     @Test

@@ -44,14 +44,6 @@ internal fun JsonObject.toHitomiMediaFile(): ParsedHitomiFile? {
     )
 }
 
-internal data class HitomiSourceCacheSnapshot(
-    val globalIndex: HitomiGlobalIndexCacheSnapshot,
-    val membership: HitomiByteBudgetCacheSnapshot<String>,
-    val random: HitomiRandomSnapshotCacheSnapshot,
-    val knownSizes: HitomiByteBudgetCacheSnapshot<String>,
-    val suggestionCounts: HitomiByteBudgetCacheSnapshot<String>,
-)
-
 internal class HitomiGalleryException(
     val reason: SourceFailureReason,
     message: String,

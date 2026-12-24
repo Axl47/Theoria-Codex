@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui.trails
 
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.app.vision.libraryScope
 import androidx.activity.ComponentActivity
@@ -8,11 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.SavedSearchFeedLoader
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.filterSearchResults
-import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.TheoriaShell
 import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.ui.launchViewer
@@ -77,8 +77,8 @@ private suspend fun TheoriaShell.openTrail(
     handoff: TrailHandoffViewModel,
     marks: () -> BrowsingMetadata?,
 ): TrailOutcome {
-    val origin = navController.currentBackStackEntry
-    val replay = origin?.savedStateHandle?.trailReplayAfter(request).orEmpty()
+    val origin = backStack.current
+    val replay = origin.trailReplayAfter(request)
     val library = libraryScope(activeProfileId(), data.codexRepository)
     val open: suspend (TrailRequest) -> TrailOutcome = { level -> openLevel(level, handoff, marks, Origin(origin, replay, library)) }
     val opened = if (request is TrailRequest.Similar) {
@@ -89,7 +89,7 @@ private suspend fun TheoriaShell.openTrail(
     } else {
         open(request)
     }
-    origin?.savedStateHandle?.clearTrailReplay()
+    origin.clearTrailReplay()
     return opened
 }
 
@@ -106,7 +106,7 @@ internal suspend fun openSimilar(
     return if (found == TrailOutcome.Opened || !library()) found else open(fallback)
 }
 
-private class Origin(val entry: NavBackStackEntry?, val replay: List<CrumbTag>, val library: LibraryScope)
+private class Origin(val entry: BackStackEntry, val replay: List<CrumbTag>, val library: LibraryScope)
 
 private suspend fun TheoriaShell.openLevel(
     request: TrailRequest,
@@ -115,7 +115,7 @@ private suspend fun TheoriaShell.openLevel(
     origin: Origin,
 ): TrailOutcome {
     val parent = routes.viewer.current?.session?.value?.searchVisibilityFilters
-        ?.takeIf { origin.entry?.destination?.route == AppRoute.Viewer } ?: SearchVisibilityFilters()
+        ?.takeIf { origin.entry.screen == AppScreen.Viewer } ?: SearchVisibilityFilters()
     val spec = trailSpec(request, shellTrailSources(origin.library), parent) ?: return TrailOutcome.Failed
     val filters = if (request is TrailRequest.LibrarySimilar) {
         libraryTrailFilters(parent)
@@ -162,9 +162,9 @@ private fun List<Post>.visibleUnder(filters: SearchVisibilityFilters, marks: Bro
     watchedPostIds = marks?.watchedPostIds.orEmpty(),
 )
 
-private fun TheoriaShell.stillOver(origin: NavBackStackEntry?, from: Post): Boolean {
-    if (navController.currentBackStackEntry !== origin) return false
-    if (origin?.destination?.route != AppRoute.Viewer) return true
+private fun TheoriaShell.stillOver(origin: BackStackEntry, from: Post): Boolean {
+    if (backStack.current !== origin) return false
+    if (origin.screen != AppScreen.Viewer) return true
     return routes.viewer.current?.state?.value?.currentPage?.post?.id == from.id
 }
 
