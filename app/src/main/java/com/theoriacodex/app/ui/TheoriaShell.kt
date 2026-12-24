@@ -151,7 +151,7 @@ internal class HomeNavigation(
 ) {
     var homeTabRoute by homeTabRoute
 
-    val place: String get() = placeOf(backStack.current, homeTabRoute)
+    val place: String get() = placeOf(backStack.current, pagerState.targetPage)
 
     fun showTab(destination: TopLevelDestination) {
         homeTabRoute = destination.route
@@ -688,16 +688,17 @@ internal class TheoriaShell(
         }
     }
 
-    suspend fun openStatisticsPost(postId: PostId) {
-        openSinglePostViewer("stats:${statisticsPostKey(postId)}") {
+    suspend fun openStatisticsPost(postId: PostId, canNavigate: () -> Boolean) {
+        openSinglePostViewer("stats:${statisticsPostKey(postId)}", canNavigate = canNavigate) {
             data.codexRepository.getPost(postId) ?: viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.RECENTS)
         }
     }
 
-    suspend fun openStatisticsPosts(postIds: List<PostId>, startIndex: Int) {
+    suspend fun openStatisticsPosts(postIds: List<PostId>, startIndex: Int, canNavigate: () -> Boolean) {
         val targetId = postIds.getOrNull(startIndex) ?: postIds.firstOrNull() ?: return
         val targetPost = data.codexRepository.getPost(targetId)
             ?: runCatchingPreservingCancellation { viewerRouteWorkflow.resolvePost(targetId, ViewerStreamSource.RECENTS) }.getOrNull()
+        if (!canNavigate()) return
         if (targetPost == null) {
             snackbarHostState.showSnackbar("This post could not be opened. Try again.")
             return
@@ -709,7 +710,7 @@ internal class TheoriaShell(
             }
         }
         val selected = posts.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
-        openViewerSession("$STATS_LIST_QUERY_HASH_PREFIX${statisticsPostKey(targetId)}", posts, startIndex = selected)
+        openViewerSession("$STATS_LIST_QUERY_HASH_PREFIX${statisticsPostKey(targetId)}", posts, startIndex = selected, canNavigate = canNavigate)
     }
 
     suspend fun previewStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {
@@ -744,13 +745,13 @@ internal fun rememberTheoriaShell(
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val likeTargets = owners.postMutations.likeTargets.collectAsStateWithLifecycle()
     val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
-    val compareStats = rememberStatsFilePicker(appContext, statsComparisons) { placeOf(backStack.current, homeTabRoute.value) }
     val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
     val routes = viewModel<RouteOwners>()
     val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
     val overlays = remember { ShellOverlays() }
     val navigation = remember(backStack, pagerState) { HomeNavigation(backStack, homeTabRoute, pagerState, scope) }
+    val compareStats = rememberStatsFilePicker(appContext, statsComparisons) { navigation.place }
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, statsComparisons, navigation) {
         TheoriaShell(
             container, viewerSessions, appShellOwner, appContext, scope, snackbarHostState, registry, transfers, owners,

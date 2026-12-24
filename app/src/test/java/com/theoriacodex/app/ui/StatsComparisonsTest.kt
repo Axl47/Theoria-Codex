@@ -26,7 +26,7 @@ class StatsComparisonsTest {
     private val stack by lazy { AppBackStack() }
     private val comparisons = StatsComparisons()
     private val shown = mutableListOf<String>()
-    private var tab = "search"
+    private var tab = 0
 
     @Before fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -82,7 +82,7 @@ class StatsComparisonsTest {
     @Test fun `a file asked for on one Home tab opens nothing over another`() {
         val slow = CompletableDeferred<StatsShareFile?>()
         comparisons.read(place()) { slow.await() }
-        tab = "library"
+        tab = 1
         slow.complete(file(2025))
         open()
         assertEquals(AppScreen.Home, stack.current.screen)

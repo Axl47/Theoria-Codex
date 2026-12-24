@@ -115,11 +115,11 @@ internal fun ExtensionsDestination(shell: TheoriaShell, entry: BackStackEntry, s
         val visit = entry.visitStart.screen as AppScreen.Extensions
         ExtensionsViewModel(series.extensions, series.repos, initialRepoUrl = visit.addRepo, savedState = createSavedStateHandle())
     }
-    val missing = remember(series) {
+    val missing = remember(series, entry.id) {
         MissingExtensionsActions(
             missing = { MissingSeriesViewModel(series.repository, series.sources, series.extensions.revision) },
             switchSource = shell.switchSources(series),
-            onOpenSeries = { id -> shell.backStack.push(AppScreen.Series(id)) },
+            onOpenSeries = { id -> shell.backStack.onTop(entry) { push(AppScreen.Series(id)) } },
         )
     }
     ExtensionsScreen(

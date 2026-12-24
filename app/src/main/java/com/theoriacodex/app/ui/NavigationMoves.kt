@@ -14,8 +14,8 @@ internal inline fun AppBackStack.onTop(entry: BackStackEntry, move: AppBackStack
     if (current.id == entry.id) move()
 }
 
-internal fun placeOf(entry: BackStackEntry, homeTabRoute: String): String =
-    if (entry.screen == AppScreen.Home) "${entry.id}:$homeTabRoute" else entry.id
+internal fun placeOf(entry: BackStackEntry, homeTab: Int): String =
+    if (entry.screen == AppScreen.Home) "${entry.id}:$homeTab" else entry.id
 
 internal fun AppBackStack.closeViewers() {
     popToLast { it != AppScreen.Viewer }

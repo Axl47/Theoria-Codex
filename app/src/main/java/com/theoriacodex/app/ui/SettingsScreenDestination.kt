@@ -38,14 +38,15 @@ internal fun SettingsScreenDestination(shell: TheoriaShell, entry: BackStackEntr
                 val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
                 SettingsSeriesEntry({ shell.backStack.onTop(entry) { shell.openExtensions() } }, alerts)
             },
-            statsActions = remember(shell) {
+            statsActions = remember(shell, entry.id) {
+                val shown = { shell.backStack.current.id == entry.id }
                 StatsActions(
-                    openPost = shell::openStatisticsPost,
+                    openPost = { id -> shell.openStatisticsPost(id, shown) },
                     share = shell::shareStats,
                     previewPost = shell::previewStatisticsPost,
                     download = shell::downloadStats,
                     pixivUgoiraClient = shell.container.sources.pixivUgoiraClient,
-                    openPosts = shell::openStatisticsPosts,
+                    openPosts = { ids, index -> shell.openStatisticsPosts(ids, index, shown) },
                     openCreator = shell::launchOpenCreator,
                     canOpenCreator = shell.features.creatorProfile::supports,
                     resolveLivePost = shell::refreshStatisticsPost,
