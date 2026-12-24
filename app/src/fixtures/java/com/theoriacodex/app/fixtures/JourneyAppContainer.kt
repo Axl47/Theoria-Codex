@@ -28,6 +28,7 @@ import com.theoriacodex.app.di.UpdateDependencies
 import com.theoriacodex.app.di.WorkflowDependencies
 import com.theoriacodex.app.di.appPostDownloads
 import com.theoriacodex.app.media.BoundedMediaDurationProbe
+import com.theoriacodex.app.media.LibraryPictureBackfill
 import com.theoriacodex.app.media.MediaDurationAcquisitionEngine
 import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.OfflineAwareCacheRepository
@@ -53,6 +54,7 @@ import com.theoriacodex.app.update.ReleaseFeedResponse
 import com.theoriacodex.app.update.UpdateFeedClient
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.di.ListingPictures
+import com.theoriacodex.app.di.hashSaved
 import com.theoriacodex.app.post.FileMirrorIndex
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomForYouVerdictRepository
@@ -105,6 +107,7 @@ class JourneyAppContainer(
     updaterEnabled: Boolean = false,
     episodeVideo: File? = null,
     pictureLikeness: PictureLikeness = PictureLikeness.None,
+    hashesSavedPictures: Boolean = false,
 ) : TheoriaAppContainer, AutoCloseable {
     private val appContext = context.applicationContext
     private val ownerJob = SupervisorJob(scope.coroutineContext[Job])
@@ -120,7 +123,11 @@ class JourneyAppContainer(
     )
     val database = TheoriaRoomDatabase.create(appContext, storageDirectory.resolve("journey.db").absolutePath)
     private val profileWriteGuard = ProfileLibraryWriteGuard()
-    val content = RoomCodexLikesRepository(database, writeGuard = profileWriteGuard)
+    private val visualSignatures = RoomVisualSignatureRepository(database)
+    private val libraryHashes = LibraryPictureBackfill(visualSignatures, hash = listingPictures.hasher::hash)
+    val content = RoomCodexLikesRepository(
+        database, writeGuard = profileWriteGuard, onSavedUnhashed = { post -> if (hashesSavedPictures) ownerScope.hashSaved(libraryHashes, post) },
+    )
     private val storeWork = CountingDispatcher(Dispatchers.IO)
     val storesIdle: Boolean get() = storeWork.idle
     private val storeScope = CoroutineScope(SupervisorJob() + storeWork)
@@ -168,7 +175,7 @@ class JourneyAppContainer(
         savedSearches = FileBackedSavedSearchRepository(storageDirectory),
         forYouVerdicts = RoomForYouVerdictRepository(database, profileWriteGuard),
         forYouLaneDials = FileBackedForYouLaneDialsRepository(storageDirectory, profileWriteGuard::isRetired),
-        visualSignatures = RoomVisualSignatureRepository(database),
+        visualSignatures = visualSignatures,
         writeBehind = writeBehind,
         fileMirrors = fileMirrors,
         keptShelves = KeptShelfPages.stored(storageDirectory) { !profileWriteGuard.isRetired(it) },
