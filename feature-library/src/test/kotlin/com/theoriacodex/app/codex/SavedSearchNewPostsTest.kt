@@ -72,8 +72,17 @@ class SavedSearchNewPostsTest {
         store.markSavedSearchPostsSeen(setOf("PIXIV:2"))
         assertEquals(mapOf("a" to 0), counts())
         val settled = store.observeSavedSearchNewPosts().first()
-        store.markSavedSearchPostsSeen(setOf("PIXIV:1", "PIXIV:2"))
+        store.markSavedSearchPostsSeen(setOf("PIXIV:2"))
         assertEquals(settled, store.observeSavedSearchNewPosts().first())
+    }
+
+    @Test fun `a listed post the user is shown while nothing is new becomes seen (ADR 0019)`() = runTest {
+        pages = mapOf("a" to listOf("1", "2"))
+        check(listOf(entry("a", 1)), 0L)
+        store.markSavedSearchPostsSeen(setOf("PIXIV:1"))
+        val marks = store.observeSavedSearchNewPosts().first().marks.getValue("a")
+        assertEquals(listOf("PIXIV:1"), marks.userSeenPostIds)
+        assertEquals(listOf("PIXIV:2"), marks.unseenPostIds)
     }
 
     @Test fun `checks wait out the interval after a failure and take the eight newest`() = runTest {
@@ -281,7 +290,7 @@ class SavedSearchNewPostsTest {
 
             val marks = store.observeSavedSearchNewPosts().first().marks
             entries.forEach { entry ->
-                val ids = marks[entry.id]?.let { it.latestPostIds + it.seenPostIds }.orEmpty()
+                val ids = marks[entry.id]?.let { it.latestPostIds + it.knownPostIds }.orEmpty()
                 assertTrue("${entry.term()} kept $ids", ids.all { id -> id.startsWith("PIXIV:${entry.term()}:") || id.startsWith("pixiv:${entry.term()}:") })
             }
         }

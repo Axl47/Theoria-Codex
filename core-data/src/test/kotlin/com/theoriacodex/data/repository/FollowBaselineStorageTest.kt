@@ -29,22 +29,22 @@ class FollowBaselineStorageTest {
         DurableJson.parseToJsonElement(bytes.decodeToString()).jsonObject.getValue("settings").jsonObject.getValue("followedCreators").jsonArray.single().jsonObject
 
     @Test fun `a follow's baseline survives its file and a backup, and a record without one still loads (ADR 0250)`() {
-        val follow = FollowedCreator(creator, "m", followedAtEpochMs = 41L, baselineAtEpochMs = 42L)
+        val follow = FollowedCreator(creator, "m", NewPostMarks(baselineAtEpochMs = 42L), followedAtEpochMs = 41L)
         val record = FollowedCreatorRecord.fromDomain(follow)
         assertEquals(follow, DurableJson.decodeFromString(FollowedCreatorRecord.serializer(), DurableJson.encodeToString(FollowedCreatorRecord.serializer(), record)).toDomain())
 
         val written = codec.encode(backup(follow))
-        assertEquals(42L, codec.decode(written).settings.followedCreators.single().baselineAtEpochMs)
+        assertEquals(42L, codec.decode(written).settings.followedCreators.single().marks.baselineAtEpochMs)
         assertEquals(41L, codec.decode(written).settings.followedCreators.single().followedAtEpochMs)
 
         val older = JsonObject(followRecord(written).filterKeys { it != "baselineAtEpochMs" })
         assertTrue("baselineAtEpochMs" !in older)
         val stripped = DurableJson.decodeFromJsonElement(FollowedCreatorRecord.serializer(), older).toDomain()
-        assertNull(requireNotNull(stripped).baselineAtEpochMs)
+        assertNull(requireNotNull(stripped).marks.baselineAtEpochMs)
 
         val unwritten = codec.encode(backup(FollowedCreator(creator, "m")))
         assertTrue("baselineAtEpochMs" !in followRecord(unwritten))
-        assertNull(codec.decode(unwritten).settings.followedCreators.single().baselineAtEpochMs)
+        assertNull(codec.decode(unwritten).settings.followedCreators.single().marks.baselineAtEpochMs)
         assertEquals(JsonPrimitive(42L), followRecord(written).getValue("baselineAtEpochMs"))
     }
 
@@ -52,7 +52,7 @@ class FollowBaselineStorageTest {
         val other = CreatorProfile(SourceKey.IWARA, "Other", "2", uploadsQuery = "user:2")
         val third = CreatorProfile(SourceKey.GELBOORU, "Third", "3", uploadsQuery = "user:3")
         val local = InMemorySettingsRepository()
-        local.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(creator, "local", baselineAtEpochMs = 50L))) }
+        local.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(creator, "local", NewPostMarks(baselineAtEpochMs = 50L)))) }
         val service = ProfileBackupService(
             local, FakeBackupStore(), InMemorySavedSearchRepository(), InMemoryReadingPositionRepository(),
             temporary.newFolder().resolve("restore.json"),
@@ -62,8 +62,8 @@ class FollowBaselineStorageTest {
             RepositoryPolicies.normalizeSettings(
                 AppSettings(
                     followedCreators = listOf(
-                        FollowedCreator(creator, "old", baselineAtEpochMs = 1L),
-                        FollowedCreator(other, "carried", baselineAtEpochMs = 7L),
+                        FollowedCreator(creator, "old", NewPostMarks(baselineAtEpochMs = 1L)),
+                        FollowedCreator(other, "carried", NewPostMarks(baselineAtEpochMs = 7L)),
                         FollowedCreator(third, "bare"),
                     ),
                 ),
@@ -75,7 +75,7 @@ class FollowBaselineStorageTest {
 
         assertEquals(
             mapOf("local" to 50L, "carried" to 7L, "bare" to null),
-            local.observeSettings().first().followedCreators.associate { it.membershipId to it.baselineAtEpochMs },
+            local.observeSettings().first().followedCreators.associate { it.membershipId to it.marks.baselineAtEpochMs },
         )
     }
 
