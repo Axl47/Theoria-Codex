@@ -142,8 +142,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   source switch still owes, settled at the next start if the app dies mid-switch.
   [0027](../adr/0027-series-download-queue.md) [0292](../adr/0292-extension-health-stored.md)
 - Two lanes share one worker, one entry at a time. The automatic lane waits for an unmetered network, and stops,
-  keeping its entry, when the user's lane has work. [0191](../adr/0191-series-background-work.md)
-  [0298](../adr/0298-episode-saves-resume-across-runs.md)
+  keeping its entry, when the user's lane has work; an entry the user asks for moves to theirs. [0027](../adr/0027-series-download-queue.md)
+  [0191](../adr/0191-series-background-work.md) [0298](../adr/0298-episode-saves-resume-across-runs.md)
 - An interrupted episode keeps its finished files and resumes only onto the same rendition or the same bytes. The queue
   owns that partial and deletes it when the entry leaves; queue mutations finish even if their caller is cancelled.
   [0298](../adr/0298-episode-saves-resume-across-runs.md) [0027](../adr/0027-series-download-queue.md)

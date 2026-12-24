@@ -519,6 +519,39 @@ class SeriesDownloadsTest {
         assertEquals(emptyList<String>(), harness.scheduled)
     }
 
+    @Test fun `a user's request takes over the automatic downloads it asks for, and leaves the rest waiting (ADR 0027)`() = runTest {
+        for (choice in listOf(DownloadChoice.ALL_UNREAD, DownloadChoice.NEXT_UNREAD)) {
+            val series = SeriesId(source, "/title/$choice")
+            val entries = (7 downTo 1).mapIndexed { order, number -> chapter(number, order) }
+            val harness = Harness(this, StoredSeries(Series(series, "Title")), entries)
+            harness.downloads.download(series, listOf("/c1", "/c2", "/c7"), automatic = true)
+            harness.downloads.download(series, listOf("/c3"))
+            harness.scheduled.clear()
+
+            harness.downloads.download(series, choice)
+
+            assertEquals(listOf("schedule user"), harness.scheduled)
+            val next = choice == DownloadChoice.NEXT_UNREAD
+            assertEquals(DrainResult(downloaded = if (next) 6 else 7), harness.downloads.drain(automatic = false))
+            assertEquals(DrainResult(downloaded = if (next) 1 else 0), harness.downloads.drain(automatic = true))
+            assertEquals(entries.map { it.entry.address }.toSet(), harness.downloads.downloaded(series))
+            harness.downloads.deleteSeries(series)
+        }
+    }
+
+    @Test fun `a user's request keeps the group's copy an automatic download waits for instead of fetching a second one (ADR 0027)`() = runTest {
+        val entries = listOf("1b" to "B", "1a" to "A").mapIndexed { order, (name, group) ->
+            StoredSeriesEntry(SeriesEntry("/c$name", "Ch. $name", number = 1f, translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0)
+        }
+        val harness = Harness(this, StoredSeries(Series(id, "Title"), preferredGroup = "B"), entries)
+        harness.downloads.download(id, listOf("/c1a"), automatic = true)
+
+        harness.downloads.download(id, DownloadChoice.ALL)
+
+        assertEquals(setOf("/c1a"), harness.downloads.states(id).first().keys)
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = false))
+    }
+
     private fun chapter(number: Int, order: Int, read: Boolean = false) =
         StoredSeriesEntry(SeriesEntry("/c$number", "Ch. $number"), sourceOrder = order, firstSeenAtEpochMs = 0, read = read)
 
