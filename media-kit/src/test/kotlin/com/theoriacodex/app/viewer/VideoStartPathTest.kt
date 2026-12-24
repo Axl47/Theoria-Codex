@@ -9,7 +9,11 @@ import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSpec
+import java.io.IOException
 import java.time.Duration
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -138,6 +142,21 @@ class VideoStartPathTest {
         runBlocking { prefetch.cancelAndJoin() }
 
         assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
+    }
+
+    @Test fun `a seek leaves a request the host has not answered at once, in the feed and the Viewer (ADR 0273)`() {
+        val stalled = clip.copy(location = "${server.base}/stalled-head.mov")
+        for (inFeed in listOf(true, false)) {
+            val asked = server.ranges.size
+            val source = infrastructure.playbackDataSourceFactory(stalled, boundedLocks = inFeed).createDataSource()
+            val open = FutureTask { runCatching { source.open(DataSpec(Uri.parse(stalled.location))) }.also { source.close() } }
+            val loader = thread(isDaemon = true) { open.run() }
+            until { server.ranges.size > asked }
+
+            loader.interrupt()
+
+            assertTrue("$inFeed", open.get(1, TimeUnit.SECONDS).exceptionOrNull() is IOException)
+        }
     }
 
     @Test fun `a partly cached stream is still warmed, since playback needs the network past its cached head (ADR 0229)`() {
