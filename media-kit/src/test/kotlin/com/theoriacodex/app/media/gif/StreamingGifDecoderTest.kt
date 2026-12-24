@@ -116,13 +116,13 @@ class StreamingGifDecoderTest {
             decoder.seek(target)
             val step = decoder.advance(bytes.size.toLong(), inputComplete = true) as GifStep.Frame
             assertEquals(target, step.index)
-            val pixels = IntArray(40 * 30).also(decoder::copyPixels)
+            val pixels = decoder.pixels.copyOf()
             assertEquals(played[target], RenderedFrame(step.index, step.delayMs, pixels))
         }
         decoder.seek(0)
         val loop = generateSequence { decoder.advance(bytes.size.toLong(), inputComplete = true) }
             .takeWhile { it != GifStep.End }
-            .map { step -> RenderedFrame((step as GifStep.Frame).index, step.delayMs, IntArray(40 * 30).also(decoder::copyPixels)) }
+            .map { step -> RenderedFrame((step as GifStep.Frame).index, step.delayMs, decoder.pixels.copyOf()) }
             .toList()
         assertEquals(played, loop)
     }
@@ -141,7 +141,7 @@ class StreamingGifDecoderTest {
         input.watermark = bytes.size.toLong()
         val rest = generateSequence { decoder.advance(bytes.size.toLong(), inputComplete = true) }
             .takeWhile { it != GifStep.End }
-            .map { step -> RenderedFrame((step as GifStep.Frame).index, step.delayMs, IntArray(30 * 20).also(decoder::copyPixels)) }
+            .map { step -> RenderedFrame((step as GifStep.Frame).index, step.delayMs, decoder.pixels.copyOf()) }
             .toList()
         assertEquals(played.drop(early / 2), rest)
     }
@@ -157,7 +157,7 @@ class StreamingGifDecoderTest {
             decoder.seek(target)
             val step = decoder.advance(size, inputComplete = true) as GifStep.Frame
             assertEquals(target, step.index)
-            assertEquals(played[target], RenderedFrame(step.index, step.delayMs, IntArray(30 * 20).also(decoder::copyPixels)))
+            assertEquals(played[target], RenderedFrame(step.index, step.delayMs, decoder.pixels.copyOf()))
         }
         assertEquals(GifStep.End, decoder.advance(size, inputComplete = true))
     }
@@ -179,7 +179,7 @@ class StreamingGifDecoderTest {
         decoder.seek(AHEAD)
         val step = decoder.advance(size, inputComplete = true) as GifStep.Frame
 
-        assertEquals(played[AHEAD], RenderedFrame(step.index, step.delayMs, IntArray(LARGE_WIDTH * LARGE_HEIGHT).also(decoder::copyPixels)))
+        assertEquals(played[AHEAD], RenderedFrame(step.index, step.delayMs, decoder.pixels.copyOf()))
         assertTrue("reads $reads after reaching $reached", reads.isNotEmpty() && reads.all { it >= reached })
     }
 
