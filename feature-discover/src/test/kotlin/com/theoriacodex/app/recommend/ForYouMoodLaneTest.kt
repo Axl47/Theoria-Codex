@@ -60,7 +60,7 @@ class ForYouMoodLaneTest {
         val owner = owner()
         owner.moods.deal("rainy city")
 
-        assertEquals(listOf("rainy city", "rainy city"), owner.moods.map(ForYouLaneChoice::label))
+        assertEquals(listOf("rainy city", "rainy city"), owner.moodLanes.map(ForYouLaneChoice::label))
         assertEquals("city+rain", owner.posts.first().lane())
         assertTrue(owner.posts.lanes().any { it == "a" || it == "b" })
         assertEquals(listOf("city", "rain"), owner.state.value.mood.tags)
@@ -70,7 +70,7 @@ class ForYouMoodLaneTest {
 
         owner.rebuild()
         assertNull(owner.state.value.mood.sentence)
-        assertEquals(emptyList<ForYouLaneChoice>(), owner.moods)
+        assertEquals(emptyList<ForYouLaneChoice>(), owner.moodLanes)
     }
 
     @Test fun `a mood nothing matches leaves the deck alone`() = runTest(main) {
@@ -85,22 +85,22 @@ class ForYouMoodLaneTest {
     @Test fun `Show less softens every search of the mood and leaves no dial behind`() = runTest(main) {
         val owner = owner()
         owner.moods.deal("rainy city")
-        owner.showLess(owner.moods.first().laneId)
-        assertTrue(owner.moods.all(ForYouLaneChoice::softened))
+        owner.showLess(owner.moodLanes.first().laneId)
+        assertTrue(owner.moodLanes.all(ForYouLaneChoice::softened))
 
         owner.moods.deal("rainy city")
-        assertTrue(owner.moods.none(ForYouLaneChoice::softened))
+        assertTrue(owner.moodLanes.none(ForYouLaneChoice::softened))
     }
 
     @Test fun `changing sources asks them for the same mood before dealing, and removes it when they do not match`() = runTest(main) {
         val owner = owner()
         owner.moods.deal("rainy city")
-        owner.showLess(owner.moods.first().laneId)
+        owner.showLess(owner.moodLanes.first().laneId)
         val builds = engine.builds
         engine.sources = listOf(DECK_SOURCE, SourceKey.DANBOORU)
         owner.synchronize(deckEnvironment())
         assertEquals("rainy city", owner.state.value.mood.sentence)
-        assertTrue(owner.moods.all(ForYouLaneChoice::softened))
+        assertTrue(owner.moodLanes.all(ForYouLaneChoice::softened))
         assertEquals(builds + 1, engine.builds)
 
         engine.mood = { _, _ -> MoodLookup.NoTags }
@@ -116,7 +116,7 @@ class ForYouMoodLaneTest {
 
         owner.synchronize(deckEnvironment(hiding("rain")))
 
-        assertEquals(1, owner.moods.size)
+        assertEquals(1, owner.moodLanes.size)
     }
 
     @Test fun `pictures order the mood, and a slow model never holds the first card past the limit`() = runTest(main) {
