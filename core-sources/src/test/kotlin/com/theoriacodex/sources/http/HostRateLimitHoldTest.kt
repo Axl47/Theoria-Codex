@@ -29,8 +29,10 @@ class HostRateLimitHoldTest {
     private fun holdAfter(retryAfter: String?, ownSite: Boolean = false): Long? {
         val fresh = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { ownSite })
         fresh.recordResponse("https://site.test/", 429, retryAfter?.let { mapOf("Retry-After" to listOf(it)) } ?: emptyMap())
-        return fresh.rateLimits()["site.test"]?.minus(now.get())
+        return fresh.holds()["site.test"]?.minus(now.get())
     }
+
+    private fun HostOutageTracker.holds() = rateLimits().mapValues { it.value.untilEpochMs }
 
     private fun httpDate(epochMs: Long) = DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(epochMs).atOffset(ZoneOffset.UTC))
 
@@ -78,7 +80,7 @@ class HostRateLimitHoldTest {
                 "ahead.test" to now.get() + 10 * HOUR,
                 "Upper.test" to now.get() + 120_000L,
                 "x.test/path" to now.get() + 120_000L,
-            ),
+            ).mapValues { RateLimit(it.value, coversSubdomains = true) },
         )
 
         assertEquals(
@@ -88,12 +90,21 @@ class HostRateLimitHoldTest {
                 "challenged.test" to now.get() + 120_000L,
                 "ahead.test" to now.get() + HOUR,
             ),
-            tracker.rateLimits(),
+            tracker.holds(),
         )
         assertTrue(tracker.isRateLimited("https://img.kept.test/1.jpg"))
         assertTrue(tracker.working.value.isEmpty())
         now.addAndGet(120_000L)
         assertEquals(setOf("live.test", "ahead.test"), tracker.rateLimits().keys)
+    }
+
+    @Test fun `a hold known to be one host's stays that way when a restored and a live hold meet (ADR 0315)`() {
+        for ((live, stored) in listOf(true to false, false to true)) {
+            val fresh = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { live })
+            fresh.recordResponse("https://google.com/", 429, emptyMap())
+            fresh.restoreRateLimits(mapOf("google.com" to RateLimit(now.get() + HOUR, coversSubdomains = stored)))
+            assertEquals(mapOf("google.com" to RateLimit(now.get() + HOUR, coversSubdomains = false)), fresh.rateLimits())
+        }
     }
 
     @Test fun `random records, restores, clears and passes leave every host the latest hold any of them asked for (ADR 0315)`() {
@@ -109,7 +120,7 @@ class HostRateLimitHoldTest {
                 }
                 2 -> {
                     val until = now.get() + random.nextLong(-HOUR, 3 * HOUR)
-                    tracker.restoreRateLimits(mapOf(host to until))
+                    tracker.restoreRateLimits(mapOf(host to RateLimit(until, coversSubdomains = true)))
                     if (until > now.get()) model.merge(host, minOf(until, now.get() + HOUR), ::maxOf)
                 }
                 3 -> tracker.record("https://$host/", HostOutageKind.MAINTENANCE)
@@ -118,7 +129,7 @@ class HostRateLimitHoldTest {
                 else -> now.addAndGet(listOf(1L, FLOOR - 1, FLOOR, random.nextLong(HOUR)).random(random))
             }
             model.values.removeAll { it <= now.get() }
-            assertEquals("seed $SEED step $step", model, tracker.rateLimits())
+            assertEquals("seed $SEED step $step", model, tracker.holds())
         }
     }
 
@@ -146,7 +157,7 @@ class HostRateLimitHoldTest {
 
             assertEquals(HostOutageKind.RATE_LIMITED, (refused as HostUnavailableException).kind)
             assertEquals(1, hits.get())
-            assertEquals(mapOf("127.0.0.1" to START + 900_000L), after.rateLimits())
+            assertEquals(mapOf("127.0.0.1" to START + 900_000L), after.holds())
         } finally {
             server.stop(0)
         }
@@ -177,7 +188,7 @@ class HostRateLimitHoldTest {
 
             assertTrue(failures.all { (it as? HostUnavailableException)?.kind == HostOutageKind.RATE_LIMITED })
             assertEquals(2, hits.get())
-            assertEquals(mapOf("127.0.0.1" to START + 2_400_000L), tracker.rateLimits())
+            assertEquals(mapOf("127.0.0.1" to START + 2_400_000L), tracker.holds())
             assertTrue(runCatching { client.get("$base/again") }.exceptionOrNull() is HostUnavailableException)
             assertEquals(2, hits.get())
         } finally {
