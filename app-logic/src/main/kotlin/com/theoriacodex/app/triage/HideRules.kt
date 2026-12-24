@@ -50,13 +50,18 @@ fun AppSettings.hideRules(): HideRules = HideRules(
     links = creatorAliases,
 )
 
-fun hideTargets(post: Post, affinity: TagAffinityInputs, hidden: HideRules, query: Query?): List<HideTarget> {
+fun hideTargets(post: Post, affinity: TagAffinityInputs, hidden: HideRules, query: Query?, unfinished: List<Post> = emptyList()): List<HideTarget> {
     val creators = post.creditedCreators()
     val skipped = query?.let { it.includeTags + it.excludeTags }.orEmpty() + hidden.tags[post.id.source].orEmpty() +
         creators.map(CreatorProfile::displayName)
     return hideCandidates(post, affinity, skipped).map { HideTarget.Tag(post.id.source, it) } +
         creators.filterNot(hidden::hides).map { HideTarget.Creator(it, hidden.links.membersOf(it)) }
-            .distinctBy(HideTarget.Creator::accounts).take(CREATOR_CANDIDATE_LIMIT)
+            .distinctBy(HideTarget.Creator::accounts).filterNot { it.madeAll(unfinished) }.take(CREATOR_CANDIDATE_LIMIT)
+}
+
+private fun HideTarget.Creator.madeAll(posts: List<Post>): Boolean {
+    val own = HideRules(creators = accounts)
+    return posts.isNotEmpty() && posts.all { post -> post.creditedCreators().any(own::hides) }
 }
 
 internal fun Post.creditedCreators(): List<CreatorProfile> = creatorProfiles

@@ -52,6 +52,17 @@ class HideRulesTest {
         assertEquals(listOf("one", "three"), creatorsOffered(post, HideRules(links = listOf(artists.take(2)))))
     }
 
+    @Test fun `a feed with more to load that holds only one creator does not offer them (ADR 0089)`() {
+        val own = post(SourceKey.PIXIV, creators = listOf(pixiv))
+        val shared = post(SourceKey.PIXIV, creators = listOf(pixiv, pixiv.copy(displayName = "Guest", profileId = "8", uploadsQuery = "8")))
+        fun offered(vararg unfinished: Post) = hideTargets(shared, nothing, HideRules(), query = null, unfinished.toList())
+            .map { (it as HideTarget.Creator).creator.displayName }
+
+        assertEquals(listOf("Guest"), offered(own, shared))
+        assertEquals(listOf("Mika", "Guest"), offered(own, shared, post(SourceKey.PIXIV)))
+        assertEquals(listOf("Mika", "Guest"), offered())
+    }
+
     @Test fun `an artist who is also a tag is offered once, as the artist (ADR 0089)`() {
         val post = post(SourceKey.DANBOORU, "mika_pikazo", "smile", creators = listOf(danbooru))
 

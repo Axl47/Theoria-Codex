@@ -78,7 +78,7 @@ internal fun TriageDeckArea(
 ) {
     val post = checkNotNull(state.current)
     val suggestions = rememberTriageSuggestions(listOfNotNull(post, state.next), query)
-    val targets = rememberTriageTargets(post, suggestions[post.id], query, deck)
+    val targets = rememberTriageTargets(post, suggestions[post.id], query, deck, unfinished = if (state.canLoadMore) state.posts else emptyList())
     val drag = remember(post.id) { TriageDrag() }
     val saveState = remember(post.id) { CollectTargetsState<SaveTarget>() }
     val hideState = remember(post.id) { CollectTargetsState<HideTarget>() }
@@ -145,10 +145,11 @@ private fun rememberTriageTargets(
     suggestions: SaveSuggestions?,
     query: Query?,
     deck: TriageDeck,
+    unfinished: List<Post>,
 ): TriageTargets {
     val hidden by deck.hidden.collectAsStateWithLifecycle(HideRules())
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
-    val candidates = remember(post, affinity, hidden, query) { hideTargets(post, affinity, hidden, query) }
+    val candidates = remember(post, affinity, hidden, query, unfinished) { hideTargets(post, affinity, hidden, query, unfinished) }
     return remember(suggestions, candidates) {
         TriageTargets(
             save = suggestions?.let { loaded -> saveMenuTargets(loaded.targets) { it } }.orEmpty(),

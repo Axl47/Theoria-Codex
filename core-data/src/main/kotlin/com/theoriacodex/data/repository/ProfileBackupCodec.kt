@@ -4,6 +4,7 @@ import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.source.SiteProfile
@@ -261,7 +262,9 @@ class ProfileBackupCodec {
 
     private fun portableSettings(settings: AppSettings): AppSettings = settings.copy(
         followedCreators = settings.followedCreators.map { it.copy(creator = portableBackupCreator(it.creator)) },
-        hiddenCreatorsByProfile = settings.hiddenCreatorsByProfile.mapValues { (_, creators) -> creators.map(::portableBackupCreator) },
+        hiddenCreatorsByProfile = settings.hiddenCreatorsByProfile.mapValues { (_, creators) ->
+            creators.map(::portableBackupCreator).distinctBy(CreatorProfile::identityKey)
+        },
         creatorAliases = settings.creatorAliases.map { group -> group.map(::portableBackupCreator) },
         providerHealth = emptyMap(),
     )

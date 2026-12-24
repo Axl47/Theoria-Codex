@@ -7,6 +7,7 @@ import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.deleteOrphanedTempFilesOnce
 import com.theoriacodex.data.storage.deleteRegularFiles
 import java.io.File
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepoList
@@ -256,15 +257,15 @@ private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPrefer
         },
         favoriteTagsByProfile = favoriteTagsByProfile.unionByProfile(imported.favoriteTagsByProfile),
         forYouBlacklistByProfile = forYouBlacklistByProfile.unionByProfile(imported.forYouBlacklistByProfile),
-        hiddenCreatorsByProfile = hiddenCreatorsByProfile.unionByProfile(imported.hiddenCreatorsByProfile),
+        hiddenCreatorsByProfile = hiddenCreatorsByProfile.unionByProfile(imported.hiddenCreatorsByProfile, CreatorProfile::identityKey),
         followedCreators = follows,
         creatorAliases = normalizeCreatorAliases(creatorAliases + imported.creatorAliases),
     ).requireSettingsCapacity()
 }
 
-private fun <T> Map<String, List<T>>.unionByProfile(imported: Map<String, List<T>>): Map<String, List<T>> =
+private fun <T> Map<String, List<T>>.unionByProfile(imported: Map<String, List<T>>, key: (T) -> Any? = { it }): Map<String, List<T>> =
     (keys + imported.keys).associateWith { profileId ->
-        (this[profileId].orEmpty() + imported[profileId].orEmpty()).distinct()
+        (this[profileId].orEmpty() + imported[profileId].orEmpty()).distinctBy(key)
     }
 
 private const val MAX_JOURNAL_BYTES = PROFILE_BACKUP_MAX_BYTES + 4_096

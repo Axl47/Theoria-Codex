@@ -87,4 +87,25 @@ class HiddenCreatorsTest {
             assertEquals(mapOf(main to listOf(named, pixiv)), local.hidden())
         }
     }
+
+    @Test fun `a backup drops a private profile link and the copy it leaves behind (ADR 0024)`() {
+        val linked = CreatorProfile(SourceKey.RULE34VIDEO, "Studio One", profileUrl = "https://rule34video.com/?token=secret")
+        val written = codec.encode(backup(linked, linked.copy(profileUrl = "https://rule34video.com/?token=other")))
+
+        assertFalse("token" in written.decodeToString())
+        assertEquals(mapOf(main to listOf(named)), codec.decode(written).settings.hiddenCreatorsByProfile)
+    }
+
+    @Test fun `a full list still restores a backup that knows its creators by older names`() = runTest {
+        val creators = List(MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE) { pixiv.copy(displayName = "Artist $it", profileId = "$it", profileUrl = null, uploadsQuery = null) }
+        val local = InMemorySettingsRepository()
+        local.hideCreators(main, creators)
+        val service = ProfileBackupService(
+            local, FakeBackupStore(), InMemorySavedSearchRepository(), InMemoryReadingPositionRepository(), temporary.newFolder().resolve("restore.json"),
+        )
+
+        service.restore(codec.encode(backup(*creators.map { it.copy(displayName = "Old ${it.displayName}") }.toTypedArray())))
+        assertEquals(mapOf(main to creators), local.hidden())
+        assertTrue(runCatching { local.hideCreators(main, listOf(named)) }.isFailure)
+    }
 }
