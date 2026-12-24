@@ -140,7 +140,7 @@ A Triage deck:
   it waits up to 180 ms. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
 - One gate decides video leases, animated upgrades and card Ugoira, and starts nothing while a closing Viewer's
   media settles. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
-- A card scrolled fully off screen returns its player to the pool at once, dropping an unready video's download ([0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md));
+- A card scrolled fully off screen returns its player to the pool at once, dropping a buffering video's download ([0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md));
   a visible card covered by an opening Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md) [0090](../adr/0090-viewer-and-feed-playback.md)
 - Detail requests and whole-file upgrades run only for cards whose playback is active, decided from what the post
   offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)

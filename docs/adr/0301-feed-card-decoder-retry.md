@@ -20,8 +20,9 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
 - A card prepares its player again, once per lease. A second error, or any other error, falls back to the poster and
   gives the player back.
 - A visible card on its poster then asks again after 1, 2, 4, 8 and at most 15 seconds, or later when the host names a
-  time (`feedCardRetryDelayMs`). It does so for errors that can pass: decoder errors, network errors, 408, 429 and 5xx.
-  A refusal such as 404 or an unreadable format keeps the poster. A card off screen or behind the Viewer waits.
+  time (`feedCardRetryDelayMs`). A rate limit that names no time waits 15, 30, then 60 seconds. It does so for errors
+  that can pass: decoder errors, network errors, 408, 429 and 5xx. A refusal such as 404, or a file that cannot be
+  decoded, keeps the poster. A card off screen or behind the Viewer waits.
 - Animated images and Pixiv animations follow the same rule. A Pixiv frame list waiting out a rate limit keeps its own
   ([0112](0112-pixiv-ugoira-playback.md)).
 - The card owns the pending retry. It runs only while the card's playback is active, so a card behind the Viewer or
@@ -32,8 +33,8 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
 ## Consequences
 
 A card whose decoder cannot start gives up 250 ms later than before. A host that stays down gets one round of requests
-per visible card every 15 seconds. The count of failures never resets while the card stays in the feed, so a file whose
-decoder fails partway each time cannot restart in a tight loop.
+per visible card every 15 seconds. A video's count of failures does not reset when it plays, so a file whose decoder
+fails partway each time cannot restart in a tight loop.
 
 ## Applies to
 
@@ -46,7 +47,7 @@ decoder fails partway each time cannot restart in a tight loop.
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedCardRetryTest.kt`: `only a failure that can pass is retried, whichever player or loader reports it (ADR 0301)`, `each failure in a row waits longer, up to fifteen seconds or the time the host asks for (ADR 0301)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedCardRetryTest.kt`: `only a failure that can pass is retried, whichever player or loader reports it (ADR 0301)`, `each failure in a row waits longer, and longest at a rate limit that names no time (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedCardRecoveryTest.kt`: `a visible video card the host keeps refusing plays once it answers, untouched (ADR 0301)`, `a video the host does not have is not asked for again after the player gives up (ADR 0301)`, `a refused card that left the screen asks again only when it is back (ADR 0301)`, `an animated card whose download fails animates once it loads, with or without a poster (ADR 0301)`, `a Pixiv animation whose frame list fails is asked for again while its card shows (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a card retries a decoder error once and falls back on the second (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a card falls back at once on an error a retry cannot fix (ADR 0301)`

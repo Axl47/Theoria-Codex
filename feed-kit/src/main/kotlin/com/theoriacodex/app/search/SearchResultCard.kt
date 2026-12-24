@@ -741,13 +741,13 @@ private fun handleSearchCardImageError(
     val canAdvance = !progress.hasVisibleImage && progress.displayedIndex < lastCandidateIndex
     progress.noteError(error)
     val giveUp = {
-        if (canAdvance) progress.displayedIndex += 1 else progress.exhausted = !progress.hasVisibleImage
+        if (canAdvance) progress.displayedIndex += 1 else progress.exhausted = true
     }
     val previewUrl = candidate?.location
     val failedRef = candidate?.ref?.copy(url = previewUrl)
     if (failedRef != null && resolution.canRecover(recoverPostMedia != null, error, previewUrl)) {
         scope.launch {
-            if (!resolution.recover(post, failedRef, recoverPostMedia)) giveUp()
+            if (resolution.recover(post, failedRef, recoverPostMedia)) progress.exhausted = true else giveUp()
         }
     } else {
         giveUp()

@@ -7,7 +7,10 @@ import android.net.Uri
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import com.theoriacodex.app.media.UndecodableImageException
 import com.theoriacodex.app.media.spool.SpoolFailure
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -37,12 +40,18 @@ class FeedCardRetryTest {
         assertNull(SpoolFailure.TooLarge(1L).feedCardRetryDelayMs(0))
         assertNull(MediaRefused("gone").feedCardRetryDelayMs(0))
         assertNull(IllegalStateException("not a picture").feedCardRetryDelayMs(0))
+        assertNull(UndecodableImageException("damaged").feedCardRetryDelayMs(0))
+        assertNull(UgoiraArchiveDamaged().feedCardRetryDelayMs(0))
+        assertNotNull(SourceAdapterException(SourceFailureReason.NETWORK).feedCardRetryDelayMs(0))
+        assertNull(SourceAdapterException(SourceFailureReason.AUTH_REQUIRED).feedCardRetryDelayMs(0))
     }
 
-    @Test fun `each failure in a row waits longer, up to fifteen seconds or the time the host asks for (ADR 0301)`() {
+    @Test fun `each failure in a row waits longer, and longest at a rate limit that names no time (ADR 0301)`() {
         val reset = player(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
 
         assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 15_000L), (0..5).map { reset.feedCardRetryDelayMs(it) })
+        assertEquals(listOf(15_000L, 30_000L, 60_000L, 60_000L), (0..3).map { refused(429).feedCardRetryDelayMs(it) })
+        assertEquals(1_000L, refused(429, "1").feedCardRetryDelayMs(0))
         assertEquals(40_000L, refused(429, "40").feedCardRetryDelayMs(0))
         assertEquals(4_000L, refused(503, "1").feedCardRetryDelayMs(2))
     }
