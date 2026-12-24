@@ -30,7 +30,7 @@ internal fun ViewerUiState.withLateStreams(pageIndex: Int, previous: ViewerPageS
         return copy(pages = pages, mediaError = null).withoutCurrentFailure().copy(
             controls = controls.copy(
                 episode = episode.copy(episodeStreams = episode.episodeStreams + (key to ViewerEpisodeStream(joined.label, pickedByHand = false))),
-                playback = controls.playback.copy(playing = controls.playback.available),
+                playback = controls.playback.copy(playing = playbackAvailable),
             ),
         )
     }

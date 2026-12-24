@@ -294,7 +294,7 @@ internal fun ViewerEpisodeBar(
     val fillScreen = frame.uiState.controls.fillScreen
     ViewerEpisodeControls(
         playbackRate = rate,
-        speedEnabled = frame.uiState.controls.playback.available,
+        speedEnabled = frame.uiState.playbackAvailable,
         rotationOffer = rotationOffer,
         showFillToggle = frame.isLandscape,
         fillScreen = fillScreen,

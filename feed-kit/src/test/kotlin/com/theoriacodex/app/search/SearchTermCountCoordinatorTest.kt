@@ -86,6 +86,20 @@ class SearchTermCountCoordinatorTest {
             .exceptionOrNull() is CancellationException)
     }
 
+    @Test fun `a term whose lookup timed out is asked again next time (ADR 0128)`() = runTest {
+        var slow = true
+        val adapter = countedAdapter(SourceKey.HITOMI, listOf(artist)) {
+            if (slow) delay(20_000)
+            listOf(FacetedTagSuggestion("shared", SearchFacet.ARTIST, "artist", 12))
+        }
+        val owner = SearchTermCountCoordinator(FakeRegistry(listOf(adapter)), dispatcher = StandardTestDispatcher(testScheduler))
+
+        assertEquals(mapOf(artist to null), owner.fetch(SourceKey.HITOMI, listOf(artist)))
+        slow = false
+
+        assertEquals(mapOf(artist to 12), owner.fetch(SourceKey.HITOMI, listOf(artist)))
+    }
+
     private fun countedAdapter(
         source: SourceKey,
         terms: List<SearchTerm>,

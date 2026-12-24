@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.VIEWER_SLIDESHOW_IMAGE_MS
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPlaybackMode
@@ -62,9 +63,8 @@ class ViewerPostNavigationTest {
 
     @Test fun `next playback mode also respects original order and branch exit`() {
         fun complete(post: Post): ViewerUiState {
-            val current = state(session, post).let { it.copy(controls = it.controls.copy(
-                playbackMode = ViewerPlaybackMode.NEXT, playback = it.controls.playback.copy(available = true, playing = true),
-            )) }
+            val animated = session.copy(pages = session.pages.map { page -> page.copy(media = page.media.map { it.copy(kind = ViewerMediaKind.GIF) }) })
+            val current = state(animated, post).let { it.copy(controls = it.controls.copy(playbackMode = ViewerPlaybackMode.NEXT)) }
             val media = requireNotNull(current.currentMedia)
             val ready = reduceViewerState(current, ViewerAction.MediaReady(requireNotNull(current.session), media.key, media.loadGeneration)).state
             return reduceViewerState(ready, ViewerAction.PlaybackCompleted(requireNotNull(current.session), media.key, media.loadGeneration), VIEWER_SLIDESHOW_IMAGE_MS).state

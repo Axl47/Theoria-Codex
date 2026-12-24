@@ -53,6 +53,8 @@ internal data class SettingsStoreRecord(
     val activeProfileId: String? = null,
     @SerialName("forYouBlacklistByProfile")
     val forYouBlacklistByProfile: Map<String, List<ForYouBlacklistEntryRecord>>? = null,
+    @SerialName("hiddenCreatorsByProfile")
+    val hiddenCreatorsByProfile: Map<String, List<CreatorProfileStorageRecord>>? = null,
     @SerialName("favoriteTagsByProfile")
     val favoriteTagsByProfile: Map<String, List<FavoriteTagEntryRecord>>? = null,
     @SerialName("providerHealth")
@@ -102,6 +104,7 @@ internal data class SettingsStoreRecord(
                 forYouBlacklistByProfile = forYouBlacklistByProfile
                     .orEmpty()
                     .mapValues { (_, entries) -> entries.mapNotNull { entry -> entry.toDomainOrNull() } },
+                hiddenCreatorsByProfile = hiddenCreatorsByProfile.orEmpty().mapValues { (_, creators) -> creators.toCreators() },
                 favoriteTagsByProfile = favoriteTagsByProfile
                     .orEmpty()
                     .mapValues { (_, entries) -> entries.mapNotNull { entry -> entry.toDomainOrNull() } },
@@ -180,6 +183,7 @@ internal data class SettingsStoreRecord(
                 forYouBlacklistByProfile = settings.forYouBlacklistByProfile.mapValues { (_, entries) ->
                     entries.map(ForYouBlacklistEntryRecord::fromDomain)
                 },
+                hiddenCreatorsByProfile = settings.hiddenCreatorsByProfile.takeIf { it.isNotEmpty() }?.mapValues { (_, creators) -> creators.toCreatorRecords() },
                 favoriteTagsByProfile = settings.favoriteTagsByProfile.mapValues { (_, entries) ->
                     entries.map(FavoriteTagEntryRecord::fromDomain)
                 },

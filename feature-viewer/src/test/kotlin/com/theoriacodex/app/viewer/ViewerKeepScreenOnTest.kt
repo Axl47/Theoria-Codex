@@ -185,7 +185,7 @@ class ViewerKeepScreenOnTest {
             val state = showViewer(listOf(video, ImageRef(url = null, localPath = "/missing/2.jpg", mime = "image/jpeg"))) {
                 reduceViewerState(it, ViewerAction.SetOverviewVisible(true)).state
             }
-            assertTrue(state.value.overview.visible && state.value.controls.playback.playing)
+            assertTrue(state.value.overviewVisible && state.value.controls.playback.playing)
             assertFalse(view.keepScreenOn)
         } finally {
             Coil.reset()
