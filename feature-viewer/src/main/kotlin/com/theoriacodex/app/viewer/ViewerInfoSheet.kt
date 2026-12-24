@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -26,6 +27,7 @@ import com.theoriacodex.app.codex.PreloadCodexSaveRelevance
 import com.theoriacodex.app.comments.CommentsView
 import com.theoriacodex.app.comments.ViewerComments
 import com.theoriacodex.app.comments.commentsSection
+import com.theoriacodex.app.tags.PostTagSectionState
 import com.theoriacodex.app.tags.PostTagSheetExtras
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -132,14 +134,14 @@ internal fun ViewerInfoSheet(
                 controls.setInfoSheetVisible(false)
             }
         }
-        AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) {
+        AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) { close ->
             val onLookUp = grabber?.let { grab ->
                 {
                     grab.grab(series, post, selection.media)
                     controls.setInfoSheetVisible(false)
                 }
             }
-            ViewerChapterActions(post, currentSpot, onShare, onLookUp) {
+            ViewerChapterActions(post, currentSpot, onShare, onLookUp, close) {
                 if (series is ViewerSeries.Watching) {
                     restartViewerEpisode(post, controls, host.onAction)
                 } else {
@@ -170,22 +172,23 @@ private fun PostInfoSheet(
     PreloadCodexSaveRelevance(post, saveToCodexQuery)
     val openedAtComments = remember(post.id) { controls.infoSheetTarget == InfoSheetTarget.Comments }
     val tagsStartCollapsed = remember(post.id) { comments.countOf(post) != null }
+    val tagsState = remember(post.id) { PostTagSectionState(tagsStartCollapsed) }
     DisposableEffect(Unit) { onDispose { controls.resetInfoSheetTarget() } }
     val commentsState = comments.stateOf(post)
-    val commentCount = comments.countOf(post)
     val nowEpochMs = remember { System.currentTimeMillis() }
     var commentsCollapsed by remember(post.id) { mutableStateOf(false) }
     val highlightedComment = rememberHighlightedComment(post, comments)
     val onFork = rememberViewerTagFork(controls.trailForks, post, saveToCodexQuery) { controls.setInfoSheetVisible(false); controls.markInteraction() }
     val librarySimilar = rememberLibrarySimilarFork(controls.trailForks, post) { controls.markInteraction() }
-    AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) {
+    AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) { close ->
         PostTagActionSection(
             header = {
                 ViewerInfoActions(
                     selection, post.id in config.likedPostIds, controls, config.creatorBrowsing, onAction, host.onGoToSearch,
-                    host.onOpenCreatorFallback, contextActions, librarySimilar,
+                    host.onOpenCreatorFallback, contextActions, librarySimilar, close,
                 )
             },
+            state = tagsState,
             post = post,
             onAddIncludeTerm = { term ->
                 onAction(ViewerAction.IncludeTag(PostTaxonomyTerm(term.value, term.facet, term.sourceNamespace)))
@@ -215,7 +218,7 @@ private fun PostInfoSheet(
                             comments, commentsCollapsed, { commentsCollapsed = !commentsCollapsed }, highlightedComment,
                             config.creatorBrowsing, controls, onAction,
                         )
-                        commentsSection(post, state, commentCount, comments.actions, nowEpochMs, view)
+                        commentsSection(post, state, comments.countOf(post), comments.actions, nowEpochMs, view)
                     }
                 },
             ),
@@ -240,6 +243,7 @@ private fun ViewerInfoActions(
     onOpenCreatorFallback: ((Post) -> Unit)?,
     contextActions: ViewerContextActions,
     librarySimilar: (() -> Unit)?,
+    close: (@Composable () -> Unit)?,
 ) {
     val post = selection.post
     val creators = if (onOpenCreatorFallback != null) creatorProfileActions(post, creatorBrowsing) else emptyList()
@@ -273,10 +277,13 @@ private fun ViewerInfoActions(
             showPostId = true,
             creator = creators.firstOrNull()?.let { creator -> HeaderLink(creator.label) { closeThen { openCreator(creator) } } },
             trailing = {
-                PostOverflowButton(
-                    moreActions, ::closeThen,
-                    onRemove = contextActions.removeFromCodex?.let { remove -> { remove(post) } },
-                )
+                Row {
+                    PostOverflowButton(
+                        moreActions, ::closeThen,
+                        onRemove = contextActions.removeFromCodex?.let { remove -> { remove(post) } },
+                    )
+                    close?.invoke()
+                }
             },
         )
         PostShortcutBar(
@@ -297,10 +304,11 @@ internal fun ViewerChapterActions(
     currentSpot: () -> SeriesShareSpot?,
     onShare: ((SeriesShareSpot?) -> Unit)?,
     onLookUp: (() -> Unit)? = null,
+    close: (@Composable () -> Unit)? = null,
     onStartOver: () -> Unit,
 ) {
     Column(Modifier.padding(horizontal = 16.dp)) {
-        PostActionHeader(post)
+        PostActionHeader(post, trailing = close)
         PostShortcutSurface {
             PostShortcut(Icons.Default.Replay, "Start over", "Start over", onClick = onStartOver)
             onShare?.let { share -> ViewerSeriesShareAction(currentSpot, share) }

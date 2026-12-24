@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
@@ -38,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +81,22 @@ class PostTagSheetExtras(
     val levelQuery: Query? = null,
 )
 
+@Stable
+class PostTagSectionState(tagsCollapsed: Boolean) {
+    internal var tagsCollapsed by mutableStateOf(tagsCollapsed)
+    internal var expandedGroups by mutableStateOf(emptySet<String>())
+    internal val filter = TagFilterState()
+    internal var list: LazyListState? = null
+    internal var targetTerm by mutableStateOf<SearchTerm?>(null)
+    internal var pendingSwitch by mutableStateOf<PendingSourceSwitch?>(null)
+}
+
+internal class TagFilterState {
+    var text by mutableStateOf("")
+    var open by mutableStateOf(false)
+    var focus by mutableStateOf(false)
+}
+
 @Composable
 fun PostTagActionSection(
     post: Post,
@@ -97,6 +113,7 @@ fun PostTagActionSection(
     draftQuery: Query? = null,
     onSearch: (() -> Unit)? = null,
     sheetExtras: PostTagSheetExtras? = null,
+    state: PostTagSectionState = remember(post.id) { PostTagSectionState(sheetExtras?.tagsInitiallyCollapsed == true) },
 ) {
     val termGroups = remember(post.taxonomy, post.canonicalTags, post.rawTags) { postActionTermGroups(post) }
     val translations = remember(post.taxonomy) { post.tagTranslations() }
@@ -105,16 +122,12 @@ fun PostTagActionSection(
         PostTagSelection(post.id.source, draft?.includeTerms.orEmpty(), draft?.excludeTerms.orEmpty())
     }
     val counts = rememberPostTagCounts(post, termGroups, tagVideoCountProvider, fetchTagVideoCounts)
-    var targetTerm by remember(post.id) { mutableStateOf<SearchTerm?>(null) }
-    var pendingSwitch by remember(post.id) { mutableStateOf<PendingSourceSwitch?>(null) }
-    var expandedGroups by remember(post.id) { mutableStateOf(emptySet<String>()) }
     val terms = remember(termGroups) { termGroups.flatMap(PostActionTermGroup::terms) }
-    var tagsCollapsed by remember(post.id) { mutableStateOf(sheetExtras?.tagsInitiallyCollapsed == true) }
     val foldsTags = sheetExtras != null && !loading && terms.isNotEmpty()
-    val collapsed = foldsTags && tagsCollapsed
-    val filter = rememberTagFilter(post.id, termGroups, translations, foldsTags && sheetExtras.filterBehindIcon) { tagsCollapsed = false }
+    val collapsed = foldsTags && state.tagsCollapsed
+    val filter = rememberTagFilter(state.filter, termGroups, translations, foldsTags && sheetExtras.filterBehindIcon) { state.tagsCollapsed = false }
     val draftGroups = draft?.effectiveIncludeTermGroups.orEmpty()
-    val targetGroup = draftGroups.indexOfFirst { group -> targetTerm in group.terms }.takeIf { it >= 0 }
+    val targetGroup = draftGroups.indexOfFirst { group -> state.targetTerm in group.terms }.takeIf { it >= 0 }
     val searchActions = LocalPostTagSearchActions.current
     val editor = PostTagEditor(
         post, draft, selection, targetGroup,
@@ -123,16 +136,16 @@ fun PostTagActionSection(
         onRemoveInclude = onRemoveIncludeTerm,
         onRemoveExclude = onRemoveExcludeTerm,
         onAddAlternative = { groupIndex, term -> searchActions.addAlternative(post, groupIndex, term) },
-        onConfirmSwitch = { pendingSwitch = it },
+        onConfirmSwitch = { state.pendingSwitch = it },
         extras = sheetExtras,
         findSeries = LocalSeriesTitleSearch.current,
         seriesTerms = counts.seriesTerms,
     )
 
     Column(Modifier.fillMaxWidth()) {
-        val listState = rememberLazyListState(
-            initialFirstVisibleItemIndex = if (sheetExtras?.scrollToAfterTags == true && collapsed) AFTER_FOLDED_TAGS_INDEX else 0,
-        )
+        val listState = remember(state) {
+            state.list ?: LazyListState(if (sheetExtras?.scrollToAfterTags == true && collapsed) AFTER_FOLDED_TAGS_INDEX else 0).also { state.list = it }
+        }
         val chip = rememberTagChip(editor, translations, counts.countOf, onFavoriteTagLongPress)
         val keyIndex = remember { LazyListKeyIndex() }
         sheetExtras?.scrollToKey?.let { key -> ScrollToKeyEffect(key, listState, keyIndex) }
@@ -146,15 +159,15 @@ fun PostTagActionSection(
             if (loading) {
                 items.item(key = "loading") { Text("Loading tags...", style = MaterialTheme.typography.bodySmall) }
             } else {
-                val fold = TagFold(foldsTags, tagsCollapsed) { tagsCollapsed = !tagsCollapsed }
-                items.postTagSections(filter.groups, terms, expandedGroups, { label -> expandedGroups = expandedGroups + label }, fold, filter, sheetExtras, chip)
+                val fold = TagFold(foldsTags, state.tagsCollapsed) { state.tagsCollapsed = !state.tagsCollapsed }
+                items.postTagSections(filter.groups, terms, state.expandedGroups, { label -> state.expandedGroups += label }, fold, filter, sheetExtras, chip)
             }
             items.item(key = "footer") { footer() }
         }
         PostTagQueryTray(
             draft, targetGroup, onSearch,
-            onTargetGroup = { index -> targetTerm = index?.let { draftGroups[it].terms.first() } },
-            confirmation = pendingSwitch?.let { pending -> pending.confirmation(post.id.source, editor) { pendingSwitch = null } },
+            onTargetGroup = { index -> state.targetTerm = index?.let { draftGroups[it].terms.first() } },
+            confirmation = state.pendingSwitch?.let { pending -> pending.confirmation(post.id.source, editor) { state.pendingSwitch = null } },
         )
     }
 }
@@ -208,23 +221,23 @@ private fun rememberPostTagCounts(
 
 private class PostTagCountView(val countOf: (SearchTerm) -> Int?, val seriesTerms: Set<SearchTerm>)
 
-private class PendingSourceSwitch(val term: SearchTerm, val excluded: Boolean, val lost: List<SearchTerm>) {
+internal class PendingSourceSwitch(val term: SearchTerm, val excluded: Boolean, val lost: List<SearchTerm>) {
     fun message(source: SourceKey): String {
         val removed = lost.joinToString(", ") { searchTermChipLabel(it, excluded = false) }
         return "${if (excluded) "Excluding" else "Adding"} ${term.value} switches Search to ${source.displayName()} and removes $removed."
     }
-
-    fun confirmation(source: SourceKey, editor: PostTagEditor, onClose: () -> Unit) = TrayConfirmation(
-        message = message(source),
-        confirmLabel = "Switch source",
-        dismissLabel = "Keep",
-        onConfirm = {
-            editor.commit(term, excluded)
-            onClose()
-        },
-        onDismiss = onClose,
-    )
 }
+
+private fun PendingSourceSwitch.confirmation(source: SourceKey, editor: PostTagEditor, onClose: () -> Unit) = TrayConfirmation(
+    message = message(source),
+    confirmLabel = "Switch source",
+    dismissLabel = "Keep",
+    onConfirm = {
+        editor.commit(term, excluded)
+        onClose()
+    },
+    onDismiss = onClose,
+)
 
 private class PostTagEditor(
     val post: Post,
@@ -508,38 +521,35 @@ private class TagFilter(
 
 @Composable
 private fun rememberTagFilter(
-    postId: PostId,
+    state: TagFilterState,
     termGroups: List<PostActionTermGroup>,
     translations: Map<String, String>,
     behindIcon: Boolean,
     onOpen: () -> Unit,
 ): TagFilter {
-    var text by remember(postId) { mutableStateOf("") }
-    var open by remember(postId) { mutableStateOf(false) }
-    var focus by remember(postId) { mutableStateOf(false) }
-    val normalized = text.normalizedTagFilterText()
+    val normalized = state.text.normalizedTagFilterText()
     val groups = remember(termGroups, translations, normalized) { filterPostTagGroups(termGroups, normalized, translations) }
     return TagFilter(
         groups = groups,
         available = termGroups.sumOf { it.terms.size } > COLLAPSE_TAGS_OVER,
         behindIcon = behindIcon,
-        open = !behindIcon || open,
-        text = text,
-        focus = focus,
+        open = !behindIcon || state.open,
+        text = state.text,
+        focus = state.focus,
         onText = {
-            text = it
-            open = true
+            state.text = it
+            state.open = true
         },
         onOpen = {
-            open = true
-            focus = true
+            state.open = true
+            state.focus = true
             onOpen()
         },
         onClose = {
-            open = false
-            focus = false
+            state.open = false
+            state.focus = false
         },
-        onFocused = { focus = false },
+        onFocused = { state.focus = false },
     )
 }
 

@@ -12,6 +12,7 @@
 ### Changed
 
 - With the phone sideways, a For You card fills the height and shows the whole picture. Its title, its tags and the buttons sit beside it.
+- With the phone sideways, Info in the Viewer opens beside the picture instead of covering it.
 - The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.
 - The app asks to send notifications once if you follow or saved something before it could, and no longer asks while Check for updates is off.
 - An episode shows black while it loads, instead of the anime's cover.
@@ -24,6 +25,7 @@
 - Going back to an episode you left partway no longer flashes its picture stretched over the whole screen, or its subtitles much too large, before it plays.
 - With the controls locked, tapping the screen no longer puts the Unlock button on top of the subtitles. They move up, as they do for the controls.
 - The loading circle shows from the moment an episode opens. It used to appear only once the episode's address was found; other videos that need a look-up before they play had the same gap.
+- With the phone sideways, the keyboard no longer hides the buttons when you create a Codex or name something. They sit beside the title.
 - With the phone sideways, holding a card or the Viewer's save button shows every Codex and More. They were cut off at the edge of the screen or hidden behind the card.
 - With the phone sideways, short swipes on a For You or Triage card count again. A swipe could light up a Codex or a tag to hide and then do nothing when you let go.
 - Post info and other menus no longer keep bouncing after you swipe up on them with the phone sideways.

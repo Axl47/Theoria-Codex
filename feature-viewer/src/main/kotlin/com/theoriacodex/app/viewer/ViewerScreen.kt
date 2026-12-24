@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.ui.components.rememberTouchExplorationEnabled
+import com.theoriacodex.app.ui.components.windowIsSidewaysPhone
 import com.theoriacodex.app.viewer.state.advancing
 import com.theoriacodex.app.viewer.state.queueOwner
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -13,10 +14,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.rememberPagerState
@@ -183,7 +187,7 @@ private fun ViewerLoadedScreen(
         LocalViewerPlayingVideos provides screen.playingVideos,
     ) {
         ViewerBackdrop(returnProgress, dismissDrag, viewerKeepsScreenOn(frame, screen), onTouch = rememberViewerTouch(screen, uiState, host.onAction)) {
-            ViewerChromeInsets(selection, frame.watching, chromeVisible, unlockVisible = screen.showsUnlock(frame)) {
+            ViewerChromeInsets(selection, frame.watching, chromeVisible, unlockVisible = screen.showsUnlock(frame), Modifier.besideInfoPanel(uiState, config)) {
                 ViewerContentSurface(
                     frame, postPagerState, viewerTransform, screen, controls, swipe, dismissDrag, levelControls,
                     readReturnProgress, flingVelocity, quality, qualityHeight, videoPositions, host, config, scope,
@@ -208,7 +212,8 @@ private fun ViewerChromeInsets(
     watching: Boolean,
     chromeVisible: State<Boolean>,
     unlockVisible: Boolean,
-    content: @Composable () -> Unit,
+    modifier: Modifier,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val visible = chromeVisible.value
     val timelineInset = viewerTimelineInset(visible, watching)
@@ -216,8 +221,15 @@ private fun ViewerChromeInsets(
     CompositionLocalProvider(
         LocalViewerTimelineInset provides timelineInset,
         LocalViewerSubtitleBottomLift provides if (unlockVisible) viewerUnlockHeight() else viewerFooterHeight(selection, visible, bottomRowHeight, timelineInset),
-        content = content,
-    )
+    ) { Box(modifier.fillMaxSize(), content = content) }
+}
+
+@Composable
+private fun Modifier.besideInfoPanel(uiState: ViewerUiState, config: ViewerScreenConfig): Modifier {
+    val beside = uiState.controls.panel == ViewerPanel.INFO && windowIsSidewaysPhone() &&
+        config.readingModeOf(uiState.currentPage, uiState.series) != GalleryReadingMode.VERTICAL
+    val covered = PaddingValues(end = VIEWER_INFO_PANEL_WIDTH)
+    return if (beside) padding(covered).consumeWindowInsets(covered) else this
 }
 
 @Composable
