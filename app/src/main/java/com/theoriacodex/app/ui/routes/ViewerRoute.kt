@@ -373,7 +373,7 @@ private fun rememberViewerContextActions(
     callbacks: State<ViewerScreenCallbacks>,
 ) = remember(relatedSource, launch, callbacks) {
     ViewerContextActions(
-        showRelated = relatedSource?.takeIf { it in ViewerRelatedShelves.SOURCES }?.let { source ->
+        showRelated = relatedSource?.takeIf { it in RELATED_SHELF_SOURCES }?.let { source ->
             { post -> callbacks.value.onShowRelatedPosts(source, post) }
         },
         removeFromCodex = launch?.removableCodexId()?.let { id -> { post -> callbacks.value.onRemoveFromCodex(id, post) } },
@@ -656,3 +656,5 @@ private suspend fun recoverAndApplyMedia(
 ) = viewerOwner.recoverMedia(post, failedMedia) { session, stillApplies ->
     callbacks.onRecoverMedia(post, failedMedia, session.context, stillApplies)
 }
+
+private val RELATED_SHELF_SOURCES = setOf(ViewerStreamSource.SEARCH, ViewerStreamSource.FOR_YOU, ViewerStreamSource.CREATOR_PROFILE)

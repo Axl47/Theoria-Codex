@@ -494,7 +494,7 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
     onRecoverMedia = { post, failedMedia, context, stillApplies ->
         workflow.recoverMedia(post, failedMedia, context.streamSource, context.queryHash, stillApplies)
     },
-    onLoadMore = workflow::loadMore,
+    onLoadMore = { source -> workflow.feedOwner(source)?.loadNextPage() },
     onDismiss = { shell.backStack.pop() },
     onRestorationUnavailable = {
         shell.toast("Viewer session expired")
@@ -503,9 +503,9 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
 )
 
 private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, workflow: ViewerRouteWorkflow) = ViewerScreenCallbacks(
-    onDismissRelatedPosts = workflow.relatedShelves::dismiss,
-    onRetryRelatedPosts = workflow.relatedShelves::retry,
-    onShowRelatedPosts = workflow.relatedShelves::show,
+    onDismissRelatedPosts = { source -> workflow.feedOwner(source)?.related?.clear() },
+    onRetryRelatedPosts = { source -> workflow.feedOwner(source)?.related?.retry() },
+    onShowRelatedPosts = { source, post -> workflow.feedOwner(source)?.related?.show(post) },
     onRemoveFromCodex = shell.owners.codexCommands::removePost,
     onPlaybackModeSelected = { shell.owners.settings.onAction(SettingsAction.SetViewerPlaybackMode(it)) },
     onOrientationLockSelected = { shell.owners.settings.onAction(SettingsAction.SetViewerOrientationLock(it)) },

@@ -53,7 +53,7 @@ internal class ViewerRouteWorkflow(
     private val data: DataDependencies,
     private val cacheScope: CoroutineScope,
     private val sources: SourceDependencies,
-    private val feedOwner: (ViewerStreamSource) -> ViewerFeedOwner?,
+    val feedOwner: (ViewerStreamSource) -> ViewerFeedOwner?,
     private val offlineMedia: OfflineMediaCoordinator,
     private val providerDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val series: SeriesReader? = null,
@@ -128,12 +128,6 @@ internal class ViewerRouteWorkflow(
         if (!stillApplies()) return null
         persistResolvedPost(recovered, streamSource)
         return recovered
-    }
-
-    val relatedShelves = ViewerRelatedShelves(feedOwner)
-
-    fun loadMore(streamSource: ViewerStreamSource) {
-        feedOwner(streamSource)?.loadNextPage()
     }
 
     suspend fun preparePostsForLaunch(
@@ -356,24 +350,6 @@ internal fun historyOrigin(context: ViewerLaunchContext?): ViewerStreamSource =
 internal fun recentPostSectionForViewer(context: ViewerLaunchContext?): RecentPostSection {
     val origin = context?.streamSource ?: ViewerStreamSource.SEARCH
     return context?.recentsSection ?: RecentPostSection.fromOrigin(origin)
-}
-
-internal class ViewerRelatedShelves(private val feedOwner: (ViewerStreamSource) -> ViewerFeedOwner?) {
-    fun show(source: ViewerStreamSource, post: Post) {
-        feedOwner(source)?.related?.show(post)
-    }
-
-    fun dismiss(source: ViewerStreamSource) {
-        feedOwner(source)?.related?.clear()
-    }
-
-    fun retry(source: ViewerStreamSource) {
-        feedOwner(source)?.related?.retry()
-    }
-
-    companion object {
-        val SOURCES = setOf(ViewerStreamSource.SEARCH, ViewerStreamSource.FOR_YOU, ViewerStreamSource.CREATOR_PROFILE)
-    }
 }
 
 internal const val STATS_LIST_QUERY_HASH_PREFIX = "stats-list:"

@@ -145,11 +145,13 @@ private fun TheoriaShell.openStaticViewer(
     context: ViewerLaunchContext,
     filters: SearchVisibilityFilters,
     foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
+    startOver: Boolean = false,
 ) {
     channelStart.cancel()
     scope.launch {
         val session = viewerRouteWorkflow.prepareResumableSession(
             ViewerSession(visiblePosts, context, liveSearchBinding = false, searchVisibilityFilters = filters, foldedCopies = foldedCopies),
+            startOver,
         )
         launchViewer(session, singleTop = false)
     }
@@ -170,14 +172,7 @@ internal fun TheoriaShell.openRecentSection(
         scrollOffsetHint = 0,
         recentsSection = section,
     )
-    channelStart.cancel()
-    scope.launch {
-        val session = viewerRouteWorkflow.prepareResumableSession(
-            ViewerSession(posts = posts, context = context),
-            startOver = startOver,
-        )
-        launchViewer(session, singleTop = false)
-    }
+    openStaticViewer(posts, context, SearchVisibilityFilters(), startOver = startOver)
 }
 
 internal suspend fun TheoriaShell.openSinglePostViewer(
