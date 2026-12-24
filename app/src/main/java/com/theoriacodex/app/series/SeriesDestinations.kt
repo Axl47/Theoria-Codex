@@ -114,6 +114,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
             download = { id, choice -> series.downloads.download(id, choice) },
             shelves = series.shelves,
             handover = series.sourceResults,
+            downloadQueue = series.downloadQueue,
         ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) }
     }
     val tabShown = LocalTabShown.current
