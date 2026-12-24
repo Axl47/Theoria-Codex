@@ -1,16 +1,17 @@
-# 0197. Every Viewer launch goes through launchViewer, and each caller states whether it saves context or reuses the top Viewer
+# 0197. Every Viewer launch goes through launchViewer, and each caller states whether it reuses the top Viewer
 
 Status: Accepted
 
 ## Context
 
-The Viewer is opened from feeds, Codices, the deck, shared links, downloads and statistics. A Viewer can stack in a trail (a fork opens above its parent), and the single Creator owner can only serve one page. A process death must restore a Viewer's place only for launches whose feed can be rebuilt. A like or a tag edit made in the Viewer must not disturb the feed behind it.
+The Viewer is opened from feeds, Codices, the deck, shared links, downloads and statistics. A Viewer can stack in a trail (a fork opens above its parent), and the single Creator owner can only serve one page. A like or a tag edit made in the Viewer must not disturb the feed behind it.
 
 ## Decision
 
-- `launchViewer` is where every launch ends: the session is retained for the Viewer destination to claim, then the Viewer is navigated to. Launches differ in two stated ways. `saveContext` saves the launch context so a Viewer recreated after process death restores its place from it; Search saves its own when it opens a result, and Creator, related, For You and series launches leave the saved context as it was. `singleTop` lets a launch reuse a Viewer already on top instead of stacking another.
-- Search uses `saveContext = false` and `singleTop = !liveSearchBinding` (a launch that will not follow the feed reuses a Viewer on top). A typed post id was never searched, so saving it to a Codex records no search (`saveQuery` is dropped for `fromTypedId`). Creator pages save no launch context and reuse a Viewer on top when the launch will not follow the feed.
-- For You: the deck's writes run in the activity's scope (the hand-off ViewModel's `viewModelScope`), so they finish after the tab or the deck is gone. `ForYouDeckWiring.trails` is the deck's one way to the app's trails: a fork's level and the posts a like asks for both come from it, with the deck's own media filter. `openForYouPost` opens the Viewer on a post of a level, which keeps following that level's feed while it is on top; nothing is saved for restore since the deck does not outlive its owner, and the feed's filters are not reapplied because the deck's owner already applied For You's.
+- `launchViewer` is where every launch ends: the session is retained for the Viewer destination to claim, then the Viewer is navigated to. A launch states one thing: `singleTop` lets a launch reuse a Viewer already on top instead of stacking another.
+- A Viewer rebuilt after process death restores from its own saved state alone (`ViewerSavedState`). The `viewerLaunchContext` that v2.4.0 and earlier stored beside the last tab repeated it, so nothing reads or writes it now; a stored one is kept as it is (`UiRestoreStoreRecord`).
+- Search uses `singleTop = !liveSearchBinding` (a launch that will not follow the feed reuses a Viewer on top). A typed post id was never searched, so saving it to a Codex records no search (`saveQuery` is dropped for `fromTypedId`). Creator pages reuse a Viewer on top when the launch will not follow the feed.
+- For You: the deck's writes run in the activity's scope (the hand-off ViewModel's `viewModelScope`), so they finish after the tab or the deck is gone. `ForYouDeckWiring.trails` is the deck's one way to the app's trails: a fork's level and the posts a like asks for both come from it, with the deck's own media filter. `openForYouPost` opens the Viewer on a post of a level, which keeps following that level's feed while it is on top; the feed's filters are not reapplied because the deck's owner already applied For You's.
 - `openViewerSession` replaces any open Viewer, with every level of its trail, with a fresh session. It pops until the top is no longer a Viewer, because popping to the route alone would leave the levels under the top one, and it teaches the file-mirror index the posts.
 - A shared link (`openExternalPost`) leaves an open Viewer underneath and reuses one on top, unlike other one-post launches, which replace it. `openOriginalPost` replaces the open Viewer only for a post on an active source; anything else, or a post that cannot be loaded, opens in the browser.
 - `openCreatorProfile` opens the creator above the current screen so Back returns to it. A Viewer stays open underneath, except one browsing a creator page's feed: that feed lives in the single creator owner the new page takes over, so the Viewer is closed. A creator opened from a creator page replaces it, and each creator entry remembers the creator it started with, so Back through Creator, Viewer and Creator returns to the right page.
@@ -21,7 +22,7 @@ The Viewer is opened from feeds, Codices, the deck, shared links, downloads and 
 
 ## Consequences
 
-A new launcher must pick `saveContext` and `singleTop` deliberately. Because For You and related Viewers are not restored, after process death they close back to their origin. A second source of Viewer sessions that bypasses `launchViewer` would skip the retention claim and the card-origin check ([0220](0220-screens-leave-as-one-opaque-unit.md)).
+A new launcher must pick `singleTop` deliberately. A related Viewer is not restored, so after process death it closes back to its origin. A second source of Viewer sessions that bypasses `launchViewer` would skip the retention claim and the card-origin check ([0220](0220-screens-leave-as-one-opaque-unit.md)).
 
 ## Applies to
 

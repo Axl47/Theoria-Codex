@@ -57,8 +57,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   shows the launch's query, filtered off the main thread. [0205](../adr/0205-viewer-route-session-and-effects.md)
 - Route effects run in order against the state at delivery, one from another session is dropped (`isCurrentFor`), and
   manual retries finish in order. [0205](../adr/0205-viewer-route-session-and-effects.md)
-- Every launch goes through `launchViewer` and states whether it saves context and reuses a Viewer on top; a trail
-  fork saves none. [0197](../adr/0197-viewer-launch-and-trail.md) [0180](../adr/0180-viewer-trail-forks.md)
+- Every launch goes through `launchViewer` and states whether it reuses a Viewer on top.
+  [0197](../adr/0197-viewer-launch-and-trail.md) [0180](../adr/0180-viewer-trail-forks.md)
 
 ### Paging and gestures
 

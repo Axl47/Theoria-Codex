@@ -139,7 +139,7 @@ private suspend fun TheoriaShell.openLevel(
             ),
         )
         if (session != null) {
-            val launched = launchViewer(session, saveContext = false, singleTop = false) {
+            val launched = launchViewer(session, singleTop = false) {
                 (stillOver(origin.entry, request.from) && activeProfileId() == origin.library.profileId).also { current ->
                     if (current) handoff.hand(session.sessionId, TrailLevel(spec.label, request.trailKey(), feed, request.crumbTag(), origin.replay))
                 }

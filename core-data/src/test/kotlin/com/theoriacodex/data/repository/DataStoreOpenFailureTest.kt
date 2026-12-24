@@ -45,7 +45,7 @@ class DataStoreOpenFailureTest {
         },
         DATASTORE_UI_RESTORE_FILE_NAME to { directory, scope, recoveries ->
             DataStoreUiRestoreRepository(directory, scope, recoveries).let {
-                Opened(it, it.observeViewerLaunchContext()) { it.setLastTab("search") }
+                Opened(it, it.observeSavedSearchNewPosts()) { it.setLastTab("search") }
             }
         },
         SITE_PROFILES_FILE_NAME to { directory, scope, recoveries ->

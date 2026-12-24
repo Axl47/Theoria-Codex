@@ -412,7 +412,6 @@ internal class TheoriaShell(
         if (closesViewer) {
             routes.viewer.current?.clearSession(retainPresentation = true)
             viewerSessions.clear()
-            if (currentSearch === routes.home) features.search.setViewerLaunchContext(null)
         }
         backStack.openCreatorPage(closesViewer)
     }
@@ -650,7 +649,7 @@ internal class TheoriaShell(
             initialMediaIndices = mapOf(resolved.id to deepLink.initialMediaIndex),
             focusComment = deepLink.comment,
         )
-        launchViewer(session, saveContext = true, singleTop = true)
+        launchViewer(session, singleTop = true)
     }
 
     fun showSearch(search: SearchScope = currentSearch) {

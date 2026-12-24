@@ -4,8 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.search.state.SearchQueryUiState
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.data.repository.SearchScrollState
-import com.theoriacodex.data.repository.ViewerLaunchContext
-import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineDispatcher
@@ -35,8 +33,6 @@ internal interface SearchPersistence : AutoCloseable {
     suspend fun saveAppliedSearch(result: SearchExecutionResult) {}
 
     fun saveAcceptedSearch(query: SearchQueryUiState) {}
-
-    suspend fun saveViewerContext(context: ViewerLaunchContext) {}
 
     override fun close() {}
 }
@@ -71,10 +67,6 @@ internal class HomeSearchPersistence(
         durableScroll.reset(result.executionKey) {
             executionService.persistAppliedSearch(result.query, result.sourceScope, result.executionKey)
         }
-    }
-
-    override suspend fun saveViewerContext(context: ViewerLaunchContext) {
-        if (context.streamSource != ViewerStreamSource.RELATED) coordinator.setViewerLaunchContext(context)
     }
 
     override fun close() = durableScroll.close()

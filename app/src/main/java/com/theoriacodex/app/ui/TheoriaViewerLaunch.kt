@@ -30,15 +30,12 @@ internal data class FeedViewerLaunch(
 
 internal suspend fun TheoriaShell.launchViewer(
     session: ViewerSession,
-    saveContext: Boolean,
     singleTop: Boolean,
     search: SearchScope = currentSearch,
     canNavigate: () -> Boolean = { true },
 ): Boolean {
     if (!session.startsChannel) channelStart.cancel()
     features.offlineMedia.store.load()
-    if (currentSearch !== search || !canNavigate()) return false
-    if (saveContext && search.id == null) data.uiRestoreRepository.setViewerLaunchContext(session.context)
     if (currentSearch !== search || !canNavigate()) return false
     viewerSessions.retain(session.copy(mediaLookup = sources.registry.mediaLookupSources()))
     viewerReturn.launching(session.posts.map { it.id }, backStack.viewerLaunchTarget(singleTop))
@@ -58,7 +55,6 @@ internal fun AppBackStack.viewerLaunchTarget(singleTop: Boolean): ViewerLaunchTa
 internal suspend fun TheoriaShell.openFeedViewer(
     source: ViewerStreamSource,
     launch: FeedViewerLaunch,
-    saveContext: Boolean,
     singleTop: Boolean,
     saveQuery: Query? = null,
     channel: ViewerChannelStart? = null,
@@ -79,7 +75,7 @@ internal suspend fun TheoriaShell.openFeedViewer(
             startsChannel = channel != null,
         ),
     )
-    launchViewer(session.channelStart(channel), saveContext, singleTop, search, channel?.owns ?: { true })
+    launchViewer(session.channelStart(channel), singleTop, search, channel?.owns ?: { true })
 }
 
 internal class ViewerChannelStart(val owns: () -> Boolean)
@@ -104,7 +100,7 @@ internal fun TheoriaShell.openCodexViewer(
     foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
     val context = ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0)
-    openStaticViewer(visiblePosts, context, saveContext = true, filters, foldedCopies)
+    openStaticViewer(visiblePosts, context, filters, foldedCopies)
 }
 
 internal class CodexChannel(
@@ -133,21 +129,20 @@ private suspend fun TheoriaShell.savedOrder(codexId: String): List<Post> {
 
 internal suspend fun TheoriaShell.playChannel(posts: List<Post>, context: ViewerLaunchContext, owns: () -> Boolean) {
     val prepared = viewerRouteWorkflow.prepareResumableSession(ViewerSession(posts = posts, context = context, startsChannel = true))
-    launchViewer(prepared.channelStart(ViewerChannelStart(owns)), saveContext = false, singleTop = false, canNavigate = owns)
+    launchViewer(prepared.channelStart(ViewerChannelStart(owns)), singleTop = false, canNavigate = owns)
 }
 
 internal fun TheoriaShell.openLibraryViewer(profileId: String, visiblePosts: List<Post>, index: Int, filters: SearchVisibilityFilters) {
-    openStaticViewer(visiblePosts, ViewerLaunchContext(libraryViewerId(profileId), index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
+    openStaticViewer(visiblePosts, ViewerLaunchContext(libraryViewerId(profileId), index, ViewerStreamSource.CODEX, 0), filters)
 }
 
 internal fun TheoriaShell.openRelatedViewer(seed: Post, shelfPosts: List<Post>, index: Int) {
-    openStaticViewer(shelfPosts, relatedViewerContext(seed, index), saveContext = false, SearchVisibilityFilters())
+    openStaticViewer(shelfPosts, relatedViewerContext(seed, index), SearchVisibilityFilters())
 }
 
 private fun TheoriaShell.openStaticViewer(
     visiblePosts: List<Post>,
     context: ViewerLaunchContext,
-    saveContext: Boolean,
     filters: SearchVisibilityFilters,
     foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
@@ -156,7 +151,7 @@ private fun TheoriaShell.openStaticViewer(
         val session = viewerRouteWorkflow.prepareResumableSession(
             ViewerSession(visiblePosts, context, liveSearchBinding = false, searchVisibilityFilters = filters, foldedCopies = foldedCopies),
         )
-        launchViewer(session, saveContext, singleTop = false)
+        launchViewer(session, singleTop = false)
     }
 }
 
@@ -181,7 +176,7 @@ internal fun TheoriaShell.openRecentSection(
             ViewerSession(posts = posts, context = context),
             startOver = startOver,
         )
-        launchViewer(session, saveContext = true, singleTop = false)
+        launchViewer(session, singleTop = false)
     }
 }
 
@@ -221,5 +216,5 @@ internal suspend fun TheoriaShell.openViewerSession(
         liveSearchBinding = false,
         initialMediaIndices = posts.getOrNull(selected)?.let { current -> mapOf(current.id to initialMediaIndex) }.orEmpty(),
     )
-    launchViewer(session, saveContext = true, singleTop = false, canNavigate = canNavigate)
+    launchViewer(session, singleTop = false, canNavigate = canNavigate)
 }
