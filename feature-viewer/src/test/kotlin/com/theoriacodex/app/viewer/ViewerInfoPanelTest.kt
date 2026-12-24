@@ -7,11 +7,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -23,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -37,6 +42,9 @@ import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,6 +60,7 @@ class ViewerInfoPanelTest {
     @get:Rule val compose = createComposeRule()
 
     private var closed = 0
+    private lateinit var scope: CoroutineScope
 
     @Test fun `on a sideways phone Info is an undimmed panel at the right, closed by its button (ADR 0356)`() {
         compose.setContent { MaterialTheme { AdaptiveViewerInfo({ closed++ }) { close -> Box(Modifier.fillMaxSize().testTag("info")) { close?.invoke() } } } }
@@ -108,6 +117,24 @@ class ViewerInfoPanelTest {
         compose.onNode(searchButton).assertIsDisplayed()
     }
 
+    @Test fun `letters typed while the filter moves to the top on a sideways phone are all kept (ADR 0356)`() {
+        openInfo(show(post("a", media = listOf(gif("a.gif"))).copy(canonicalTags = List(40) { "tag $it" })))
+        compose.onNodeWithContentDescription("Filter tags").performClick()
+        keyboard(height = 260)
+        val type = checkNotNull(compose.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsActions.InsertTextAtCursor].action)
+        compose.runOnIdle {
+            scope.launch {
+                withFrameNanos {}
+                type(AnnotatedString("a"))
+                yield()
+                type(AnnotatedString("g"))
+            }
+            type(AnnotatedString("t"))
+        }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assert(hasText("tag"))
+    }
+
     private val searchButton = hasText("Search") and hasClickAction()
 
     private fun keyboard(height: Int) {
@@ -128,6 +155,7 @@ class ViewerInfoPanelTest {
     private fun show(post: Post, config: ViewerScreenConfig = ViewerScreenConfig()): ViewerTestState {
         val viewer = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session("info", listOf(post)).toReplaceViewerSessionAction()).state)
         compose.setContent {
+            scope = rememberCoroutineScope()
             CompositionLocalProvider(LocalWindowInfo provides window) {
                 MaterialTheme { ViewerScreen(viewer.value, viewer.chrome, ViewerScreenHost(onAction = viewer::onAction), config = config) }
             }
