@@ -13,13 +13,13 @@ import androidx.media3.common.text.Cue
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 
-fun SubtitleView.applyViewerSubtitleStyle(sizePercent: Int) {
+internal fun SubtitleView.applyViewerSubtitleStyle(sizePercent: Int) {
     val captioning = (context.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager)?.takeIf { it.isEnabled }
     setFractionalTextSize(viewerSubtitleTextFraction(captioning?.fontScale ?: 1f, sizePercent))
     if (captioning != null) setUserDefaultStyle() else setStyle(VIEWER_SUBTITLE_STYLE)
     setApplyEmbeddedStyles(true)
     setApplyEmbeddedFontSizes(false)
-    setBottomPaddingFraction(VIEWER_SUBTITLE_RESTING_BOTTOM_FRACTION)
+    setBottomPaddingFraction(0f)
 }
 
 internal fun viewerSubtitleTextFraction(systemFontScale: Float, sizePercent: Int): Float =
@@ -40,7 +40,6 @@ fun sanitizeViewerSubtitleCue(cue: Cue): Cue {
 }
 
 private const val PERCENT = 100f
-private const val VIEWER_SUBTITLE_RESTING_BOTTOM_FRACTION = 0.06f
 private val VIEWER_SUBTITLE_STYLE = CaptionStyleCompat(
     android.graphics.Color.WHITE,
     android.graphics.Color.TRANSPARENT,

@@ -6,6 +6,10 @@
 
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
+### Changed
+
+- Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
