@@ -5,6 +5,7 @@ import android.opengl.EGL14
 import android.opengl.GLES20
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Scale
 import coil.size.Size
 import coil.size.SizeResolver
 import com.theoriacodex.app.media.MediaRequestFactory
@@ -33,6 +34,7 @@ fun buildViewerImageRequest(
 fun buildViewerPageRequest(context: Context, url: String, sourceKey: SourceKey, pageWidthPx: Int): ImageRequest =
     buildViewerImageRequest(context, url, sourceKey).newBuilder()
         .size(ViewerPageSizeResolver(pageWidthPx))
+        .scale(Scale.FIT)
         .precision(Precision.INEXACT)
         .build()
 

@@ -114,7 +114,7 @@ internal class ViewerTurnRenditionTest(private val mime: String) {
     }
 
     private fun show(drawables: suspend (String) -> Drawable) {
-        installDrawableLoader(drawables)
+        installDrawableLoader(drawables = drawables)
         val post = testPost(full = page.value, media = listOf(page.value, page.value))
         val events = viewerRendererEvents(null, ViewerMediaKey(post.id, 0), 0L, {}, {}, {})
         val transform = mutableStateOf(ViewerTransformState())

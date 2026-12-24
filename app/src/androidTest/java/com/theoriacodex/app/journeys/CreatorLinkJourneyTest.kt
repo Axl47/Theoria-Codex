@@ -65,11 +65,11 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
         Thread.sleep(SETTLE_MS)
         compose.waitForIdle()
         val owners = posts.getValue(SourceKey.PIXIV).associate { it.id.sourcePostId to it.creatorProfile }
-        val recorded = settings().followedCreators.associate { it.creator to it.seenPostIds }
+        val recorded = settings().followedCreators.associate { it.creator to it.marks.knownPostIds }
         assertTrue(PARTNER_POST.sourcePostId in recorded.getValue(PARTNER))
         assertTrue(posts.getValue(SourceKey.PIXIV).first().id.sourcePostId in recorded.getValue(pixiv))
         settings().followedCreators.forEach { follow ->
-            val foreign = follow.seenPostIds.filter { owners[it] != follow.creator }
+            val foreign = follow.marks.knownPostIds.filter { owners[it] != follow.creator }
             assertTrue("${follow.creator.displayName} recorded $foreign", foreign.isEmpty())
         }
     }

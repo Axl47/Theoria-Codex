@@ -4,7 +4,7 @@ internal fun ViewerUiState.prepareDismiss(): ViewerUiState {
     val paused = setPlaying(false).stopChannel()
     return paused.copy(
         controls = paused.controls.copy(panel = null, locked = false),
-        overview = overview.copy(visible = false),
+        overviewOpen = false,
         closing = true,
     )
 }

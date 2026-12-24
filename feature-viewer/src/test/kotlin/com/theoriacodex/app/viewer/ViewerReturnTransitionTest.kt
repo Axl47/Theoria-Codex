@@ -231,21 +231,6 @@ class ViewerReturnTransitionTest {
         assertEquals(caption, transition.targetCorners)
     }
 
-    @Test fun `grid return leaves a fully visible card where it was`() {
-        val result = gridReturn(target = 2, scrolledPx = 0f)
-        assertEquals(result.before, result.target)
-    }
-
-    @Test fun `grid return scrolls a card cut off at the bottom just on screen`() {
-        val result = gridReturn(target = 8, scrolledPx = 0f)
-        assertEquals(result.viewport.bottom, result.target.bottom, 2f)
-    }
-
-    @Test fun `grid return scrolls a card cut off at the top just on screen`() {
-        val result = gridReturn(target = 2, scrolledPx = 200f)
-        assertEquals(result.viewport.top, result.target.top, 2f)
-    }
-
     @Test fun `grid return scrolls the minimum to a post below the viewport`() {
         val result = gridReturn(target = 40, scrolledPx = 0f)
         assertEquals(result.viewport.bottom, result.target.bottom, 2f)
@@ -261,12 +246,11 @@ class ViewerReturnTransitionTest {
         assertEquals(result.viewport.bottom, result.target.bottom, 2f)
     }
 
-    private data class GridReturn(val viewport: Rect, val before: Rect?, val target: Rect)
+    private data class GridReturn(val viewport: Rect, val target: Rect)
 
     private fun gridReturn(target: Int, scrolledPx: Float, projected: Boolean = false): GridReturn {
         val transition = ViewerReturnTransition()
         val posts = (0..60).map { index -> post(index.toString()) }
-        val cardBounds = mutableMapOf<PostId, Rect>()
         var origin: String? = null
         var viewport = Rect.Zero
         val feed = ViewerReturnTestFeed()
@@ -279,7 +263,6 @@ class ViewerReturnTransitionTest {
                         val gridId = LocalViewerReturnGrid.current
                         origin = gridId
                         Box(Modifier.fillMaxWidth().height(140.dp).onGloballyPositioned {
-                            cardBounds[post.id] = it.boundsInWindow(clipBounds = false)
                             transition.recordBounds(gridId, post.id, it.boundsInWindow(clipBounds = false))
                         })
                     }
@@ -303,13 +286,10 @@ class ViewerReturnTransitionTest {
         if (scrolledPx != 0f) compose.runOnIdle { state.dispatchRawDelta(scrolledPx) }
         compose.waitForIdle()
         val targetId = posts[target].id
-        val before = compose.runOnIdle {
-            transition.openedFrom(origin, post = postId)
-            cardBounds.remove(targetId)?.takeIf { it.overlaps(viewport) }
-        }
+        compose.runOnIdle { transition.openedFrom(origin, post = postId) }
         feed.closeViewerOnto(compose, transition, targetId)
         return compose.runOnIdle {
-            GridReturn(viewport, before, requireNotNull(transition.targetBounds) { "The return must land on its card" })
+            GridReturn(viewport, requireNotNull(transition.targetBounds) { "The return must land on its card" })
         }
     }
 

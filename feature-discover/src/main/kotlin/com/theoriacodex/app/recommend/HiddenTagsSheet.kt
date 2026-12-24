@@ -19,31 +19,55 @@ import com.theoriacodex.app.ui.components.EmptyState
 import com.theoriacodex.app.ui.components.SheetHeader
 import com.theoriacodex.app.ui.undo.UndoAnchor
 import com.theoriacodex.app.ui.undo.UndoRow
-import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.SettingsRepository
+import com.theoriacodex.data.repository.membersOf
 
 val HiddenTagsUndoAnchor = UndoAnchor("hidden-tags")
 
+class HiddenEntry(
+    val label: String,
+    val detail: String,
+    val unhide: suspend SettingsRepository.(profileId: String) -> Boolean,
+    val hideAgain: suspend SettingsRepository.(profileId: String) -> Boolean,
+)
+
+fun AppSettings.hiddenEntries(): List<HiddenEntry> {
+    val creators = hiddenCreatorsByProfile[activeProfileId].orEmpty().groupBy(creatorAliases::membersOf).map { (accounts, hidden) ->
+        val sources = accounts.map { it.source.displayName() }.distinct().joinToString(" · ")
+        HiddenEntry(accounts.first().displayName, "Creator · $sources", { unhideCreators(it, hidden) }, { hideCreators(it, hidden) })
+    }.sortedBy { it.label.lowercase() }
+    val tags = forYouBlacklistByProfile[activeProfileId].orEmpty()
+        .sortedWith(compareBy({ it.source.id }, { it.tags.joinToString(" ") }))
+        .map { (source, tags) ->
+            HiddenEntry(
+                tags.joinToString(" + "), source.displayName(),
+                { removeForYouBlacklistEntry(it, source, tags) }, { addForYouBlacklistEntry(it, source, tags) },
+            )
+        }
+    return creators + tags
+}
+
 @Composable
 fun HiddenTagsSheet(
-    entries: List<ForYouBlacklistEntry>,
-    onUnhide: (ForYouBlacklistEntry) -> Unit,
+    entries: List<HiddenEntry>,
+    onUnhide: (HiddenEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ActionMenuSheet(onDismiss) {
         SheetHeader("Hidden tags", "Close hidden tags", onDismiss)
         if (entries.isEmpty()) EmptyState("No hidden tags")
         entries.forEach { entry ->
-            val tags = entry.tags.joinToString(" + ")
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(tags, style = MaterialTheme.typography.bodyLarge)
+                    Text(entry.label, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        entry.source.displayName(),
+                        entry.detail,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton({ onUnhide(entry) }, Modifier.semantics { contentDescription = "Unhide $tags" }) { Text("Unhide") }
+                TextButton({ onUnhide(entry) }, Modifier.semantics { contentDescription = "Unhide ${entry.label}" }) { Text("Unhide") }
             }
         }
         UndoRow(HiddenTagsUndoAnchor, Modifier.padding(top = 8.dp))

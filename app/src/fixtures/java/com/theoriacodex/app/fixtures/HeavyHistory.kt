@@ -10,7 +10,7 @@ class HeavyHistory(media: ImageRef) {
     private val groups = listOf(
         Group("frieren", listOf("fern", "frieren", "blush", "artist_name"), liked = 12, codexOnly = 2, fresh = 4),
         Group("frieren solo", listOf("frieren", "blush"), liked = 3),
-        Group("miku", listOf("hatsune_miku", "blush", "artist_name"), liked = 10, fresh = 4),
+        Group("miku", listOf("hatsune_miku", "blush", "artist_name"), liked = 10, fresh = 4, artist = "Miku artist"),
         Group("marin", listOf("kitagawa_marin", "blush"), liked = 8, fresh = 3),
         Group("everyday", listOf("smile", "artist_name"), liked = 10, fresh = 3),
     )
@@ -48,14 +48,14 @@ class HeavyHistory(media: ImageRef) {
         val id = nextId++
         Post(
             id = PostId(SOURCE, "heavy-$id"), preview = media, full = media, pageUrl = null, width = 320, height = 320,
-            canonicalTags = tags + listOfNotNull(extraTag), rawTags = emptyList(), authorName = "Heavy artist",
+            canonicalTags = tags + listOfNotNull(extraTag), rawTags = emptyList(), authorName = artist,
             createdAtEpochMs = 1_000L + id,
             title = "$name $id",
-            creatorProfile = CreatorProfile(SOURCE, "Heavy artist", "heavy-artist", uploadsQuery = "heavy-artist"),
+            creatorProfile = CreatorProfile(SOURCE, artist, artist, uploadsQuery = "user:$artist"),
         )
     }
 
-    private class Group(val name: String, val tags: List<String>, val liked: Int, val codexOnly: Int = 0, val fresh: Int = 0)
+    private class Group(val name: String, val tags: List<String>, val liked: Int, val codexOnly: Int = 0, val fresh: Int = 0, val artist: String = "Heavy artist")
 
     companion object {
         val SOURCE = SourceKey.GELBOORU
