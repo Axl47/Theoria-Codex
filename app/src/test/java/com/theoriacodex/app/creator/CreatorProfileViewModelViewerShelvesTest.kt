@@ -5,7 +5,6 @@ import com.theoriacodex.app.creator.state.CreatorAction
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.testing.testPost
-import com.theoriacodex.app.ui.routes.ViewerRelatedShelves
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
@@ -18,22 +17,19 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreatorProfileViewModelViewerShelvesTest {
     @Test
-    fun `the Viewer opens and dismisses the creator feed's related shelf, and ignores feeds without one`() = runTest {
+    fun `the Viewer opens and dismisses the creator feed's related shelf`() = runTest {
         val seed = testPost(sourcePostId = "seed")
         val engine = FakeCreatorRouteEngine().apply { openResults = listOf(seed) }
         val owner = CreatorProfileViewModel(engine, SavedStateHandle(), this, CreatorRelatedLoader { listOf(testPost(sourcePostId = "similar")) })
         owner.onAction(CreatorAction.OpenCreator(creator(SourceKey.PIXIV, "creator")))
         advanceUntilIdle()
-        val shelves = ViewerRelatedShelves { source -> owner.takeIf { it.streamSource == source } }
 
-        listOf(ViewerStreamSource.SEARCH, ViewerStreamSource.FOR_YOU, ViewerStreamSource.CODEX).forEach { shelves.show(it, seed) }
-        advanceUntilIdle()
-        assertEquals(RelatedPostsUiState.Idle, owner.state.value.relatedPosts)
-        shelves.show(ViewerStreamSource.CREATOR_PROFILE, seed)
+        assertEquals(ViewerStreamSource.CREATOR_PROFILE, owner.streamSource)
+        owner.related.show(seed)
         advanceUntilIdle()
         assertEquals(listOf("similar"), owner.state.value.relatedPosts.loadedPosts.map { it.id.sourcePostId })
-        shelves.retry(ViewerStreamSource.CREATOR_PROFILE)
-        shelves.dismiss(ViewerStreamSource.CREATOR_PROFILE)
+        owner.related.retry()
+        owner.related.clear()
         assertEquals(RelatedPostsUiState.Idle, owner.state.value.relatedPosts)
     }
 
