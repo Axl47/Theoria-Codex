@@ -23,6 +23,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.navigation.NavType
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.navArgument
+import com.theoriacodex.app.viewer.LocalViewerEntryId
+import com.theoriacodex.app.viewer.ViewerCoveredLifecycle
+import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NamedNavArgument
@@ -209,6 +221,45 @@ internal fun NavGraphBuilder.opaqueScreen(
         }
     }
 }
+
+internal fun NavGraphBuilder.codexScreen(
+    navController: NavHostController,
+    sharedScope: SharedTransitionScope,
+    content: @Composable BoxScope.(NavBackStackEntry, codexId: String) -> Unit,
+) {
+    composable(
+        route = AppRoute.CodexDetail,
+        arguments = listOf(navArgument("codexId") { type = NavType.StringType }),
+    ) { entry ->
+        BackHandler { navController.popBackStack() }
+        val codexId = requireNotNull(entry.arguments?.getString("codexId"))
+        val codexMorph = remember { CodexMorphScope(sharedScope, this) }
+        Box(
+            Modifier.fillMaxSize().codexMorph(codexId, codexMorph).background(MaterialTheme.colorScheme.background)
+                .padding(screenBottomInsets.asPaddingValues()),
+        ) { content(entry, codexId) }
+    }
+}
+
+internal fun NavGraphBuilder.viewerScreen(
+    navController: NavHostController,
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) {
+    composable(AppRoute.Viewer) { entry ->
+        val top by navController.currentBackStackEntryAsState()
+        val covered = top.let { it != null && it.id != entry.id && it.destination.route in viewerCovers }
+        CompositionLocalProvider(LocalViewerEntryId provides entry.id) {
+            ViewerReturnLifetime(this) { navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
+            ViewerCoveredLifecycle(covered) {
+                Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) {
+                    this@composable.content(entry)
+                }
+            }
+        }
+    }
+}
+
+private val viewerCovers = setOf(AppRoute.Viewer, AppRoute.BranchSearch)
 
 @Composable
 internal fun RecordCodexEntryEffect(
