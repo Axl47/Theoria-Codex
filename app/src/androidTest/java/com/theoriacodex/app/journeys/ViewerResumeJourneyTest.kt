@@ -6,7 +6,8 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
@@ -37,7 +38,7 @@ class ViewerResumeJourneyTest : AppJourneyFixture() {
         showGallery()
         turnTo(RESUME_PAGE)
 
-        scenario.moveToState(Lifecycle.State.CREATED)
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressHome()
         assertTrue("page $RESUME_PAGE reached disk after the app stopped", pageOnDisk(RESUME_PAGE))
 
         coldGraphRelaunch()

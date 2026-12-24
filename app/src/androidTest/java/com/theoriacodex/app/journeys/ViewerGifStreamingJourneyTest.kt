@@ -51,7 +51,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         if (index != GIF_POST) return post
         val gif = ImageRef("${server.baseUrl}/$GIF_NAME", null, "image/gif")
         return post.copy(
-            preview = solidImage("gif-poster", Color.MAGENTA), full = gif, media = listOf(gif),
+            preview = solidPoster("gif-poster", Color.MAGENTA), full = gif, media = listOf(gif),
             width = GIF_WIDTH, height = GIF_HEIGHT, durationMs = GIF_FRAMES * LITERAL_GIF_FRAME_MS,
         )
     }
@@ -91,6 +91,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         assertTrue("the drag landed while the file was still arriving: ${trace.takeLast(TRACE_LENGTH)}", servedBytes() < gifBytes)
         assertFalse("no spinner after the drag", spinnerShown())
 
+        server.sendTheRestUnthrottled()
         poll("the whole file arrives") { servedBytes() >= gifBytes }
         val requestsWhenComplete = requests()
         val fixtureSeconds = (GIF_FRAMES * LITERAL_GIF_FRAME_MS / MS_PER_SECOND).toInt()

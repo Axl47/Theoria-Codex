@@ -21,8 +21,10 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         self.assertIn("script: bash scripts/verify_ci_emulator.sh debug", self.workflow)
         wrapper = (REPOSITORY_ROOT / "scripts/verify_ci_emulator.sh").read_text(encoding="utf-8")
         self.assertIn("scripts/verify_debug_device.sh all", wrapper)
-        self.assertIn("shard: [1, 2]", self.workflow)
-        self.assertIn("DEVICE_TEST_SHARD: ${{ matrix.shard }}/2", self.workflow)
+        shards = json.loads(re.search(r"shard: (\[.*\])", self.workflow).group(1))
+        self.assertEqual(list(range(1, len(shards) + 1)), shards)
+        self.assertIn(f"DEVICE_TEST_SHARD: ${{{{ matrix.shard }}}}/{len(shards)}\n", self.workflow)
+        self.assertIn(f"part ${{{{ matrix.shard }}}}/{len(shards)})\n", self.workflow)
         lane = (REPOSITORY_ROOT / "scripts/verify_debug_device.sh").read_text(encoding="utf-8")
         self.assertIn(":app:connectedDebugAndroidTest", lane)
         for owner, module in (("app", "app"), ("data", "core-data-android"), ("media", "media-kit"), ("viewer", "feature-viewer")):

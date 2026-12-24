@@ -40,6 +40,7 @@ internal class BenchMediaServer(
     private val held = CountDownLatch(if (holdUntilReleased) 1 else 0)
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName("127.0.0.1"))
     private val bucket = TokenBucket(bytesPerSecond)
+    @Volatile private var throttled = true
     private val connections = AtomicLong()
     private val affected = ConcurrentHashMap.newKeySet<String>()
     val affectedCards get() = affected.size
@@ -71,6 +72,10 @@ internal class BenchMediaServer(
     }
 
     fun release() = held.countDown()
+
+    fun sendTheRestUnthrottled() {
+        throttled = false
+    }
 
     fun connectionCount(): Long = connections.get()
 
@@ -181,7 +186,7 @@ internal class BenchMediaServer(
                     val read = handle.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                     if (read < 0) break
                     connectionBucket?.take(read)
-                    bucket.take(read)
+                    if (throttled) bucket.take(read)
                     output.write(buffer, 0, read)
                     response.sent.addAndGet(read.toLong())
                     remaining -= read
