@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- An episode opens on the audio and subtitles you chose for the last one. It used to start on others and switch a moment later.
 - A clip you save keeps the audio language that was playing. When a file does not name its tracks, or gives two the same name, the clip could carry another one.
 - The next episode follows the previous one with almost no pause.
 - The loading circle shows from the moment an episode opens. It used to appear only once the episode's address was found; other videos that need a look-up before they play had the same gap.
