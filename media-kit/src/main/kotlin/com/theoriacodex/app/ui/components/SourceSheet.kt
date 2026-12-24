@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -164,6 +165,7 @@ private fun SourceList(
     val folders = sourceFolders(selection.sources)
     val folder = list.folder?.takeIf(folders::containsKey)
     if (folder != null) {
+        BackHandler { list.folder = null }
         ActionMenuRow(Icons.AutoMirrored.Filled.ArrowBack, "Back to sources") { list.folder = null }
         folders.getValue(folder).forEach { SourceChoice(it, selection, list, onPick, hold) }
         return

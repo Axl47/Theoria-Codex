@@ -53,6 +53,7 @@ dependencies {
     implementation(project(":core-sources"))
     implementation(project(":ui-kit"))
 
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.process)

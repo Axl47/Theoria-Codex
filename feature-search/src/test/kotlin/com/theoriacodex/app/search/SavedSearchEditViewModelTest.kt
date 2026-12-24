@@ -105,4 +105,33 @@ internal class SavedSearchEditViewModelTest : SearchViewModelTestFixture() {
             restore(recreated)
             assertEquals(setOf("evening", "morning"), recreated.state.value.inboxOpenedSearches)
         }
+
+    @Test fun `process death keeps the edit and its sources until it ends (ADR 0218)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val scope = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.AIBOORU))
+            val several = Query(QueryMode.Unified, listOf("landscape"), emptyList(), SortMode.NEWEST, null)
+            for ((saved, savedScope) in listOf(query("landscape").let { it to SearchSourceScope.fromQuery(it) }, several to scope)) {
+                val state = SavedStateHandle()
+                fun home() = viewModel(ViewModelSearchAdapter(), state, additionalAdapters = listOf(ViewModelSearchAdapter(SourceKey.AIBOORU)))
+                val owner = home()
+                restore(owner)
+                owner.onAction(SearchAction.EditSavedSearch("evening", saved, savedScope))
+                owner.onAction(SearchAction.AddIncludeTerm(SearchTerm("dusk")))
+                advanceUntilIdle()
+
+                val recreated = home()
+                restore(recreated)
+                assertEquals("evening", recreated.state.value.editingSavedSearchId)
+                assertEquals(listOf("landscape", "dusk"), recreated.state.value.query.draft.includeTags)
+                assertEquals(savedScope, recreated.state.value.query.draftSourceScope)
+
+                val closedEarly = home()
+                closedEarly.onAction(SearchAction.EndSavedSearchEdit)
+                restore(closedEarly)
+                assertEquals(null, closedEarly.state.value.editingSavedSearchId)
+                val afterwards = home()
+                restore(afterwards)
+                assertEquals(null, afterwards.state.value.editingSavedSearchId)
+            }
+        }
 }

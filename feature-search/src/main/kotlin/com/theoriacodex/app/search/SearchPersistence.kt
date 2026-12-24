@@ -16,6 +16,7 @@ internal data class SavedSearchDraft(val query: Query, val sourceScope: SearchSo
 internal interface SearchPersistence : AutoCloseable {
     val savedScroll: SearchScrollState?
     val savedDraft: SavedSearchDraft?
+    var editingSavedSearchId: String?
     var inboxOpenedSearches: Set<String>
     val awaitsOpeningAction: Boolean get() = false
 
@@ -46,24 +47,18 @@ internal class HomeSearchPersistence(
     private val executionService: SearchExecutionService = coordinator,
     scrollDelayMs: Long = DEFAULT_SCROLL_PERSISTENCE_DELAY_MS,
     scrollDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : SearchPersistence {
-    private val session = SearchSessionStore(savedStateHandle)
+    private val screen: BranchSearchPersistence = BranchSearchPersistence(coordinator, savedStateHandle),
+) : SearchPersistence by screen {
     private val durableScroll = coordinator.scrollPersistence(scrollDispatcher, scrollDelayMs)
 
-    override val savedScroll: SearchScrollState? get() = session.savedScroll
-    override var inboxOpenedSearches: Set<String> by session::inboxOpenedSearches
-    override val savedDraft: SavedSearchDraft? get() = session.savedDraft()?.let { SavedSearchDraft(it) }
-
-    override suspend fun initialize(): SearchInitialization = coordinator.initializeRoute()
+    override suspend fun initialize(): SearchInitialization {
+        val stored = coordinator.initializeRoute()
+        if (savedDraft == SavedSearchDraft(stored.query, stored.sourceScope)) return stored
+        return screen.restoredOver(stored)?.takeIf { it.sourceScope is SearchSourceScope.Temporary } ?: stored
+    }
 
     override suspend fun restoredScroll(query: SearchQueryUiState): SearchScrollState? =
         savedScroll ?: coordinator.restoreSearchScrollState(query.appliedQueryHash, query.appliedSourceScope)
-
-    override fun saveDraft(query: SearchQueryUiState) {
-        if (query.draftSourceScope !is SearchSourceScope.Temporary) session.saveDraft(query.draft)
-    }
-
-    override fun saveScroll(scroll: SearchScrollState) = session.saveScroll(scroll)
 
     override fun saveViewedScroll(query: SearchQueryUiState, scroll: SearchScrollState) {
         saveScroll(scroll)
@@ -93,29 +88,35 @@ internal class BranchSearchPersistence(
     private val coordinator: SearchCoordinator,
     private val savedStateHandle: SavedStateHandle,
 ) : SearchPersistence {
-    private val session = SearchSessionStore(savedStateHandle)
-
-    override val savedScroll: SearchScrollState? get() = session.savedScroll
-    override var inboxOpenedSearches: Set<String> by session::inboxOpenedSearches
+    override val savedScroll: SearchScrollState? get() = savedStateHandle.savedSearchScrollState()
 
     override val savedDraft: SavedSearchDraft?
-        get() = session.savedDraft()?.let { SavedSearchDraft(it, savedScope(DRAFT_SOURCES)) }
+        get() = savedQuery(SearchSavedStateKeys.DRAFT_QUERY)?.let { SavedSearchDraft(it, savedScope(DRAFT_SOURCES)) }
+
+    override var editingSavedSearchId: String?
+        get() = savedStateHandle[EDITING_SAVED_SEARCH]
+        set(id) { savedStateHandle[EDITING_SAVED_SEARCH] = id }
+
+    override var inboxOpenedSearches: Set<String>
+        get() = savedStateHandle.get<ArrayList<String>>(INBOX_OPENED).orEmpty().toSet()
+        set(ids) { savedStateHandle[INBOX_OPENED] = ArrayList(ids) }
 
     override val awaitsOpeningAction: Boolean
         get() = !savedStateHandle.contains(APPLIED_QUERY) && !savedStateHandle.contains(USER_EDITED)
 
     override suspend fun initialize(): SearchInitialization {
         val defaults = coordinator.initializeRoute(restorePrevious = false)
-        val query = savedStateHandle.get<String>(APPLIED_QUERY)?.let(SearchSavedQueryCodec::decode)
-        val scope = savedScope(APPLIED_SOURCES)
-        if (query == null || scope == null || !defaults.availableSources.containsAll(scope.explicitSources)) {
-            return defaults
-        }
-        return defaults.copy(query = query, sourceScope = scope, hasExecutedSearch = true)
+        return restoredOver(defaults) ?: defaults
+    }
+
+    fun restoredOver(defaults: SearchInitialization): SearchInitialization? {
+        val query = savedQuery(APPLIED_QUERY) ?: return null
+        val scope = savedScope(APPLIED_SOURCES)?.takeIf { defaults.availableSources.containsAll(it.explicitSources) } ?: return null
+        return defaults.copy(query = query, sourceScope = scope, hasExecutedSearch = true, validationMessage = null)
     }
 
     override fun saveDraft(query: SearchQueryUiState) {
-        session.saveDraft(query.draft)
+        saveQuery(SearchSavedStateKeys.DRAFT_QUERY, query.draft)
         saveScope(DRAFT_SOURCES, query.draftSourceScope)
     }
 
@@ -123,12 +124,21 @@ internal class BranchSearchPersistence(
         savedStateHandle[USER_EDITED] = true
     }
 
-    override fun saveScroll(scroll: SearchScrollState) = session.saveScroll(scroll)
+    override fun saveScroll(scroll: SearchScrollState) {
+        savedStateHandle[SearchSavedStateKeys.SCROLL_INDEX] = scroll.firstVisibleItemIndex
+        savedStateHandle[SearchSavedStateKeys.SCROLL_OFFSET] = scroll.firstVisibleItemOffsetPx
+    }
 
     override fun saveAcceptedSearch(query: SearchQueryUiState) {
-        savedStateHandle[APPLIED_QUERY] = SearchSavedQueryCodec.encode(query.applied)
+        saveQuery(APPLIED_QUERY, query.applied)
         saveScope(APPLIED_SOURCES, query.appliedSourceScope)
     }
+
+    private fun saveQuery(key: String, query: Query) {
+        savedStateHandle[key] = SearchSavedQueryCodec.encode(query)
+    }
+
+    private fun savedQuery(key: String): Query? = savedStateHandle.get<String>(key)?.let(SearchSavedQueryCodec::decode)
 
     private fun saveScope(key: String, scope: SearchSourceScope) {
         savedStateHandle[key] = ArrayList(scope.explicitSources.map { it.id })
@@ -145,5 +155,7 @@ internal class BranchSearchPersistence(
         const val APPLIED_SOURCES = "branch_sources"
         const val DRAFT_SOURCES = "branch_draft_sources"
         const val USER_EDITED = "branch_edited"
+        const val EDITING_SAVED_SEARCH = "editing_saved_search"
+        const val INBOX_OPENED = "inbox_opened"
     }
 }

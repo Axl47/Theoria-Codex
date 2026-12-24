@@ -392,6 +392,7 @@ class SearchViewModel internal constructor(
     }
 
     private fun endSavedSearchEdit() {
+        persistence.editingSavedSearchId = null
         val current = mutableState.value
         if (current.editingSavedSearchId != null) mutableState.value = current.copy(editingSavedSearchId = null)
     }
@@ -412,6 +413,7 @@ class SearchViewModel internal constructor(
             query = reduction.state.query.copy(draftSourceScope = restoredScope),
             editingSavedSearchId = editingSavedSearchId,
         )
+        persistence.editingSavedSearchId = editingSavedSearchId
         persistDraftQuery()
         return true
     }
@@ -567,8 +569,10 @@ class SearchViewModel internal constructor(
         val reduction = SearchDraftReducer.restoreDraft(mutableState.value, saved.query)
         val query = reduction.state.query
         val scope = saved.sourceScope ?: query.draftSourceScope
-        if (!reduction.accepted || !query.availableSources.containsAll(scope.explicitSources)) return
-        mutableState.value = reduction.state.copy(query = query.copy(draftSourceScope = scope))
+        if (!reduction.accepted || !query.availableSources.containsAll(scope.explicitSources)) return endSavedSearchEdit()
+        mutableState.value = reduction.state.copy(
+            query = query.copy(draftSourceScope = scope), editingSavedSearchId = persistence.editingSavedSearchId,
+        )
     }
 
     private fun persistScroll(action: SearchAction.ScrollChanged) {

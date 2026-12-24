@@ -14,7 +14,6 @@ import java.util.Base64
 
 internal object SearchSavedStateKeys {
     const val DRAFT_QUERY = "search_draft_query_v2"
-    const val INBOX_OPENED = "search_inbox_opened"
     const val SCROLL_INDEX = "search_scroll_index"
     const val SCROLL_OFFSET = "search_scroll_offset"
 }

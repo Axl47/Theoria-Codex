@@ -28,16 +28,15 @@ class EpisodeDownloadJourneyTest : SeriesJourneyFixture() {
     fun anEpisodeDownloadedFromItsSeriesPageShowsOfflineAndInStoragePlaysWithItsSourceDownAndDeletes_adr_0255() {
         launch()
         val before = storageUsed()
+        val downloads = checkNotNull(container.series).downloads
+        io { downloads.download(FixtureSeries.anime.id, listOf(FixtureSeries.episode.address), automatic = true) }
 
         openFixtureSeriesPage(FixtureSeries.anime)
         val marks = compose.onAllNodesWithContentDescription("Download")
         waitFor("the series page offers downloads") { marks.fetchSemanticsNodes().isNotEmpty() }
         activate(marks[marks.fetchSemanticsNodes().withIndex().minBy { it.value.boundsInRoot.top }.index])
         activate(compose.onNodeWithText("All"))
-        val downloads = checkNotNull(container.series).downloads
-        waitFor("the episode is queued") { io { downloads.states(FixtureSeries.anime.id).first().isNotEmpty() } }
-        val result = io { downloads.drain(automatic = false) }
-        assertEquals("the queue downloads the episode: $result", 1, result.downloaded)
+        waitFor("the menu takes over the episode waiting for Wi-Fi", timeoutMillis = 20_000) { io { downloads.drain(automatic = false) }.downloaded == 1 }
         waitFor("the episode shows as downloaded", timeoutMillis = 20_000) { shown(hasContentDescription("Delete download")) }
         pressSystemBack()
 
