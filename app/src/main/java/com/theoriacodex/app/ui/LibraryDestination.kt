@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import com.theoriacodex.app.codex.observeCodexCleaningCopies
@@ -20,7 +21,6 @@ import androidx.compose.runtime.setValue
 import com.theoriacodex.app.checks.InboxButton
 import com.theoriacodex.app.checks.InboxRequests
 import com.theoriacodex.app.checks.InboxSheet
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -116,7 +116,7 @@ private fun SavedLibraryDestination(shell: TheoriaShell, header: LibrarySectionH
         sources = shell.sources,
         features = shell.features,
         restoreRegistry = shell.feedFabRestoreRegistry,
-        onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
+        onOpenCodex = { shell.backStack.push(AppScreen.CodexDetail(it)) },
         onOpenViewer = shell::openCodexViewer,
         onOpenCodexActions = shell.overlays::openCollectionActions,
         onMoreLike = shell::moreLikeCodex,
@@ -210,8 +210,7 @@ internal fun CodexLibraryDestination(
     val commands = shell.owners.codexCommands
     val undoAnchor = if (actionCodexId == null) CodexUndoAnchors.Library else UndoAnchor.App
     val pendingDeletes by commands.pendingDeletes.collectAsStateWithLifecycle()
-    val fromDetail = actionCodexId != null &&
-        shell.navController.currentBackStackEntry?.arguments?.getString("codexId") == actionCodexId
+    val fromDetail = actionCodexId != null && shell.backStack.current.screen == AppScreen.CodexDetail(actionCodexId)
     CodexDestinationStateBoundary(
         data = shell.data,
         sources = shell.sources,
@@ -226,7 +225,7 @@ internal fun CodexLibraryDestination(
             itemCounts = state.itemCounts,
             codexCoverCandidates = state.coverCandidates,
             observeActionOptions = state.observeActionOptions,
-            onOpenCodex = { codexId -> shell.navController.navigate(AppRoute.codexDetail(codexId)) },
+            onOpenCodex = { codexId -> shell.backStack.push(AppScreen.CodexDetail(codexId)) },
             onImportCodex = { shell.codexImportLauncher.launch(arrayOf("application/json", "text/json", "text/plain")) },
             onDownloadCodex = { codexId -> shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.downloadCodex(codexId) } },
             onMakeAvailableOffline = shell.transfers.offline::makeAvailableOffline,

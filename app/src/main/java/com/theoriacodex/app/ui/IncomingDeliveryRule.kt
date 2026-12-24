@@ -35,9 +35,8 @@ internal class ShellDeliveries(
         consume(pending)
     }
 
-    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) {
+    suspend fun openLink(pending: PendingIncomingUri, open: suspend (String) -> Unit) {
         appShell.openIncomingUri(pending) {
-            awaitReady()
             currentCoroutineContext().ensureActive()
             open(pending.value)
         }

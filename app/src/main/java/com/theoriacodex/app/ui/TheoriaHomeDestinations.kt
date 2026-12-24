@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,10 +40,6 @@ import com.theoriacodex.app.ui.trails.isTrailSearchSaved
 import com.theoriacodex.app.ui.trails.saveTrailSearch
 import com.theoriacodex.app.ui.trails.shellTrailSources
 import com.theoriacodex.app.ui.trails.trailSpec
-import com.theoriacodex.data.repository.CodexSortMode
-import com.theoriacodex.data.repository.RecentPostEntry
-import com.theoriacodex.data.repository.RecentPostSection
-import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.Post
@@ -111,7 +108,7 @@ internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.
                 fabRestoreState = fabRestoreState,
                 onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(SEARCH_FEED_FAB_CONTEXT, updated) },
                 callbacks = SearchRouteCallbacks(
-                    onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
+                    onBack = if (initial != null) ({ shell.backStack.pop() }) else null,
                     onOpenSavedSearch = { shell.openSearch(it.search, scope = search) },
                     onPlaySavedSearch = { shell.playSavedSearch(it, search) },
                     onSaveSearch = shell.owners.savedSearches::save,
@@ -154,7 +151,7 @@ private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewe
         )
     }
     if (!effect.startsChannel) return launch(null)
-    val owns = if (navigation.currentRoute == AppRoute.BranchSearch) channelOrigin() else channelOriginOn(TopLevelDestination.Search) ?: return
+    val owns = if (backStack.current.screen is AppScreen.BranchSearch) channelOrigin() else channelOriginOn(TopLevelDestination.Search) ?: return
     channelStart.launchReplacing { launch(ViewerChannelStart(owns)) }
 }
 

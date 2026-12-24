@@ -17,7 +17,6 @@ Feed cards can lift into a drag-to-collect gesture or open the triage deck. Both
 - `triageCallbacks`: the picker and the Create Codex dialog hand the chosen Codex back to the deck, which saves it (creating it, when new) itself, so the card moves on and Undo covers it like any other save. A deck that has closed meanwhile saves and creates nothing.
 - `triageQuery`: Search is the one feed whose query the deck can read, and only while Search still shows the query the deck opened over; the others rank saves and hide tags without one.
 - `openTriagePost`: a live feed's Viewer keeps following its owner while it shows the deck's query, with the filters the grid handed over (`seed`), as a tap on that feed's own grid does, so paging in the deck and in the Viewer share one feed. A Codex-backed deck opens the Codex Viewer instead.
-- `AppRoute.Triage` joins Codex ids of `TriageMode.RemoveFromCodex.alsoIn` with `TRIAGE_ID_SEPARATOR` (a comma); Codex ids never contain it.
 
 ## Consequences
 
@@ -28,4 +27,3 @@ Cards never lose their menu when lifting is unavailable. Changing the seed means
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/navigation/LiftController.kt`: `LiftController`, `LiftController.None`
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/navigation/TriageOpener.kt`: `TriageSeed`, `rememberTriageAction`
 - `app/src/main/java/com/theoriacodex/app/ui/TriageDestination.kt`: `TriageHandOffViewModel`, `rememberTriageOpener`, `openTriage`, `TriageDestination`, `triageCallbacks`, `triageQuery`, `openTriagePost`
-- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `TRIAGE_ID_SEPARATOR`

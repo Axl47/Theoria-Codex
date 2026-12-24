@@ -1,5 +1,9 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.rememberAppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -26,10 +30,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavHostController
-import androidx.navigation.NavBackStackEntry
 import androidx.lifecycle.ViewModel
-import androidx.navigation.compose.rememberNavController
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.codex.SavedSearchActions
@@ -89,7 +90,6 @@ import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.series.openShareLink
 import com.theoriacodex.app.ui.routes.STATS_LIST_QUERY_HASH_PREFIX
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
-import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.data.repository.CodexSortMode
@@ -126,8 +126,8 @@ internal class RouteOwners : ViewModel() {
     val viewer = RouteOwnerSlot<ViewerViewModel>()
     val searchSaves = SearchSaveMemory()
 
-    fun searchFor(entry: NavBackStackEntry?): SearchScope {
-        val id = entry?.searchOrigin ?: return home
+    fun searchFor(entry: BackStackEntry): SearchScope {
+        val id = entry.searchOrigin ?: return home
         return branches.getOrPut(id) { SearchScope(id) }
     }
 
@@ -147,23 +147,20 @@ internal class RouteOwners : ViewModel() {
 
 @Stable
 internal class HomeNavigation(
-    val navController: NavHostController,
+    val backStack: AppBackStack,
     homeTabRoute: MutableState<String>,
     val pagerState: PagerState,
     private val scope: CoroutineScope,
 ) {
     var homeTabRoute by homeTabRoute
 
-    val currentRoute: String?
-        get() = navController.currentBackStackEntry?.destination?.route
-
     fun showTab(destination: TopLevelDestination) {
         homeTabRoute = destination.route
-        if (currentRoute == AppRoute.Home) scope.launch { pagerState.scrollToRoute(destination.route) }
+        if (backStack.current.screen == AppScreen.Home) scope.launch { pagerState.scrollToRoute(destination.route) }
     }
 
     fun goToTab(destination: TopLevelDestination) {
-        navController.returnHome()
+        backStack.popToHome()
         showTab(destination)
     }
 }
@@ -322,13 +319,12 @@ internal class TheoriaShell(
     val features = container.features
     val updates = container.updates
     val workflows = container.workflows
-    val navController get() = navigation.navController
-    val currentSearch get() = routes.searchFor(navController.currentBackStackEntry)
-    suspend fun awaitNavGraph() { navController.currentBackStackEntryFlow.first() }
+    val backStack get() = navigation.backStack
+    val currentSearch get() = routes.searchFor(backStack.current)
 
     fun coversCollection(): Boolean = overlays.showFollowedCreators || overlays.showSavedSearchManagement ||
         overlays.codexActionTargetId != null || pendingSave.visible || transfers.showDownloads
-    val viewerReturn = ViewerReturnTransition()
+    val viewerReturn get() = viewerSessions.viewerReturn
 
     fun flushPendingWrites() {
         container.applicationScope.launch {
@@ -388,7 +384,7 @@ internal class TheoriaShell(
     }
 
     fun requestSaveToDevice(post: Post) {
-        val origin = if (navigation.currentRoute == AppRoute.CreatorProfile) {
+        val origin = if (backStack.current.screen == AppScreen.CreatorProfile) {
             "Creator profile"
         } else when (navigation.homeTabRoute) {
             TopLevelDestination.ForYou.route -> "For You"
@@ -400,29 +396,29 @@ internal class TheoriaShell(
     }
 
     suspend fun openCreatorProfile(creator: CreatorProfile) {
-        val origin = navController.currentBackStackEntry
+        val origin = backStack.current
         val shown = routes.creator.current?.state?.value
         val shownKeys = shown?.members.orEmpty().ifEmpty { listOfNotNull(shown?.creator) }.map { it.followKey() }
-        if (navigation.currentRoute == AppRoute.CreatorProfile && creator.followKey() in shownKeys) return
+        if (backStack.current.screen == AppScreen.CreatorProfile && creator.followKey() in shownKeys) return
         val aliases = data.settingsRepository.observeSettings().first().creatorAliases
-        if (navController.currentBackStackEntry !== origin) return
+        if (backStack.current !== origin) return
         pendingCreatorProfile = aliases.membersOf(creator).firstOrNull { it.followKey() == creator.followKey() } ?: creator
         val viewerSession = routes.viewer.current?.session?.value
         val viewerUsesCreatorFeed = viewerSession != null && ViewerStreamSource.CREATOR_PROFILE in
             listOf(viewerSession.context.streamSource, viewerSession.relatedBinding?.source)
-        val closesViewer = navigation.currentRoute == AppRoute.Viewer && viewerUsesCreatorFeed
+        val closesViewer = backStack.current.screen == AppScreen.Viewer && viewerUsesCreatorFeed
         if (closesViewer) {
             routes.viewer.current?.clearSession(retainPresentation = true)
             viewerSessions.clear()
             if (currentSearch === routes.home) features.search.setViewerLaunchContext(null)
         }
-        navController.openCreatorPage(closesViewer)
+        backStack.openCreatorPage(closesViewer)
     }
 
     suspend fun openCreatorProfile(post: Post) {
-        val origin = navController.currentBackStackEntry
+        val origin = backStack.current
         val outcome = creatorOpening.fromPost(post, sources.availableSources.value)
-        if (navController.currentBackStackEntry !== origin) return
+        if (backStack.current !== origin) return
         outcome.resolvedPost?.let { currentSearch.dispatchOrQueue(SearchAction.RememberResolvedPost(it)) }
         val creator = outcome.creator
         if (creator == null) {
@@ -668,7 +664,7 @@ internal class TheoriaShell(
     fun showSearch(search: SearchScope = currentSearch) {
         if (currentSearch !== search) return
         if (search.id == null) navigation.goToTab(TopLevelDestination.Search)
-        else if (navigation.currentRoute != AppRoute.BranchSearch) navController.popBackStack(AppRoute.BranchSearch, inclusive = false)
+        else if (backStack.current.screen !is AppScreen.BranchSearch) backStack.popToLast { it is AppScreen.BranchSearch }
     }
 
     fun editSavedSearch(entry: SavedSearchEntry) {
@@ -742,7 +738,7 @@ internal fun rememberTheoriaShell(
     viewerSessions: ViewerSessionRetentionViewModel,
     appShellOwner: AppShellViewModel,
 ): TheoriaShell {
-    val navController = rememberNavController()
+    val backStack = rememberAppBackStack()
     val appContext = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val registry = rememberFeedFabRestoreRegistry(container.data.uiRestoreRepository)
@@ -760,7 +756,7 @@ internal fun rememberTheoriaShell(
     val routes = viewModel<RouteOwners>()
     val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
     val overlays = remember { ShellOverlays() }
-    val navigation = remember(navController, pagerState) { HomeNavigation(navController, homeTabRoute, pagerState, scope) }
+    val navigation = remember(backStack, pagerState) { HomeNavigation(backStack, homeTabRoute, pagerState, scope) }
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, navigation) {
         TheoriaShell(
             container, viewerSessions, appShellOwner, appContext, scope, snackbarHostState, registry, transfers, owners,

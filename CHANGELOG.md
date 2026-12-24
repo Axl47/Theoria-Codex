@@ -46,6 +46,7 @@
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
 - Very tall pages above the one you are reading no longer shift the page as they load.
 - Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
+- Closing a post after unlocking the app returns it to its card again.
 - When an anime's episodes are regrouped into seasons, progress from an episode you are watching, a switch to another extension and a restored backup now reach the episodes listed now, so Continue is right. Yearly statistics no longer count those episodes twice.
 - Opening a series you follow from Browse or search keeps its author, genres and cover when its page can't refresh. A webtoon recognised by its genre no longer opens as right-to-left pages.
 - A video, GIF or Pixiv animation in a grid that fails to load because the site is busy or the connection drops tries again by itself while it is on screen, instead of staying still until you open and close a post or scroll away.

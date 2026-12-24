@@ -269,13 +269,14 @@ private fun ViewerBackHandlers(
     }
     BackHandler(enabled = !frame.leaving && !frame.locked && frame.mediaOverviewVisible, onBack = controls::back)
     BackHandler(enabled = !frame.leaving && frame.clipping) { controls.cancelClip() }
+    val covered = LocalViewerCovered.current
     val backDistance = with(LocalDensity.current) { VIEWER_BACK_DISTANCE.toPx() }
     PredictiveBackHandler(enabled = !frame.leaving && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
         var committed = false
         controls.stopSlideshow()
         try {
             events.collect { dismissDrag.followBack(it.progress, it.swipeEdge == BackEventCompat.EDGE_LEFT, backDistance) }
-            committed = true
+            committed = !covered()
         } finally {
             when {
                 !committed -> scope.launch { dismissDrag.recoil() }

@@ -8,7 +8,7 @@ A trail is a stack of Viewer entries, one per step, and each tag step's query is
 
 ## Decision
 
-- Search entries have independent owners. The navigation host propagates a branch search’s entry ID to its descendants, including creator profiles, collections, Swipe and the Viewer. Home and each new search start their own scope. This keeps tag edits and Go to Search bound to the opening query even after intermediate screens or a pop animation. Home owns durable storage. Each branch uses only its entry’s saved state for the applied query, source selection, draft and scroll.
+- Search entries have independent owners. Each back stack entry takes its branch search’s entry ID from the entry below it (`BackStackEntry.searchOrigin`), including creator profiles, collections, Swipe and the Viewer. Home and each new search start their own scope. This keeps tag edits and Go to Search bound to the opening query even after intermediate screens or a pop animation. Home owns durable storage. Each branch uses only its entry’s saved state for the applied query, source selection, draft and scroll.
 - The title shows the two most recent steps. Its sheet lists the full path, leaving the suggestion row available for new choices. Search actions stay in the top bar when the current level has a query.
 - Open in Search and a series page’s Find art push a separate Search entry. Its owner keeps the applied query, draft and scroll locally so Back returns to the original screen and Home keeps its previous search. Opening a saved or recent query in this entry stays there. The ordinary search history is still shared.
 
@@ -27,9 +27,9 @@ Re-running reloads each later step's first page, so removing an early step in a 
 
 ## Applies to
 
-- `app/src/main/java/com/theoriacodex/app/ui/SearchScope.kt`: `SearchScope`, `searchOrigin`, `SearchOriginEffect`
+- `app/src/main/java/com/theoriacodex/app/ui/SearchScope.kt`: `SearchScope`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchPersistence.kt`: `HomeSearchPersistence`, `BranchSearchPersistence`
-- `app/src/main/java/com/theoriacodex/app/ui/BranchSearch.kt`: `openBranchSearch`, `findArt`, `branchSearchAction`
+- `app/src/main/java/com/theoriacodex/app/ui/BranchSearch.kt`: `openBranchSearch`, `findArt`, `openingAction`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailPath.kt`: `ViewerTrailPath`, `ViewerTrailStep`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrail.kt`: `removal`, `CrumbTag`, `TrailRemoval`, `tagActions`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailRow.kt`: `ViewerForkChip`, `ViewerTrailReplay`, `HoldChrome`

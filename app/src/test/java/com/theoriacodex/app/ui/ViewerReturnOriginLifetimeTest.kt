@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.testing.TestScreenHost
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -8,9 +11,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.trails.TrailPage
 import com.theoriacodex.app.ui.trails.TrailFeed
@@ -20,7 +20,6 @@ import com.theoriacodex.app.ui.trails.TrailTestData
 import com.theoriacodex.app.ui.trails.rememberViewerLevel
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerLaunchTarget
-import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.domain.model.PostId
@@ -45,23 +44,23 @@ class ViewerReturnOriginLifetimeTest {
     private val nextPost = testPost(sourcePostId = "tapped-next").id
     private val sharedPost = testPost(sourcePostId = "shared").id
     private val viewerReturn = ViewerReturnTransition()
-    private lateinit var navigation: NavHostController
+    private val navigation = AppBackStack()
     private var trailSession: String? = null
 
     @Test fun `a Viewer covered by a full screen still closes into its card (ADR 0220)`() {
         openViewerThenCover()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
         assertTrue(returnsToCard())
     }
 
     @Test fun `the card origin outlives the Viewer's closing hold and ends with it (ADR 0220)`() {
         openViewerThenCover()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
         val viewer = compose.runOnIdle { checkNotNull(viewerEntry()).also { viewerReturn.begin(post, it) } }
         compose.mainClock.autoAdvance = false
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.mainClock.advanceTimeBy(HALF_HOLD_MS)
         compose.runOnIdle { assertTrue(viewerReturn.request != null) }
         compose.mainClock.autoAdvance = true
@@ -72,11 +71,11 @@ class ViewerReturnOriginLifetimeTest {
 
     @Test fun `a Viewer leaving the back stack never takes a newer Viewer's card (ADR 0220)`() {
         openViewerThenCover()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
         compose.runOnIdle { viewerReturn.begin(post, viewerEntry()) }
         compose.mainClock.autoAdvance = false
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.mainClock.advanceTimeBy(HALF_HOLD_MS)
         compose.runOnIdle { openViewer(nextPost) }
         compose.mainClock.autoAdvance = true
@@ -89,9 +88,9 @@ class ViewerReturnOriginLifetimeTest {
         compose.runOnIdle { openViewer(nextPost, grid = "creator") }
         compose.waitForIdle()
         compose.runOnIdle { viewerReturn.begin(nextPost, viewerEntry()) }
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
         compose.runOnIdle {
             viewerReturn.begin(post, viewerEntry())
@@ -105,10 +104,10 @@ class ViewerReturnOriginLifetimeTest {
         compose.waitForIdle()
         compose.runOnIdle { viewerReturn.begin(nextPost, viewerEntry()) }
         compose.mainClock.autoAdvance = false
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.mainClock.advanceTimeBy(HALF_HOLD_MS)
         compose.runOnIdle {
-            navigation.popBackStack()
+            navigation.pop()
             viewerReturn.begin(post, viewerEntry())
         }
         compose.mainClock.autoAdvance = true
@@ -120,9 +119,9 @@ class ViewerReturnOriginLifetimeTest {
         openViewerThenCover()
         compose.runOnIdle { openTrail() }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
         assertTrue(returnsToCard())
     }
@@ -134,7 +133,7 @@ class ViewerReturnOriginLifetimeTest {
         val reused = compose.runOnIdle {
             viewerEntry().also {
                 viewerReturn.launching(listOf(sharedPost), navigation.viewerLaunchTarget(singleTop = true))
-                navigation.navigate(AppRoute.Viewer) { launchSingleTop = true }
+                navigation.push(AppScreen.Viewer, reuseTop = true)
             }
         }
         compose.waitForIdle()
@@ -143,9 +142,9 @@ class ViewerReturnOriginLifetimeTest {
             viewerReturn.begin(sharedPost, viewerEntry())
             assertNull(viewerReturn.request)
         }
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         compose.waitForIdle()
         compose.runOnIdle {
             viewerReturn.begin(post, viewerEntry())
@@ -155,38 +154,34 @@ class ViewerReturnOriginLifetimeTest {
 
     @Test fun `a covered Viewer removed from the back stack lets its card go (ADR 0220)`() {
         openViewerThenCover()
-        val viewer = compose.runOnIdle { navigation.getBackStackEntry(AppRoute.Viewer).id }
-        compose.runOnIdle { navigation.popBackStack(AppRoute.Home, inclusive = false) }
+        val viewer = compose.runOnIdle { navigation.entries.last { it.screen == AppScreen.Viewer }.id }
+        compose.runOnIdle { navigation.popToHome() }
         compose.waitForIdle()
         assertFalse(returnsToCard(entry = viewer))
     }
 
     private fun openViewerThenCover() {
         compose.setContent {
-            navigation = rememberNavController()
             CompositionLocalProvider(LocalViewerReturnTransition provides viewerReturn) {
-                TheoriaScreenHost(navigation, AppRoute.Home) {
-                    opaqueScreen(AppRoute.Home) { Box(Modifier.fillMaxSize()) }
-                    composable(AppRoute.Viewer) { entry ->
-                        if (!rememberViewerLevel(navigation, entry, trailSession).isFork) ViewerReturnOriginLifetime(entry.id)
-                        ViewerReturnLifetime(this) { navigation.currentDestination?.route != AppRoute.Viewer }
-                        Box(Modifier.fillMaxSize())
+                TestScreenHost(navigation) { entry ->
+                    if (entry.screen == AppScreen.Viewer && !rememberViewerLevel(navigation, entry, trailSession).isFork) {
+                        ViewerReturnOriginLifetime(entry.id)
                     }
-                    opaqueScreen(AppRoute.Settings) { Box(Modifier.fillMaxSize()) }
+                    Box(Modifier.fillMaxSize())
                 }
             }
         }
         compose.waitForIdle()
         compose.runOnIdle { openViewer(post) }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.navigate(AppRoute.Settings) }
+        compose.runOnIdle { navigation.push(AppScreen.Settings) }
         compose.waitForIdle()
     }
 
     private fun openViewer(tapped: PostId, grid: String = "feed") {
         viewerReturn.openedFrom(gridId = grid, post = tapped)
         viewerReturn.launching(listOf(tapped), ViewerLaunchTarget.NewRoot)
-        navigation.navigate(AppRoute.Viewer)
+        navigation.push(AppScreen.Viewer)
     }
 
     private fun openTrail() {
@@ -194,10 +189,10 @@ class ViewerReturnOriginLifetimeTest {
         ViewModelProvider(compose.activity)[TrailHandoffViewModel::class.java].hand(TRAIL_SESSION, TrailLevel("cat", "tag:cat", feed))
         trailSession = TRAIL_SESSION
         viewerReturn.launching(listOf(nextPost), ViewerLaunchTarget.NewRoot)
-        navigation.navigate(AppRoute.Viewer)
+        navigation.push(AppScreen.Viewer)
     }
 
-    private fun viewerEntry(): String? = navigation.currentBackStackEntry?.id
+    private fun viewerEntry(): String? = navigation.current.id
 
     private fun returnsToCard(tapped: PostId = post, entry: String? = viewerEntry()): Boolean = compose.runOnIdle {
         viewerReturn.begin(tapped, entry)

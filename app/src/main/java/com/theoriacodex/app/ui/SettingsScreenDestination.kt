@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,7 +19,6 @@ import com.theoriacodex.app.settings.rememberPictureTagsEntry
 import com.theoriacodex.app.settings.rememberSettingsBackupEntry
 import com.theoriacodex.app.settings.sites.rememberCustomSitesEntry
 import com.theoriacodex.app.ui.routes.SettingsDestinationStateBoundary
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsScreenDestination(shell: TheoriaShell) {
@@ -54,7 +54,7 @@ internal fun SettingsScreenDestination(shell: TheoriaShell) {
             },
             storageTools = { LibraryTransferSettings(shell.transfers) },
             appLock = { AppLockRow() },
-            onClose = { shell.navController.popBackStack() },
+            onClose = { shell.backStack.pop() },
             closesFrom = entryPage,
         ),
     )
@@ -70,8 +70,5 @@ internal fun TheoriaShell.openSettings(
 }
 
 internal fun TheoriaShell.showSettingsRoute() {
-    scope.launch {
-        awaitNavGraph()
-        if (navigation.currentRoute != AppRoute.Settings) navController.navigate(AppRoute.Settings)
-    }
+    if (backStack.current.screen != AppScreen.Settings) backStack.push(AppScreen.Settings)
 }

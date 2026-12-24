@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.testing.TestScreenHost
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
 import android.app.Application
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -27,8 +30,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.rememberNavController
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -100,7 +101,7 @@ class AdaptiveNavigationTest {
         compose.runOnIdle { dispatcher.dispatchOnBackCancelled() }
         compose.mainClock.advanceTimeBy(1_000)
         assertEquals(leaving, compose.onNodeWithTag("settings").fetchSemanticsNode().size)
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         repeat(20) {
             compose.mainClock.advanceTimeByFrame()
             compose.onAllNodesWithTag("settings").fetchSemanticsNodes().forEach { assertEquals(leaving, it.size) }
@@ -111,29 +112,26 @@ class AdaptiveNavigationTest {
         assertEquals(compose.onNodeWithTag("home-screen").fetchSemanticsNode().size, leaving)
     }
 
-    private fun openSettingsOverHome(width: Float): NavHostController {
-        lateinit var navigation: NavHostController
+    private fun openSettingsOverHome(width: Float): AppBackStack {
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
             MaterialTheme {
                 TheoriaAdaptiveScaffold(remember { SnackbarHostState() }) { modifier ->
                     Box(modifier.testTag("shell")) {
-                        TheoriaScreenHost(navigation, AppRoute.Home, Modifier.fillMaxSize()) {
-                            opaqueScreen(AppRoute.Home, reachesBottomEdge = true) {
-                                Box(Modifier.fillMaxSize().testTag("home-screen")) {
-                                    TheoriaNavigationChrome(0, 64.dp, 24.dp, WindowInsets(0), TopLevelDestination.entries, {}, windowWidthDp = width) {
-                                        Box(it.testTag("home"))
-                                    }
+                        TestScreenHost(navigation, Modifier.fillMaxSize()) { entry ->
+                            if (entry.screen == AppScreen.Settings) return@TestScreenHost Box(Modifier.fillMaxSize().testTag("settings"))
+                            Box(Modifier.fillMaxSize().testTag("home-screen")) {
+                                TheoriaNavigationChrome(0, 64.dp, 24.dp, WindowInsets(0), TopLevelDestination.entries, {}, windowWidthDp = width) {
+                                    Box(it.testTag("home"))
                                 }
                             }
-                            opaqueScreen(AppRoute.Settings) { Box(Modifier.fillMaxSize().testTag("settings")) }
                         }
                     }
                 }
             }
         }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.navigate(AppRoute.Settings) }
+        compose.runOnIdle { navigation.push(AppScreen.Settings) }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         return navigation

@@ -201,7 +201,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - GIF frames render on a lane per decoded GIF; scrub previews are driven from the main thread.
 - `ViewerVideoPositionStore` sits in the ViewModel store, so a level covered by a fork resumes its videos.
 - `ViewerQueue` lives in the app container for the app run; `ViewerSessionLevels` lives as long as the process.
-- `ViewerCoveredLifecycle` caps a covered level at created; a destroyed host always wins.
+- A covered level is capped at created; a destroyed host always wins. [0350](../adr/0350-app-owned-back-stack.md)
 
 ## Saved data
 
@@ -242,7 +242,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
-  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`, `ViewerSharpLayer`, `ViewerSharpWindows`
+  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerSharpLayer`, `ViewerSharpWindows`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
   `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
   `launchViewer`

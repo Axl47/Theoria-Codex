@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Looper
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +20,7 @@ import com.theoriacodex.app.applock.AppLockViewModel
 import com.theoriacodex.app.testing.SteppedDispatcher
 import androidx.lifecycle.Lifecycle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,7 +40,7 @@ class NavigationHostTest {
     private val io = SteppedDispatcher()
     private lateinit var lock: AppLockViewModel
 
-    @Test fun `lock keeps every screen, its state and its scroll position`() {
+    @Test fun `lock keeps every screen, its state and its scroll position (ADR 0350)`() {
         showLocked()
         val home = host.currentId
         scroll(home, 40)
@@ -57,7 +60,7 @@ class NavigationHostTest {
         assertEquals(40, screens.lists.getValue(home).firstVisibleItemIndex)
     }
 
-    @Test fun `going back and locking in one frame still releases the closed screen`() {
+    @Test fun `going back and locking in one frame still releases the closed screen (ADR 0350)`() {
         showLocked()
         step { host.open(Kind.SETTINGS) }
         val settings = host.currentId
@@ -189,21 +192,50 @@ class NavigationHostTest {
         assertTrue(first in screens.cleared)
     }
 
-    @Test fun `opening a screen during a gesture leaves a correct list`() {
+    @Test fun `a screen opened during a gesture stays, whether the gesture is cancelled or completed (ADR 0350)`() {
         show()
-        step { host.open(Kind.SETTINGS) }
+        listOf(Kind.SETTINGS, Kind.CODEX, Kind.VIEWER).forEach { from ->
+            listOf(true to true, false to true, false to false).forEach { (gestureDrawn, openedDrawn) ->
+                openedDuringGesture(from, gestureDrawn, openedDrawn) { dispatchOnBackCancelled() }
+                openedDuringGesture(from, gestureDrawn, openedDrawn) { onBackPressed() }
+            }
+        }
+    }
+
+    @Test fun `a second Back before a closed Codex redraws closes the screen under it (ADR 0350)`() {
+        show()
+        step { host.open(Kind.SEARCH) }
+        step { host.open(Kind.CODEX) }
+        step { repeat(2) { compose.activity.onBackPressedDispatcher.onBackPressed() } }
+        assertEquals(1 to Kind.HOME, host.depth to host.currentKind)
+    }
+
+    private fun openedDuringGesture(from: Kind, gestureDrawn: Boolean, openedDrawn: Boolean, end: OnBackPressedDispatcher.() -> Unit) {
+        step { if (from == Kind.VIEWER) screens.openViewer("a") else host.open(from) }
+        val below = host.currentId
+        val timing = "$from, gesture drawn: $gestureDrawn, opened screen drawn: $openedDrawn"
         compose.mainClock.autoAdvance = false
-        gesture(0.2f, 0.5f)
-        compose.waitForIdle()
-        assertEquals(2, screens.drawn.size)
-        compose.runOnUiThread { host.open(Kind.CREATOR) }
-        compose.mainClock.advanceTimeBy(50)
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        if (gestureDrawn) {
+            gesture(0.2f, 0.5f)
+            compose.waitForIdle()
+            assertEquals(if (from == Kind.SETTINGS) 2 else 1, screens.drawn.size)
+        }
+        compose.runOnUiThread {
+            if (!gestureDrawn) compose.activity.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT))
+            host.open(Kind.CREATOR)
+        }
+        if (openedDrawn) {
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(50)
+        }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.end() }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertEquals(3, host.depth)
-        assertEquals(Kind.CREATOR, host.currentKind)
+        assertEquals(timing, 3 to Kind.CREATOR, host.depth to host.currentKind)
         assertEquals(setOf(host.currentId), screens.drawn)
+        step { host.back() }
+        assertEquals(timing, below, host.currentId)
+        step { host.back() }
     }
 
     @Test fun `a completed gesture closes a screen once and keeps the one underneath`() {
@@ -244,7 +276,7 @@ class NavigationHostTest {
         assertEquals(opened.map { it.first }.reversed(), screens.cleared)
     }
 
-    @Test fun `a Viewer replaced in place shows the new post`() {
+    @Test fun `a Viewer replaced in place shows the new post (ADR 0350)`() {
         show()
         step { screens.openViewer("a") }
         val id = host.currentId
@@ -292,7 +324,7 @@ class NavigationHostTest {
         assertTrue("$closing", closing.any { it in 120..380 })
     }
 
-    @Test fun `a covered Viewer stops at once, and Home wakes only while a gesture previews it`() {
+    @Test fun `a covered Viewer stops at once, and Home wakes only while a gesture previews it (ADR 0350)`() {
         show()
         val home = host.currentId
         listOf(Kind.CREATOR, Kind.VIEWER, Kind.SEARCH).forEach { cover ->
@@ -311,13 +343,14 @@ class NavigationHostTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertEquals(setOf(host.currentId), screens.drawn)
-        assertEquals(Lifecycle.State.CREATED, screens.lifecycles.getValue(home).currentState)
+        assertFalse(screens.lifecycles.getValue(home).currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 
     private fun covering(label: String, open: () -> Unit) {
         compose.mainClock.autoAdvance = false
         screens.events.clear()
         compose.runOnUiThread(open)
+        Snapshot.sendApplyNotifications()
         val frames = mutableListOf<String>()
         repeat(40) { frame ->
             compose.mainClock.advanceTimeByFrame()

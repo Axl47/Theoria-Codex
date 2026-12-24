@@ -1,45 +1,36 @@
 package com.theoriacodex.app.ui.host
 
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.rememberNavController
-import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.TheoriaScreenHost
-import com.theoriacodex.app.ui.codexScreen
-import com.theoriacodex.app.ui.opaqueScreen
-import com.theoriacodex.app.ui.viewerScreen
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.rememberAppBackStack
 
-internal enum class Kind(val route: String) {
-    HOME(AppRoute.Home), SETTINGS(AppRoute.Settings), SEARCH(AppRoute.BranchSearch), CREATOR(AppRoute.CreatorProfile),
-    VIEWER(AppRoute.Viewer), CODEX(AppRoute.CodexDetail),
+internal enum class Kind(val screen: AppScreen) {
+    HOME(AppScreen.Home), SETTINGS(AppScreen.Settings), SEARCH(AppScreen.BranchSearch()), CREATOR(AppScreen.CreatorProfile),
+    VIEWER(AppScreen.Viewer), CODEX(AppScreen.CodexDetail("codex")),
 }
 
-internal class Shown(val kind: Kind, val id: String, val visibility: AnimatedVisibilityScope? = null)
+internal class Shown(val kind: Kind, val id: String)
 
 internal class NavigationTestHost {
-    private lateinit var navigation: NavHostController
-    val currentId get() = navigation.currentBackStackEntry!!.id
-    val currentKind get() = Kind.entries.first { it.route == navigation.currentDestination!!.route }
-    val depth get() = navigation.currentBackStack.value.size - 1
+    private lateinit var stack: AppBackStack
+    val currentId get() = stack.current.id
+    val currentKind get() = kindOf(stack.current.screen)
+    val depth get() = stack.entries.size
 
-    fun open(kind: Kind, singleTop: Boolean = false) =
-        navigation.navigate(if (kind == Kind.CODEX) AppRoute.codexDetail("codex") else kind.route) { launchSingleTop = singleTop }
+    fun open(kind: Kind, singleTop: Boolean = false) = stack.push(kind.screen, reuseTop = singleTop)
 
     fun back() {
-        navigation.popBackStack()
+        stack.pop()
     }
 
     @Composable
     fun Show(shared: SharedTransitionScope, content: @Composable (Shown) -> Unit) {
-        navigation = rememberNavController()
-        TheoriaScreenHost(navigation, AppRoute.Home) {
-            listOf(Kind.HOME, Kind.SETTINGS, Kind.SEARCH, Kind.CREATOR).forEach { kind ->
-                opaqueScreen(kind.route) { content(Shown(kind, it.id, this)) }
-            }
-            codexScreen(navigation, shared) { entry, _ -> content(Shown(Kind.CODEX, entry.id)) }
-            viewerScreen(navigation) { content(Shown(Kind.VIEWER, it.id)) }
-        }
+        stack = rememberAppBackStack()
+        TheoriaScreenHost(stack, shared) { entry -> content(Shown(kindOf(entry.screen), entry.id)) }
     }
+
+    private fun kindOf(screen: AppScreen) = Kind.entries.first { it.screen == screen }
 }
