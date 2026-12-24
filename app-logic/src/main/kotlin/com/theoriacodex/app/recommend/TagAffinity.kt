@@ -1,6 +1,7 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
@@ -10,6 +11,7 @@ import com.theoriacodex.data.repository.SavedSearchRepository
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.searchedTagTotals
+import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -340,16 +342,13 @@ fun shareTagAffinityInputs(
             .distinctUntilChanged()
         val savedTags = settings.observeSettings()
             .map { it.favoriteTagsByProfile[profileId].orEmpty().flatMap { entry -> entry.tags } }.distinctUntilChanged()
-        val library = codex.observeCodices().map { codices ->
-            codices.mapNotNullTo(mutableSetOf()) { entry -> entry.codexId.takeIf { id -> ProfileLibraryIds.belongsTo(id, profileId) } }
-        }.distinctUntilChanged().flatMapLatest { ids ->
-            combine(codex.observeLibraryPosts(ids), codex.observeLibrarySaveDates(ids)) { posts, saveDates ->
-                posts.filter { it.id in saveDates } to saveDates
-            }
-        }
-        val kept = combine(savedTags, likes.observeLikes(profileId), library, savedSearches.observeSavedSearches()) {
-                tags, liked, (posts, saveDates), searches ->
-            keptTagEvidence(liked, posts, tags, searches, saveDates)
+        val library = codex.observeCodices()
+            .map { codices -> ProfileLibraryIds.libraryScope(profileId, codices.map(Codex::codexId)) }
+            .distinctUntilChanged()
+            .flatMapLatest(codex::observeLibrarySnapshot)
+            .map { snapshot -> snapshot.posts to likes.observeLikes(profileId).first().filter { it.postId in snapshot.likes } }
+        val kept = combine(savedTags, library, savedSearches.observeSavedSearches()) { tags, (posts, liked), searches ->
+            keptTagEvidence(liked, posts.map(LibraryPost::post), tags, searches, posts.associate { it.post.id to it.lastSavedAtEpochMs })
         }.distinctUntilChanged()
         val dated = combine(kept, predicted) { evidence, index -> evidence.datedAt(clock(), index) }
         combine(dated, watched) { keptTags, statistics -> profileId to keptTags.withStatistics(statistics) }

@@ -220,8 +220,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`, `TheoriaShellEffects.kt`, `SearchScope.kt`:
   `TheoriaShell`, `TheoriaShell.awaitNavGraph`, `rememberTheoriaShell`, `ShellOwners`, `RouteOwners`, `SearchScope`,
   `HomeNavigation.showTab`, `HomeNavigation.goToTab`, `ShellStartupEffects`, `ShellIncomingUriEffects`
-- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `TheoriaNavDestinations.kt`: `TheoriaScreenHost`,
-  `opaqueScreen`, `tabTap`, `theoriaDestinations`
+- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `NavigationMoves.kt`, `TheoriaNavDestinations.kt`:
+  `TheoriaScreenHost`, `opaqueScreen`, `tabTap`, `returnHome`, `closeViewers`, `theoriaDestinations`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAdaptiveScaffold.kt`, `TheoriaHomeDestinations.kt`,
   `TheoriaViewerLaunch.kt`: `TheoriaNavigationChrome`, `screenBottomInsets`, `HomePager`, `launchViewer`
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/LaunchContent.kt`: `ReportsLaunchContent`, `ReportLaunchContent`

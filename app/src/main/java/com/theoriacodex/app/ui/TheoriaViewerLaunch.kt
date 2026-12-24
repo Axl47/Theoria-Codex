@@ -203,9 +203,7 @@ internal suspend fun TheoriaShell.openViewerSession(
     if (navigation.currentRoute == AppRoute.Viewer) {
         routes.viewer.current?.clearSession(retainPresentation = true)
         viewerSessions.clear()
-        do {
-            val popped = navController.popBackStack()
-        } while (popped && navController.currentDestination?.route == AppRoute.Viewer)
+        navController.closeViewers()
     }
     val selected = startIndex.coerceIn(0, posts.lastIndex.coerceAtLeast(0))
     val session = ViewerSession(
