@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -49,6 +50,12 @@ abstract class SeriesJourneyFixture : AppJourneyFixture() {
         waitFor("the series page lists ${FixtureSeries.EPISODE_NAME}") { row.isDisplayed() }
         activate(row)
         awaitViewer()
+    }
+
+    protected fun mediaAction(label: String) {
+        val media = compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).fetchSemanticsNode()
+        val action = media.config.getOrNull(SemanticsActions.CustomActions).orEmpty().firstOrNull { it.label == label } ?: return
+        compose.runOnUiThread { action.action() }
     }
 
     protected fun timelineFraction(): Float? = compose.onAllNodes(

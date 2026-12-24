@@ -8,6 +8,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.fixtures.series.FixtureSeries
 import kotlinx.coroutines.CompletableDeferred
@@ -22,6 +23,8 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
     @After fun answerLookups() {
         lookup.complete(Unit)
         FixtureSeries.episodeLookup = null
+        FixtureSeries.animeSourceDown = false
+        FixtureSeries.animeInSeasons = false
     }
 
     @Test
@@ -47,6 +50,41 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
         assertLoadsBlackUnderASpinner("continued after a restart")
     }
 
+    @Test
+    fun theNextAndPreviousEpisodeAndAnActivityRebuiltWhileLoadingNeverShowTheCover_adr_0181() {
+        FixtureSeries.animeInSeasons = true
+        giveTheAnimeARedCover()
+        holdLookups()
+        launch()
+        openFixtureEpisode()
+        waitFor("the first lookup is held") { spinner.isDisplayed() }
+        scenario.recreate()
+        awaitViewer()
+        assertLoadsBlackUnderASpinner("rebuilt while it loaded")
+
+        listOf("Next episode", "Previous episode").forEach { step ->
+            mediaAction("Show controls")
+            activate(compose.onNodeWithContentDescription(step))
+            repeat(HELD_LOOKS) { assertNoCover("reached with $step") }
+            awaitPlaying("reached with $step")
+        }
+    }
+
+    @Test
+    fun aDownloadedEpisodeNeverShowsItsCover_adr_0181() {
+        giveTheAnimeARedCover()
+        launch()
+        val downloads = checkNotNull(container.series).downloads
+        io {
+            downloads.download(FixtureSeries.anime.id, listOf(FixtureSeries.episode.address))
+            check(downloads.drain(automatic = false).downloaded == 1) { "The episode did not download" }
+        }
+        FixtureSeries.animeSourceDown = true
+        openFixtureEpisode()
+        waitFor("the series page leaves the screen") { coverShare() < SHOWN }
+        awaitPlaying("opened from its download")
+    }
+
     private fun assertLoadsBlackUnderASpinner(how: String) {
         waitFor("the episode $how spins while its address is looked up") { spinner.isDisplayed() }
         waitFor("the series page leaves the screen") { coverShare() < SHOWN }
@@ -55,10 +93,12 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
             assertNoCover(how)
         }
         lookup.complete(Unit)
-        waitFor("the episode $how plays", timeoutMillis = 30_000) {
-            assertNoCover(how)
-            videoShare() > PLAYING && !spinner.isDisplayed()
-        }
+        awaitPlaying(how)
+    }
+
+    private fun awaitPlaying(how: String) = waitFor("the episode $how plays", timeoutMillis = 30_000) {
+        assertNoCover(how)
+        videoShare() > PLAYING && !spinner.isDisplayed()
     }
 
     private fun assertNoCover(how: String) = assertTrue("the episode $how shows its cover while it loads", coverShare() < SHOWN)
@@ -76,7 +116,8 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
 
     private fun giveTheAnimeARedCover() = io {
         checkNotNull(container.series).repository.store(
-            FixtureSeries.anime.copy(coverUrl = solidPoster("episode-cover", Color.RED).url), listOf(FixtureSeries.episode),
+            FixtureSeries.anime.copy(coverUrl = solidPoster("episode-cover", Color.RED).url),
+            if (FixtureSeries.animeInSeasons) FixtureSeries.seasonEpisodes else listOf(FixtureSeries.episode),
         )
     }
 
