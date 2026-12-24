@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added

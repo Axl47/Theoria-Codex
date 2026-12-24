@@ -88,6 +88,12 @@ internal class CellUiRestoreRepository(private val cell: StateCell<PersistedUiRe
         mutateState { current -> current.copy(leftUnfiled = transform(current.leftUnfiled)) }
     }
 
+    override fun observeInboxSectionsOpen(): Flow<Map<String, Boolean>> = observe { it.inboxSectionsOpen }
+
+    override suspend fun setInboxSectionOpen(section: String, open: Boolean) {
+        mutateState { current -> current.copy(inboxSectionsOpen = current.inboxSectionsOpen + (section to open)) }
+    }
+
     private fun <T> observe(part: (PersistedUiRestoreState) -> T): Flow<T> = cell.data.map(part).distinctUntilChanged()
 
     private suspend fun mutateState(transform: (PersistedUiRestoreState) -> PersistedUiRestoreState) {

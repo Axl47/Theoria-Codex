@@ -638,7 +638,7 @@ data class SearchAnimationFilterRestoreState(
     @SerialName("durationMaxBucket") val durationMaxBucket: Int = 25,
 )
 
-interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore {
+interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore, InboxSectionStore {
     suspend fun setLastTab(route: String)
     suspend fun getLastTab(): String?
 
@@ -664,6 +664,11 @@ interface InProgressHiddenStore {
 interface LeftUnfiledStore {
     fun observeLeftUnfiled(): Flow<Set<String>>
     suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>)
+}
+
+interface InboxSectionStore {
+    fun observeInboxSectionsOpen(): Flow<Map<String, Boolean>>
+    suspend fun setInboxSectionOpen(section: String, open: Boolean)
 }
 
 interface SwitchSourceSkips {

@@ -117,6 +117,9 @@ class DataStoreRepositoryContractsTest(
         repository.updateLeftUnfiled { it + "a" + "b" }
         repository.updateLeftUnfiled { it - "a" }
         assertEquals(setOf("b"), repository.observeLeftUnfiled().first())
+        repository.setInboxSectionOpen("ANIME", false)
+        repository.setInboxSectionOpen("SKIPPED", true)
+        assertEquals(mapOf("ANIME" to false, "SKIPPED" to true), repository.observeInboxSectionsOpen().first())
     }
 
     @Test

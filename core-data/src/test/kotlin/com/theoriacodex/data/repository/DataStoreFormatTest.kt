@@ -107,6 +107,9 @@ class DataStoreFormatTest {
             golden("ui-restore-left-unfiled.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(leftUnfiled = listOf("system_likes_codex/PIXIV:1")),
             ),
+            golden("ui-restore-inbox-sections.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(inboxSectionsOpen = mapOf("ANIME" to false)),
+            ),
             golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
             ),

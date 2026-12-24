@@ -143,6 +143,7 @@ internal fun normalizeUiRestoreState(state: PersistedUiRestoreState): PersistedU
         unitAlerts = state.unitAlerts,
         inProgressHidden = state.inProgressHidden.entries.toList().takeLast(MAX_IN_PROGRESS_HIDDEN).associate { it.key to it.value },
         leftUnfiled = state.leftUnfiled.toList().takeLast(MAX_LEFT_UNFILED).toCollection(LinkedHashSet()),
+        inboxSectionsOpen = state.inboxSectionsOpen,
     )
 }
 
