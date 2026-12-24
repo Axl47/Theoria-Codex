@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.testing.TestScreenHost
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,9 +20,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.codex.CodexListScreen
 import com.theoriacodex.app.fixtures.JourneyAppContainer
@@ -124,12 +124,12 @@ class CodexLibraryScrollReturnTest {
         data: com.theoriacodex.app.di.DataDependencies,
         graph: JourneyAppContainer,
     ) {
+        val navigation = AppBackStack()
         restoration.setContent {
             MaterialTheme {
                 if (show.value) {
-                    val navigation = rememberNavController()
-                    NavHost(navigation, startDestination = "library") {
-                        composable("library") {
+                    TestScreenHost(navigation) {
+                        if (it.screen == AppScreen.Home) {
                             CodexDestinationStateBoundary(data, graph.sources) { state ->
                                 CodexListScreen(
                                     codices = state.visibleCodices,
@@ -137,7 +137,7 @@ class CodexLibraryScrollReturnTest {
                                     codexCoverCandidates = state.coverCandidates,
                                     observeActionOptions = state.observeActionOptions,
                                     likesCodexId = "system_likes_codex",
-                                    onOpenCodex = { navigation.navigate("detail") },
+                                    onOpenCodex = { navigation.push(AppScreen.CodexDetail("codex")) },
                                     onImportCodex = {},
                                     onDownloadCodex = {},
                                     onShareCodex = {},
@@ -150,9 +150,8 @@ class CodexLibraryScrollReturnTest {
                                     onCleanCodex = { _, _ -> },
                                 )
                             }
-                        }
-                        composable("detail") {
-                            TextButton(onClick = { navigation.popBackStack() }) { Text("Return to library") }
+                        } else {
+                            TextButton(onClick = { navigation.pop() }) { Text("Return to library") }
                         }
                     }
                 }

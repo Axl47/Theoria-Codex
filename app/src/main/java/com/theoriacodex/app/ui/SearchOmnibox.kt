@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -52,7 +53,7 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
                     codex.name,
                     detail = collection.itemCounts[codex.codexId]?.let(::codexPostCount),
                     cover = collection.coverCandidates[codex.codexId].orEmpty(),
-                ) { shell.navController.navigate(AppRoute.codexDetail(codex.codexId)) }
+                ) { shell.backStack.push(AppScreen.CodexDetail(codex.codexId)) }
             }
             addAll(series)
             val followed = state.settings.followedCreators.map { it.creator }
@@ -101,7 +102,7 @@ private fun rememberFollowedSeriesEntries(shell: TheoriaShell): List<OmniboxEntr
     }
     return remember(shell, followed, names) {
         followedSeriesEntries(followed.map(FollowedSeries::series), names, dependencies.covers) { id ->
-            shell.navController.navigate(AppRoute.series(id))
+            shell.backStack.push(AppScreen.Series(id))
         }
     }
 }

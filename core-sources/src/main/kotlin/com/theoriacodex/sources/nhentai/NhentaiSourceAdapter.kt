@@ -208,7 +208,6 @@ class NhentaiSourceAdapter(
         }
         collectNhentaiTagSuggestions(
             galleries = detailedGalleries.filterNotNull(),
-            prefix = null,
             limit = limit,
         )
     }

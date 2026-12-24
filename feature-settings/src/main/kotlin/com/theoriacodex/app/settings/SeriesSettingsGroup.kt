@@ -35,6 +35,7 @@ internal fun SeriesSettingsGroup(
     state: SettingsUiState,
     showSeries: Boolean,
     onAction: (SettingsAction) -> Unit,
+    onChooseInterval: () -> Unit,
 ) {
     SettingsGroup(if (showSeries) "Series & updates" else "Updates") {
         val interval = state.settings.seriesUpdateInterval
@@ -43,7 +44,7 @@ internal fun SeriesSettingsGroup(
             SettingChoices.SeriesUpdates.title, icon = Icons.Default.Notifications,
             value = if (silenced) NOTIFICATIONS_OFF else seriesUpdateIntervalLabel(interval),
             target = SettingsTarget.CHOICE,
-            onClick = { onAction(SettingsAction.OpenPage(SettingsPage.HOME, SettingsSheet.SERIES_UPDATES)) },
+            onClick = onChooseInterval,
         )
         SettingsRowDivider()
         PreferenceSwitch(SettingToggles.CheckUpdatesOnWifiOnly, state, onAction)

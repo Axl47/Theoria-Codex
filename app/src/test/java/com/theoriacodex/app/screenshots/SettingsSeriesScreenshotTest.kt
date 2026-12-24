@@ -37,7 +37,7 @@ class SettingsSeriesScreenshotTest {
                         state = SettingsUiState(), onAction = {},
                         host = SettingsHost(
                             series = SettingsSeriesEntry({}, ExtensionAlerts(missing = 3, updates = 2)),
-                            sites = SettingsSitesEntry("") { _, _ -> },
+                            sites = SettingsSitesEntry("") {},
                         ),
                     )
                 }

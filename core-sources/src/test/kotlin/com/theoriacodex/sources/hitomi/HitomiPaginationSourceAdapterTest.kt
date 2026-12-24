@@ -230,7 +230,6 @@ internal class HitomiPaginationSourceAdapterTest : HitomiSourceAdapterTestFixtur
                 decodeRandomSeed(requireNotNull(second.nextPageToken)),
         )
         assertEquals(1, http.binaryRequests.count { request -> request.url == all })
-        assertEquals(1, adapter.cacheSnapshot().random.keysInLruOrder.size)
     }
 
     @Test

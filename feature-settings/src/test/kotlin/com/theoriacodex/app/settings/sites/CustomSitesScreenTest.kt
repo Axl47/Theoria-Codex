@@ -1,5 +1,8 @@
 package com.theoriacodex.app.settings.sites
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,7 +46,15 @@ class CustomSitesScreenTest {
         val accounts = BuiltInAccounts(summary = { null }, controls = accountControls)
         compose.setContent {
             val state by owner.state.collectAsStateWithLifecycle()
-            MaterialTheme { CustomSitesScreen(state, accounts, owner::onAction, onBack = {}) }
+            var builtIn by remember { mutableStateOf<SourceKey?>(null) }
+            val open = builtIn
+            MaterialTheme {
+                when {
+                    state.form != null -> SiteFormScreen(state, owner::onAction)
+                    open != null -> BuiltInSiteScreen(state, open, accounts, owner::onAction, onBack = { builtIn = null })
+                    else -> CustomSitesScreen(state, accounts, owner::onAction, onOpenBuiltIn = { builtIn = it }, onBack = {})
+                }
+            }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -7,7 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.LibraryRead
 import com.theoriacodex.app.codex.codexLoad
@@ -45,7 +46,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @Composable
-internal fun SmartCodexDestination(shell: TheoriaShell, entry: NavBackStackEntry, codexId: String) {
+internal fun SmartCodexDestination(shell: TheoriaShell, entry: BackStackEntry, codexId: String) {
     val profileId = ProfileLibraryIds.ownerOf(codexId)
     val settings = shell.data.settingsRepository
     val gate = viewModel(key = "library-access-$profileId") { LibraryAccessViewModel(profileId, settings.observeSettings()) }
@@ -54,7 +55,7 @@ internal fun SmartCodexDestination(shell: TheoriaShell, entry: NavBackStackEntry
 }
 
 @Composable
-private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, codexId: String, profileId: String, resolveDurations: Boolean) {
+private fun SmartCodexContent(shell: TheoriaShell, entry: BackStackEntry, codexId: String, profileId: String, resolveDurations: Boolean) {
     val fabContext = codexFeedFabContext(codexId)
     val view = shell.feedFabRestoreRegistry.state(fabContext) ?: return
     val sortMode = librarySort(view)
@@ -96,7 +97,7 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
             shell.transfers.showDownloads = true
         },
         onGoToSearch = { shell.showSearch() },
-        onBack = { shell.navController.popBackStack() },
+        onBack = { shell.backStack.pop() },
         fabRestoreState = view.withSmartRule(rule),
         onFabRestoreStateChange = { updated ->
             rule?.let { current -> updated.smartFilterEdits(current).forEach(onEdit) }
@@ -118,12 +119,12 @@ internal fun rememberSmartCodexEntries(shell: TheoriaShell, profileId: String, o
     val latestView by rememberUpdatedState(view)
     return remember(shell, profileId, offerSave, ready) {
         SmartCodexEntries(offerSave, ready) { rule, name ->
-            val origin = shell.navController.currentBackStackEntry
+            val origin = shell.backStack.current
             shell.scope.launch {
                 val created = runCatchingPreservingCancellation { shell.data.codexRepository.createSmartCodex(profileId, name, rule) }.getOrNull()
                     ?: return@launch shell.toast("Could not create Smart Codex")
                 shell.feedFabRestoreRegistry.update(codexFeedFabContext(created.codexId), latestView.smartViewState())
-                if (shell.navController.currentBackStackEntry == origin) shell.navController.navigate(AppRoute.codexDetail(created.codexId))
+                if (shell.backStack.current == origin) shell.backStack.push(AppScreen.CodexDetail(created.codexId))
             }
         }
     }

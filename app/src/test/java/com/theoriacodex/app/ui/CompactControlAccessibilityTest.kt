@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import org.junit.Assert.assertEquals
+import com.theoriacodex.app.settings.SettingsHost
+import com.theoriacodex.app.settings.SettingsLink
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
@@ -28,7 +31,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.search.SearchResultCard
-import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsPage
 import com.theoriacodex.app.settings.SettingsScreen
 import com.theoriacodex.app.settings.SettingsUiState
@@ -108,11 +110,11 @@ class CompactControlAccessibilityTest {
     }
 
     @Test
-    fun `settings rows expose button semantics, 48dp height, and route through owner actions`() {
-        var received: SettingsAction? = null
+    fun `settings rows expose button semantics, 48dp height, and open their page`() {
+        var opened: SettingsLink? = null
         compose.setContent {
             MaterialTheme {
-                SettingsScreen(state = SettingsUiState(), onAction = { received = it })
+                SettingsScreen(state = SettingsUiState(), onAction = {}, host = SettingsHost(onOpen = { opened = it }))
             }
         }
 
@@ -122,7 +124,7 @@ class CompactControlAccessibilityTest {
         row.performClick()
 
         compose.runOnIdle {
-            assertTrue(received == SettingsAction.OpenPage(SettingsPage.STORAGE))
+            assertEquals(SettingsLink(SettingsPage.STORAGE), opened)
         }
     }
 
@@ -133,7 +135,6 @@ class CompactControlAccessibilityTest {
             MaterialTheme {
                 SettingsScreen(
                     state = SettingsUiState(
-                        page = SettingsPage.STORAGE,
                         recoveredStores = listOf(
                             CorruptionRecovery(
                                 reason = "query_store.json contains malformed JSON",
@@ -146,6 +147,7 @@ class CompactControlAccessibilityTest {
                         ),
                     ),
                     onAction = {},
+                    link = SettingsLink(SettingsPage.STORAGE),
                 )
             }
         }

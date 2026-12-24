@@ -51,7 +51,9 @@ import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.domain.source.SiteCredentials
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -67,6 +69,7 @@ class ReleaseDataAcceptanceActivity : ComponentActivity() {
             verifyCredentials(applicationContext, token, phase)
             verifyRoomPayloads(applicationContext, "release-contract-$token.db", phase)
             verifyRecordFiles(applicationContext, token, phase)
+            withContext(Dispatchers.Main) { verifySavedScreens() }
         }
     }
 }

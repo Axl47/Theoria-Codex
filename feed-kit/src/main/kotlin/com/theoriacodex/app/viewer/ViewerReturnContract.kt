@@ -149,6 +149,9 @@ class ViewerReturnTransition {
         pending = null
     }
 
+    fun openingFor(entryId: String?): ViewerReturnOrigin? =
+        origin?.takeIf { openingBounds != null && (entryId == null || adopted[entryId] === it) }
+
     fun finishOpening(opened: ViewerReturnOrigin?) {
         if (opened === origin) openingBounds = null
     }
