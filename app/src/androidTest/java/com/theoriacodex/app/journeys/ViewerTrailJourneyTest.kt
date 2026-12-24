@@ -14,7 +14,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -189,7 +189,7 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
             scenario.onActivity { shown = it.resources.configuration.orientation }
             shown == Configuration.ORIENTATION_LANDSCAPE
         }
-        compose.onNodeWithTag("viewer-trail-row").performScrollToKey("add")
+        compose.onNodeWithTag("viewer-trail-add").performScrollTo()
         activate(compose.onNodeWithContentDescription("Add tag"))
         compose.onNodeWithTag("trail-tag-field").performTextInput("a_long")
         waitFor("every matching tag is on screen at once") { ROW_FILLERS.all { compose.onNodeWithTag("trail-tag-suggestion-$it").isDisplayed() } }
@@ -207,7 +207,7 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
     }
 
     private fun addTag(typed: String, tag: String) {
-        compose.onNodeWithTag("viewer-trail-row").performScrollToKey("add")
+        compose.onNodeWithTag("viewer-trail-add").performScrollTo()
         activate(compose.onNodeWithContentDescription("Add tag"))
         compose.onNodeWithTag("trail-tag-field").performTextInput(typed)
         activate(compose.onNodeWithTag("trail-tag-suggestion-$tag"))

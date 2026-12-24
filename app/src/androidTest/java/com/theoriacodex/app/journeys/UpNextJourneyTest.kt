@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,10 +34,52 @@ class UpNextJourneyTest : AppJourneyFixture() {
         click("Close Up next")
     }
 
-    private fun menu(index: Int, action: String) {
-        val card = compose.onNodeWithTag(searchCardTestTag(id(index)))
+    @Test
+    fun theViewerAndATrailOverItShareTheQueueThroughTheirChip_adr_0260() {
+        openRecentSearch(CHIP_SEARCH)
+        val queue = container.features.viewerQueue
+        posts.getValue(SourceKey.GELBOORU).takeLast(2).forEach(queue::add)
+        activate(card(0))
+        val opened = id(0).sourcePostId
+        chipReads("Up next · 2")
+        activate(chip())
+        waitFor("Up next is open") { sheetClose().isDisplayed() }
+        pressSystemBack()
+        waitFor("Back closes only the sheet") { !sheetClose().isDisplayed() && chip().isDisplayed() && selectedPost() == opened }
+
+        activate(compose.onNodeWithTag("viewer-trail-chip-tag:blue"))
+        waitFor("the trail opens", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-path").isDisplayed() }
+        chipReads("Up next · 2")
+        activate(chip())
+        click("Remove 1 of 2")
+        click("Remove 1 of 1")
+        waitFor("the queue is empty") { queue.entries.value.isEmpty() && compose.onNodeWithText("Nothing queued").isDisplayed() }
+        activate(compose.onNodeWithText("Undo"))
+        waitFor("Undo queues the last post again") { queue.entries.value.size == 1 }
+        click("Close Up next")
+        chipReads("Up next · 1")
+
+        activate(compose.onNodeWithContentDescription("Back"))
+        waitFor("Back returns to the first Viewer") { !compose.onNodeWithTag("viewer-trail-path").isDisplayed() && selectedPost() == opened }
+        chipReads("Up next · 1")
+        activate(compose.onNodeWithContentDescription("Open post ${posts.getValue(SourceKey.GELBOORU).last().id.sourcePostId}"))
+        waitFor("playing the last queued post takes the chip away") {
+            queue.entries.value.isEmpty() && !chip().isDisplayed() && compose.onNodeWithTag("viewer-trail-add").isDisplayed()
+        }
+    }
+
+    private fun chip() = compose.onNodeWithTag("viewer-up-next")
+
+    private fun chipReads(label: String) = waitFor("the chip reads $label") { chip().isDisplayed() && hasText(label).matches(chip().fetchSemanticsNode()) }
+
+    private fun sheetClose() = compose.onNodeWithContentDescription("Close Up next")
+
+    private fun card(index: Int) = compose.onNodeWithTag(searchCardTestTag(id(index))).also { card ->
         waitFor("result $index is displayed") { card.isDisplayed() }
-        longPress(card)
+    }
+
+    private fun menu(index: Int, action: String) {
+        longPress(card(index))
         activate(compose.onNodeWithText(action))
     }
 
@@ -50,5 +93,6 @@ class UpNextJourneyTest : AppJourneyFixture() {
 
     private companion object {
         const val RECENT_SEARCH = "journey:up-next"
+        const val CHIP_SEARCH = "journey:up-next-chip"
     }
 }

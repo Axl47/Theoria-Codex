@@ -79,7 +79,7 @@ class FeedLookaheadWindowsTest {
                 LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.width(360.dp).height(400.dp), grid) {
                     items(posts.size) { Box(Modifier.height(150.dp)) }
                 }
-                FeedLookaheadWindows(posts, grid) { window -> windows += window?.map { it.location.substringAfterLast('/') } }
+                FeedLookaheadWindows(posts, grid) { window -> windows += window?.map { checkNotNull(it.full?.url).substringAfterLast('/') } }
             }
         }
         compose.waitForIdle()

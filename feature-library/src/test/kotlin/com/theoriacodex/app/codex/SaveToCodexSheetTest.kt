@@ -4,24 +4,34 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAncestors
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.domain.model.Codex
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -54,6 +64,28 @@ class SaveToCodexSheetTest {
         compose.onNodeWithText("Main", substring = false).performClick()
         compose.onNodeWithText("Other").assertIsDisplayed()
         compose.onNodeWithContentDescription("Already in Codex").assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @Test fun `sideways the sheet keeps clear of a navigation bar on either side`() {
+        compose.setContent {
+            MaterialTheme {
+                SaveToCodexSheet(
+                    profiles = listOf(RecommendationProfile("main", "Main")), initialProfileId = "main",
+                    codicesByProfile = mapOf("main" to listOf(Codex("a", "Art", 0), Codex("b", "Birds", 0))),
+                    codexItemCounts = emptyMap(), codexCoverCandidates = emptyMap(),
+                    onCreateCodex = { _, _ -> }, onSelectCodex = {}, onDismiss = {},
+                )
+            }
+        }
+        fun turn(left: Int, right: Int) = compose.runOnIdle {
+            val bar = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(left, 0, right, 0)).build()
+            ViewCompat.dispatchApplyWindowInsets(ShadowDialog.getLatestDialog().window!!.decorView, bar)
+        }
+        turn(left = 48, right = 0)
+        assertTrue(compose.onNodeWithContentDescription("Close save menu").getUnclippedBoundsInRoot().left >= 48.dp)
+        turn(left = 0, right = 48)
+        assertTrue(compose.onNodeWithText("Birds").getUnclippedBoundsInRoot().right <= 843.dp)
     }
 
     @Config(qualifiers = "w411dp-h1000dp")

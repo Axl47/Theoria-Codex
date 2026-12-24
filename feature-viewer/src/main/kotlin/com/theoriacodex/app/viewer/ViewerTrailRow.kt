@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -11,16 +10,20 @@ import androidx.compose.runtime.setValue
 import com.theoriacodex.app.tags.TagActionMenu
 import com.theoriacodex.app.tags.TagChipAction
 import com.theoriacodex.app.tags.rememberSavedTagAction
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,7 +60,7 @@ internal fun ViewerTrailRow(
     creatorBrowsing: CreatorBrowsing,
     forks: ViewerTrailForks,
     onInteraction: () -> Unit,
-    modifier: Modifier = Modifier,
+    upNext: @Composable RowScope.() -> Unit = {},
 ) {
     val opener = LocalTrailOpener.current
     val similarSupported = similarTrailAvailable(post.id.source)
@@ -69,26 +72,26 @@ internal fun ViewerTrailRow(
     val active = forks.busy ?: forks.failed
     val shown = if (active == null || chips.any { it.key == active.key }) chips else listOf(active) + chips
     val canAdd = opener != TrailOpener.None
-    if (shown.isEmpty() && !canAdd) return
     var adding by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
-    ScrollActiveChipIntoView(listState, active, forks.failed, shown)
     val start: (TrailFork) -> Boolean = { chip ->
         onInteraction()
         forks.open(chip, post.id) { opener.openTrail(chip.request(post, trail.levelQuery)) }
     }
-    LazyRow(
-        modifier.fillMaxWidth().testTag("viewer-trail-row"),
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(TrailChipGap),
+    val beforeTags = shown.indexOfLast { it !is TrailFork.Tag } + 1
+    val forkChips: @Composable (List<TrailFork>) -> Unit = { some ->
+        some.forEach { chip ->
+            val more = listOfNotNull(librarySimilar?.let { TagChipAction(LIBRARY_SIMILAR_ACTION, it) }.takeIf { chip == TrailFork.Similar })
+            key(chip.key) { ViewerForkChip(chip, post.id.source, forks, more) { start(chip) } }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().testTag("viewer-trail-row").horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(shown, key = { it.key }) { chip ->
-            val more = listOfNotNull(librarySimilar?.let { TagChipAction(LIBRARY_SIMILAR_ACTION, it) }.takeIf { chip == TrailFork.Similar })
-            ViewerForkChip(chip, post.id.source, forks, more) { start(chip) }
-        }
-        if (canAdd) item(key = "add") {
+        forkChips(shown.take(beforeTags))
+        upNext()
+        forkChips(shown.drop(beforeTags))
+        if (canAdd) {
             ViewerTrailIconButton(Icons.Default.Add, "Add tag", "viewer-trail-add", enabled = forks.busy == null) { onInteraction(); adding = true }
         }
     }
@@ -121,18 +124,6 @@ private fun rememberTrailChips(
 }
 
 @Composable
-private fun ScrollActiveChipIntoView(listState: LazyListState, active: TrailFork?, failed: TrailFork?, shown: List<TrailFork>) {
-    LaunchedEffect(active?.key, failed?.key) {
-        val index = shown.indexOfFirst { it.key == active?.key }
-        if (index >= 0 && !listState.fullyShows(index)) listState.animateScrollToItem(index)
-    }
-}
-
-private fun LazyListState.fullyShows(index: Int): Boolean = layoutInfo.let { info ->
-    info.visibleItemsInfo.any { it.index == index && it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset }
-}
-
-@Composable
 private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrailForks, more: List<TagChipAction>, onClick: () -> Unit) {
     val save = (chip as? TrailFork.Tag)?.let { rememberSavedTagAction(it.source ?: source, it.tag) }
     val actions = listOfNotNull(save) + more
@@ -140,7 +131,13 @@ private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrai
     val failed = forks.failed?.key == chip.key
     var menuOpen by remember { mutableStateOf(false) }
     if (menuOpen) HoldChrome(forks)
-    Box {
+    val intoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(busy, failed) {
+        if (!busy && !failed) return@LaunchedEffect
+        withFrameNanos { }
+        intoView.bringIntoView()
+    }
+    Box(Modifier.padding(end = TrailChipGap).bringIntoViewRequester(intoView)) {
         TrailChip(
             if (failed) failedLabel(forks.failedEmpty) else chip.label,
             chip.icon,

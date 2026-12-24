@@ -3,6 +3,9 @@ package com.theoriacodex.app.tags
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -24,6 +27,8 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class PostTagFilterTest {
     @get:Rule val compose = createComposeRule()
+
+    private var extras by mutableStateOf<PostTagSheetExtras?>(null)
 
     @Test
     fun `a long list shows the filter, which narrows the tags past their fold`() {
@@ -54,7 +59,19 @@ class PostTagFilterTest {
         compose.onNodeWithText("tag_0").assertExists()
     }
 
+    @Test
+    fun `a filter typed before the sheet ran short on height stays in reach`() {
+        setContent(PostTagSheetExtras(tagsInitiallyCollapsed = false))
+        compose.onNode(hasSetTextAction()).performTextInput("tag 42")
+
+        compose.runOnIdle { extras = PostTagSheetExtras(tagsInitiallyCollapsed = false, filterBehindIcon = true) }
+        compose.onNodeWithText("tag_0").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close tag filter").performClick()
+        compose.onNodeWithText("tag_0").assertExists()
+    }
+
     private fun setContent(sheetExtras: PostTagSheetExtras?) {
+        extras = sheetExtras
         val post = Post(
             id = PostId(SourceKey.GELBOORU, "1"),
             preview = ImageRef("https://example.test/preview.jpg", null, "image/jpeg"),
@@ -77,7 +94,7 @@ class PostTagFilterTest {
                         onAddExcludeTerm = { true },
                         onRemoveIncludeTerm = {},
                         onRemoveExcludeTerm = {},
-                        sheetExtras = sheetExtras,
+                        sheetExtras = extras,
                     )
                 }
             }

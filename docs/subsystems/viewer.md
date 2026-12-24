@@ -161,8 +161,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - An advance has one deadline at a time, tied to a visit; a panel or a finger down suspends it, and a Channel stops
   when the user acts; the press that stops it does nothing else. A spread is one stay. [0259](../adr/0259-viewer-channel-advance-rules.md)
   [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
-- The queue is one in-memory list per app run and profile, shown and reordered in Up next and consumed only by the
-  Viewer on top; a played post keeps its place, and the feed goes on after it.
+- The queue is one in-memory list per app run and profile, consumed only by the Viewer on top, whose Up next chip opens
+  the same sheet as a post's menu, as a panel. A played post keeps its place, and the feed goes on after it.
   [0260](../adr/0260-viewer-queue-placement-and-ownership.md)
 
 ### Trails
@@ -242,7 +242,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSaveButton`, `PostInfoSheet`, `viewerPrefetchAction`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
-  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerSharpLayer`, `ViewerSharpWindows`
+  `ViewerUpNextChip`, `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerSharpLayer`, `ViewerSharpWindows`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
   `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
   `launchViewer`

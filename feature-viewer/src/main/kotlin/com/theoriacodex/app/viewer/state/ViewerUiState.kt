@@ -124,6 +124,7 @@ enum class ViewerPanel(
     EPISODE_SUBTITLES(inChrome = true),
     EPISODE_AUDIO(inChrome = true),
     SUBTITLE_TUNING(inChrome = true),
+    UP_NEXT(inChrome = true),
 }
 
 data class ViewerControlsState(
