@@ -89,6 +89,7 @@ class FeedPreviewPlayerPool(
         headers: Map<String, String>,
         paced: Boolean = true,
         mime: String? = null,
+        isCardRetry: Boolean = false,
     ): VideoPlayerLease {
         checkMainThread()
         val playback = VideoPlaybackRequest(location, headers, mime = streamMimeType(mime))
@@ -100,6 +101,7 @@ class FeedPreviewPlayerPool(
                 boundedLocks = true,
                 transfers = MediaStartListener.transferListenerFor(player),
                 idleDrainOwner = player,
+                isCardRetry = isCardRetry,
             )
             val mediaSource = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             val hadError = player.playerError != null
