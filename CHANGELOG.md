@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-24
+
 ### Added
 
 - Reading a series or gallery in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
