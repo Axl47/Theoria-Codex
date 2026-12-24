@@ -4,12 +4,16 @@ import com.theoriacodex.data.repository.VisualSignatureRepository
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class LibraryPictureBackfill(
     private val signatures: VisualSignatureRepository,
     private val reachable: (Post) -> Boolean = { true },
     private val hash: suspend (Post) -> PictureHashResult,
 ) {
+    private val saves = Mutex()
+
     suspend fun drain(): Boolean {
         val held = HashSet<PostId>()
         val tried = HashSet<PostId>()
@@ -18,10 +22,15 @@ class LibraryPictureBackfill(
             if (batch.isEmpty() || batch.any { it.id in tried }) return held.isNotEmpty()
             val results = load(batch)
             results.forEach { (post, result) -> if (result == null) held += post.id else tried += post.id }
-            signatures.putHashes(results.mapNotNull { (post, result) -> result.storedHash()?.let { post.id to it.value } }.toMap())
+            store(results)
             signatures.failPreviews(results.filter { it.second == PictureHashResult.Unavailable }.map { it.first.id })
         }
     }
+
+    suspend fun hashSaved(post: Post) = saves.withLock { store(load(listOf(post))) }
+
+    private suspend fun store(results: List<Pair<Post, PictureHashResult?>>) =
+        signatures.putHashes(results.mapNotNull { (post, result) -> result.storedHash()?.let { post.id to it.value } }.toMap())
 
     private suspend fun load(batch: List<Post>): List<Pair<Post, PictureHashResult?>> =
         batch.mapConcurrent(concurrency = LOADS) { post ->
