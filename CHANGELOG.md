@@ -4,7 +4,7 @@
 
 ### Added
 
-- Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. Hidden tags lists the creators you hid, and backups keep them.
+- Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. The Hidden tags list in Filters is now called Hidden, because it lists the creators you hid too. Backups keep them.
 - While chapters or episodes are queued for download, a ring beside the Series tab's Settings button fills as they finish. Tap it for Downloads, which lists the whole queue across series in the order it will download, and lets you cancel one or all.
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges.
 
@@ -12,30 +12,18 @@
 
 - The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.
 - The app asks to send notifications once if you follow or saved something before it could, and no longer asks while Check for updates is off.
-
-### Fixed
-
-- Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
-
-- A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
-- Posts you add to a Codex kept offline are saved offline too, even when every earlier post in it failed. Before, they were skipped until one had been saved.
-### Added
-
-- Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. The Hidden tags list in Filters is now called Hidden, because it lists the creators you hid too. Backups keep them.
-- While chapters or episodes are queued for download, a ring beside the Series tab's Settings button fills as they finish. Tap it for Downloads, which lists the whole queue across series in the order it will download, and lets you cancel one or all.
-- Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
-
-### Changed
-
+- An episode shows black while it loads, instead of the anime's cover.
 - Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
 - Filters lists the lanes you snoozed today, dimmed, after the rest of your For You mix. Tap one to wake it before tomorrow.
 - Re-test in Settings › Sites now asks a site that said "too many requests" once more, and unblocks it if the limit is over, instead of making you wait out the time.
 
 ### Fixed
 
+- The loading circle shows from the moment an episode opens. It used to appear only once the episode's address was found; other videos that need a look-up before they play had the same gap.
 - A saved search opened from the Inbox still shows as saved in Search when it was saved with another sort, and saving it again no longer adds a second one.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
+- Posts you add to a Codex kept offline are saved offline too, even when every earlier post in it failed. Before, they were skipped until one had been saved.
 - The page between chapters no longer says chapters are missing next to an entry that is a whole volume, as MangaDex and Madokami can list.
 - For You no longer stays on "No recommendations yet" the day after you snooze every lane: it plans again when you return.
 - When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
