@@ -175,7 +175,7 @@ class SeriesDownloads(
         emitAll(
             combine(onDevice(id), queue, fetching) { downloaded, queued, current ->
                 queued.filter { it.series == id }.associate<QueuedChapter, String, ChapterDownload> { chapter ->
-                    chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first == chapter }?.second)
+                    chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first.asksFor(chapter) }?.second)
                 } + downloaded.associateWith { ChapterDownload.OnDevice }
             },
         )
@@ -259,9 +259,12 @@ class SeriesDownloads(
                 load()
                 val (waiting, queued) = queue.value.filter { it.series == id }.partition { it.automatic && !automatic }
                 val present = downloaded(id) + queued.map { it.entry }
-                val added = pick(present, waiting.mapTo(HashSet()) { it.entry }).distinct().filter { it !in present }
+                val added = pick(present, waiting.mapTo(HashSet()) { it.entry }).distinct().filter { it !in present }.map { QueuedChapter(id, it, automatic) }
                 if (added.isEmpty()) return@withContext
-                save(queue.value - waiting.filterTo(HashSet()) { it.entry in added } + added.map { QueuedChapter(id, it, automatic) })
+                save(queue.value.filterNot { queued -> added.any(queued::asksFor) } + added)
+                active?.takeIf { fetch -> waiting.any { it === fetch.chapter } }?.let { fetch ->
+                    fetch.chapter = added.firstOrNull(fetch.chapter::asksFor) ?: fetch.chapter
+                }
                 automatic !in draining
             }
         }
@@ -382,7 +385,7 @@ class SeriesDownloads(
     }
 
     private suspend fun takesTurn(automatic: Boolean): Boolean = lock.withLock {
-        if (!automatic) active?.takeIf { it.chapter.automatic }?.yieldTurn()
+        if (!automatic) active?.takeIf { it.automatic }?.yieldTurn()
         !automatic || false !in draining
     }
 
@@ -433,8 +436,7 @@ class SeriesDownloads(
             ended == Outcome.LATER -> held(fetch.chapter)
             else -> ended
         }
-        val saved = outcome == Outcome.DOWNLOADED
-        if (outcome.leavesQueue) save(queue.value.filterNot { it === fetch.chapter || saved && it.asksFor(fetch.chapter) })
+        if (outcome.leavesQueue) save(queue.value.filterNot { it === fetch.chapter })
         outcome
     }
 
@@ -449,7 +451,7 @@ class SeriesDownloads(
     private suspend fun register(fetch: Fetch) = lock.withLock {
         when {
             queue.value.none { it === fetch.chapter } -> fetch.job.cancel()
-            fetch.chapter.automatic && false in draining -> fetch.yieldTurn()
+            fetch.automatic && false in draining -> fetch.yieldTurn()
             else -> active = fetch
         }
     }
@@ -567,7 +569,8 @@ private enum class Outcome(val leavesQueue: Boolean) {
     REMOVED(false),
 }
 
-private class Fetch(val chapter: QueuedChapter, val job: Job) {
+private class Fetch(var chapter: QueuedChapter, val job: Job) {
+    val automatic = chapter.automatic
     var yielded = false
         private set
 

@@ -5,6 +5,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -77,6 +79,38 @@ class SeriesDownloadsPrecedenceTest {
         assertEquals(segments.drop(4), transport.requests.filter { it.endsWith(".ts") })
         assertEquals(0, automatic.await().downloaded)
         assertEquals(mapOf("/e1" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
+    }
+
+    @Test fun `an episode the user asks for keeps its progress and its partial while the automatic run still has it, and leaves the queue once saved (ADR 0027)`() = runTest {
+        val harness = harness()
+        val failing = CompletableDeferred<Unit>()
+        transport.answer = { if (it in segments.drop(4)) failing.await() }
+        harness.downloads.download(id, listOf("/e1"), automatic = true)
+        val held = async { harness.downloads.drain(automatic = true) }
+        advanceUntilIdle()
+        val progress = harness.downloads.states(id).first().getValue("/e1")
+
+        harness.downloads.download(id, listOf("/e1"))
+        assertEquals(progress, harness.downloads.states(id).first().getValue("/e1"))
+        failing.completeExceptionally(TransitFailed(IOException("Connection reset")))
+        assertEquals(DrainResult(downloaded = 0, retry = true), held.await())
+
+        transport.answer = {}
+        transport.requests.clear()
+        assertEquals(DrainResult(downloaded = 0), harness.downloads.drain(automatic = true))
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = false))
+        assertEquals(segments.drop(4), transport.requests.filter { it.endsWith(".ts") })
+
+        val saving = CompletableDeferred<Unit>()
+        transport.answer = { saving.await() }
+        harness.downloads.download(id, listOf("/e2"), automatic = true)
+        val finishing = async { harness.downloads.drain(automatic = true) }
+        advanceUntilIdle()
+        harness.downloads.download(id, listOf("/e2"))
+        saving.complete(Unit)
+
+        assertEquals(DrainResult(downloaded = 1), finishing.await())
+        assertEquals(DrainResult(downloaded = 0), harness.downloads.drain(automatic = false))
     }
 
     @Test fun `an automatic drain does not wait for a user's lane that is only held (ADR 0298)`() = runTest {
