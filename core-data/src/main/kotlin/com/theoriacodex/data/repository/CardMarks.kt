@@ -16,9 +16,4 @@ class CardMarks(
         tracked(card) && group(card).none { it in seen } && mirrors[card].orEmpty().none { it.markKey() in seen }
 
     fun newCards(cards: Iterable<PostId>): Set<PostId> = cards.filterTo(HashSet(), ::isNew)
-
-    fun newCount(cards: Iterable<PostId>): Int {
-        val loaded = cards.flatMapTo(HashSet()) { group(it).asIterable() }
-        return cards.count(::isNew) + news.count { it !in loaded && it !in seen }
-    }
 }

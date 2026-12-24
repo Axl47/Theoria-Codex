@@ -14,11 +14,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.fixtures.series.FixtureSeries
+import com.theoriacodex.domain.series.SeriesEntry
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeriesReaderJourneyTest : SeriesJourneyFixture() {
+    @After fun restoreChapters() {
+        FixtureSeries.extraChapters = emptyList()
+    }
+
     @Test
     fun aTapOnTheRightEdgeTurnsAPageAndATapWithControlsShownOnlyHidesThem() {
         launch()
@@ -55,6 +61,14 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
         compose.onNodeWithText("Finished").performTouchInput { click(Offset(width * RIGHT_EDGE, height * 0.5f)) }
         compose.waitForIdle()
         waitFor("the next turn opens chapter 4") { position(4) == 1L }
+    }
+
+    @Test
+    fun aVolumeNumberedInFullWidthDigitsLeavesTheOtherChaptersReadable_adr_0312() {
+        FixtureSeries.extraChapters = listOf(SeriesEntry("/fixture-saga/volume-3", "Vol.３ 第3話", 3f, "Group C"))
+        launch()
+        openFixtureChapter(number = 1)
+        waitFor("chapter 1 opens on its first page") { position(1) == 1L }
     }
 
     @Test

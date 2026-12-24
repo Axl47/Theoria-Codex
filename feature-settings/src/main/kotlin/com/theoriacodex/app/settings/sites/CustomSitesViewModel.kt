@@ -33,7 +33,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,10 +100,14 @@ class CustomSitesViewModel(
         }
     }
 
+    private var awaiting: SitesRequest? = null
+
     suspend fun acceptSetupRequests() {
-        controller.setupRequest.filterNotNull().collect { request ->
+        controller.setupRequest.filterNotNull().collectLatest { arrived ->
+            awaiting = arrived
+            state.first { !it.form.isSaving() }
+            val request = controller.setupRequest.value ?: return@collectLatest
             controller.clearSetupRequest()
-            if (state.value.form.isSaving()) return@collect
             when (request) {
                 is SitesRequest.Add -> {
                     openForm(SiteForm.Add(address = request.address, linkAfterSetup = request.linkAfterSetup))
@@ -204,6 +210,7 @@ class CustomSitesViewModel(
         liveEdits.close()
         removals.commitAll()
         controller.setSetupHost(null)
+        if (controller.setupRequest.value === awaiting) controller.clearSetupRequest()
     }
 
     private fun openForm(form: SiteForm) {

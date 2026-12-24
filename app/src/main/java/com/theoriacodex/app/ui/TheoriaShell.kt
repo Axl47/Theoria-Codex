@@ -597,8 +597,7 @@ internal class TheoriaShell(
         if (creatorDeepLink == null) {
             val unaddedHost = unaddedBooruPostHost(url, customSites)
             if (unaddedHost != null) {
-                container.customSites.requestSetup(unaddedHost, linkAfterSetup = url)
-                openSites()
+                openSiteSetup(unaddedHost, linkAfterSetup = url)
             } else {
                 toast("Unsupported URL format")
             }

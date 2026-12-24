@@ -8,6 +8,7 @@ import com.theoriacodex.sources.common.networkFailure
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpBodyTooLargeException
 import com.theoriacodex.sources.http.SourceHttpClient
+import com.theoriacodex.sources.http.header
 import java.io.IOException
 import kotlin.math.max
 
@@ -267,11 +268,7 @@ internal class HitomiNozomiReader(
         }
 
         private fun SourceByteResponse.contentRange(): ParsedContentRange? {
-            val raw = headers.entries
-                .firstOrNull { (name, _) -> name.equals("Content-Range", ignoreCase = true) }
-                ?.value
-                ?.firstOrNull()
-                ?: return null
+            val raw = headers.header("Content-Range") ?: return null
             val match = CONTENT_RANGE_PATTERN.matchEntire(raw.trim()) ?: return null
             return ParsedContentRange(
                 startByte = match.groupValues[1].toLong(),

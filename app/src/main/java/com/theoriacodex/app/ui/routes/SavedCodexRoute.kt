@@ -223,8 +223,8 @@ private fun SavedCodexSection(
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current
-    val swipeNew = remember(triage, id, posts, state.newPostIds, state.copies) {
-        val unread = posts.filter { it.id in state.newPostIds }
+    val unread = remember(posts, state.newPostIds) { posts.filter { it.id in state.newPostIds } }
+    val swipeNew = remember(triage, id, unread, state.copies) {
         if (unread.isEmpty()) null
         else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, copies = state.copies)) })
     }
@@ -235,7 +235,7 @@ private fun SavedCodexSection(
             icon = savedCodexChildIcon(id),
             countSuffix = savedCodexCountSuffix(id, count),
             onMore = openActions,
-            highlight = newPostsLabel(state.newCardCount), onSwipe = swipeNew) {
+            highlight = newPostsLabel(unread.size), onSwipe = swipeNew) {
             LazyRow(state = row, modifier = Modifier.height(POST_SHELF_CARD_WIDTH / POST_SHELF_MEDIA_ASPECT_RATIO), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->

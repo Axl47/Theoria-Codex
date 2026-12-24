@@ -104,5 +104,5 @@ internal fun rememberAppBackStack(): AppBackStack = viewModel(
     key = BACK_STACK_KEY,
 ) { AppBackStackOwner(createSavedStateHandle()) }.stack
 
-private const val BACK_STACK_KEY = "app-back-stack"
+internal const val BACK_STACK_KEY = "app-back-stack"
 private const val ENTRIES_KEY = "entries"

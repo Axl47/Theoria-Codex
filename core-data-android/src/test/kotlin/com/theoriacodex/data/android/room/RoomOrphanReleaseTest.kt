@@ -70,7 +70,7 @@ class RoomOrphanReleaseTest {
             {
                 like(post("p"))
                 sign(post("p"))
-                val cleared = requireNotNull(repository.clearLikesAndLikedMemberships(profile, likesCodex).undo)
+                val cleared = requireNotNull(repository.clearLikesAndLikedMemberships(profile, likesCodex))
                 suspend { repository.restoreClearedLikes(cleared) }
             },
             {
@@ -187,7 +187,7 @@ class RoomOrphanReleaseTest {
                         repository.removeItems("kept", setOf(post.id))
                         undo = { repository.restoreItems(items.filter { it.postId == post.id }, listOf(post)) }
                     }
-                    4 -> repository.clearLikesAndLikedMemberships(profile, likesCodex).undo?.let { cleared ->
+                    4 -> repository.clearLikesAndLikedMemberships(profile, likesCodex)?.let { cleared ->
                         undo = { repository.restoreClearedLikes(cleared) }
                     }
                     5 -> {
