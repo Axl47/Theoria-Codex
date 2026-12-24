@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -191,7 +190,7 @@ internal fun ViewerVideoState.setCues(rawCues: List<Cue>) {
 internal fun ViewerVideoState.adopt(player: Player, started: ViewerStartedPlayback, events: () -> ViewerRendererEvents) {
     loading = player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
     if (!player.isPlaying) return
-    if (!player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) started.onIsPlayingChanged(true)
+    started.onIsPlayingChanged(true)
     handlePlayingChanged(true, events)
 }
 

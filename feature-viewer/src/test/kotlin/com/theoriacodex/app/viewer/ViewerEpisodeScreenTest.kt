@@ -7,27 +7,33 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.ui.PlayerView
 import androidx.media3.common.Timeline
+import androidx.media3.ui.PlayerView
+import com.theoriacodex.app.testing.waitUntilSettled
+import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
+import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import com.theoriacodex.app.testing.waitUntilSettled
-import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
-import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
-import com.theoriacodex.domain.model.ImageRef
-import com.theoriacodex.domain.model.MediaStream
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.SourceKey
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -74,6 +80,24 @@ class ViewerEpisodeScreenTest {
         assertTrue(first.player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
         assertTrue(progress.toString(), ("one" to ViewerPlaybackProgress(2_000, 2_000)) in progress)
         assertTrue(progress.toString(), progress.filter { it.first == "one" }.all { it.second.durationMs == 2_000L })
+    }
+
+    @Test fun `an episode that is not ready when the one before it ends still gets its page, which spins (ADR 0228)`() {
+        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { silentServer ->
+            val silent = listOf(MediaStream("http://127.0.0.1:${silentServer.localPort}/two.wav", "Server A"))
+            val episodes = listOf(episode("one", seconds = 2), post("two", SourceKey.HITOMI, listOf(ImageRef(url = null, localPath = null, mime = null, streams = silent))))
+            val owner = testViewerOwner()
+            owner.replaceSession(session("silent", episodes).copy(series = ViewerSeries.Watching()))
+            compose.setContent {
+                val uiState by owner.state.collectAsState()
+                MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
+            }
+
+            compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 }
+
+            compose.waitForIdle()
+            assertTrue(compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).isDisplayed())
+        }
     }
 
     @Test fun `a server that joins while an episode plays never rebuilds its player (ADR 0228)`() {

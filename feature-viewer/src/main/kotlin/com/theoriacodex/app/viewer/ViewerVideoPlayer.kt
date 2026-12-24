@@ -113,17 +113,22 @@ internal fun ViewerVideoPlayer(
     val start = remember(mediaKey, positions) { ViewerVideoStart({ positions.position(mediaKey) }) { at, duration -> positions.settledStart(mediaKey, at, duration) } }
     val clipReturn = remember(mediaKey) { ViewerClipReturnPosition() }
     val poster = loadingPreview.takeIf { startMs == 0L && !start.underWay }
-    val cover = resumeFrame.takeIf { !start.underWay }
+    val carried = remember(state) { positions.takeCarried(mediaKey)?.also { state.loading = false } }
+    val cover = carried.takeUnless { state.loading } ?: resumeFrame.takeIf { !start.underWay }
     val timing = remember(demand, sourceKey, postId, episode != null) {
         ViewerVideoTiming(demand, episode = episode != null, source = sourceKey.id, debug = mediaDebugRef { MediaDebugRef(sourceKey.id, postId.sourcePostId) })
     }
-    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, events, recovery, start, timing) { releasedMs, progress ->
+    val next = episode?.next
+    val rollingEvents = events.copy(onPlaybackRolledOn = {
+        next?.let { positions.carryInto(it.key, state.shownPicture()) }
+        events.onPlaybackRolledOn()
+    })
+    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, rollingEvents, recovery, start, timing) { releasedMs, progress ->
         val resumeMs = clipReturn.ms ?: releasedMs
         context.videoPlaybackInfrastructure().feedPositionHandoff.publish(mediaKey, positions.save(mediaKey, resumeMs))
         progress?.let { events.onPlaybackProgress?.invoke(it) }
     }
     ViewerVideoStreamRecovery(state, recovery, episode, events)
-    val next = episode?.next
     val nextPlayback = remember(next?.key, next?.media, next?.streamLabel, sourceKey, quality, qualityHeight) {
         next?.let { it.media.viewerPlayback(sourceKey, quality, context.isMediaNetworkMetered(), qualityHeight, it.streamLabel) }
     }
@@ -154,24 +159,32 @@ internal fun ViewerVideoState.captureResumeFrame(deliver: (ViewerResumeFrame) ->
     val shown = player?.takeIf {
         !it.playsNextEpisode && hasRenderedFirstFrame && started?.atPosition == true && it.playbackState == Player.STATE_READY && it.currentPosition > 0L
     } ?: return
-    val texture = (view?.videoSurfaceView as? TextureView)?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return
+    val texture = shownTexture() ?: return
     val surfaceTexture = texture.surfaceTexture ?: return
-    val scale = minOf(1f, VIEWER_RESUME_FRAME_EDGE_PX / maxOf(texture.width, texture.height))
     val positionMs = shown.currentPosition
     val durationMs = shown.duration
     val source = runCatching { Surface(surfaceTexture) }.getOrNull() ?: return
     runCatching {
-        val bitmap = Bitmap.createBitmap(
-            (texture.width * scale).roundToInt().coerceAtLeast(1),
-            (texture.height * scale).roundToInt().coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888,
-        )
+        val bitmap = texture.emptyPicture()
         val request = PixelCopy.Request.Builder.ofSurface(source).setDestinationBitmap(bitmap).build()
         PixelCopy.request(request, texture.context.mainExecutor) { result ->
             source.release()
             if (result.status == PixelCopy.SUCCESS) deliver(ViewerResumeFrame(positionMs, durationMs, result.bitmap.apply { prepareToDraw() }.asImageBitmap()))
         }
     }.onFailure { source.release() }
+}
+
+private fun ViewerVideoState.shownPicture(): ImageBitmap? {
+    if (!hasRenderedFirstFrame) return null
+    return shownTexture()?.let { it.getBitmap(it.emptyPicture()) }?.asImageBitmap()
+}
+
+private fun ViewerVideoState.shownTexture(): TextureView? =
+    (view?.videoSurfaceView as? TextureView)?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }
+
+private fun TextureView.emptyPicture(): Bitmap {
+    val scale = minOf(1f, VIEWER_RESUME_FRAME_EDGE_PX / maxOf(width, height))
+    return Bitmap.createBitmap((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
 }
 
 @Composable
