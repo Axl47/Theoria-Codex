@@ -118,7 +118,7 @@ internal suspend fun navigateTopLevelDestination(
 ) {
     val target = TopLevelDestination.entries.indexOf(destination)
     if (stack.popToHome()) {
-        pager.scrollToPage(target)
+        pager.requestScrollToPage(target)
     } else if (tabTap(destination, pager.targetPage, pager.settledPage, pager.isScrollInProgress) == TabTap.Move) {
         if (pager.currentPage == target && pager.currentPageOffsetFraction == 0f) pager.scrollToPage(target)
         else pager.animateScrollToPage(target, animationSpec = tween(TheoriaMotion.SCREEN_MS))
