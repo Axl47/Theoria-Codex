@@ -250,7 +250,7 @@ private suspend fun TheoriaShell.openEntry(id: SeriesId, address: String, canNav
     val session = seriesReader?.session(id, address) ?: return
     currentCoroutineContext().ensureActive()
     data.engageSeries(id)
-    launchViewer(session, saveContext = false, singleTop = true, canNavigate = canNavigate)
+    launchViewer(session, singleTop = true, canNavigate = canNavigate)
 }
 
 @Composable
@@ -301,7 +301,7 @@ private suspend fun TheoriaShell.openSharedEntry(
     val start = sharedStart(focus, address)
     val session = seriesReader?.session(id, address, pageIndex = start.pageIndex, startPositionMs = start.positionMs, peekIfStarted = true) ?: return SharedEntryOpened.NOT_OPENED
     currentCoroutineContext().ensureActive()
-    if (!launchViewer(session, saveContext = false, singleTop = true, canNavigate = canNavigate)) return SharedEntryOpened.NOT_OPENED
+    if (!launchViewer(session, singleTop = true, canNavigate = canNavigate)) return SharedEntryOpened.NOT_OPENED
     val peek = isSeriesPeekQueryHash(session.context.queryHash)
     if (peek) toast(OPENED_FROM_LINK)
     return if (peek) SharedEntryOpened.PEEK else SharedEntryOpened.TRACKED

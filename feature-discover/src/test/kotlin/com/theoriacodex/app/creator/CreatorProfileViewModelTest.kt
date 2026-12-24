@@ -32,40 +32,6 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreatorProfileViewModelTest {
     @Test
-    fun `saved creator inputs reconstruct route and load first page`() = runTest {
-        val creator = creator(SourceKey.IWARA, "iwara-user")
-        val savedState = savedCreator(creator)
-        val engine = FakeCreatorRouteEngine().apply {
-            openResults = listOf(testPost(source = SourceKey.IWARA, sourcePostId = "video"))
-        }
-
-        val viewModel = CreatorProfileViewModel(engine, savedState, coroutineScope = this)
-        advanceUntilIdle()
-
-        assertEquals(listOf(creator), engine.openedCreators)
-        assertEquals(creator, viewModel.state.value.creator)
-        assertEquals(listOf("video"), viewModel.state.value.results.map { it.id.sourcePostId })
-    }
-
-    @Test
-    fun `a linked group restored after process death reopens as the group with one load`() = runTest {
-        val group = listOf(creator(SourceKey.PIXIV, "pixiv-user"), creator(SourceKey.IWARA, "iwara-user"))
-        val savedState = SavedStateHandle()
-        val before = CreatorProfileViewModel(FakeCreatorRouteEngine(), savedState, coroutineScope = this)
-        before.onAction(CreatorAction.OpenCreator(group.first(), members = group))
-        advanceUntilIdle()
-
-        val engine = FakeCreatorRouteEngine()
-        val restored = CreatorProfileViewModel(engine, savedState, coroutineScope = this)
-        advanceUntilIdle()
-
-        assertEquals(group.first(), restored.state.value.creator)
-        assertEquals(group, restored.state.value.members)
-        assertEquals(group.toSet(), engine.openedCreators.toSet())
-        assertEquals(group.size, engine.openedCreators.size)
-    }
-
-    @Test
     fun `opening a followed creator snapshots the seen ids it had before the page loaded`() = runTest {
         val creator = creator(SourceKey.PIXIV, "followed")
         val gate = CompletableDeferred<Unit>()
@@ -120,12 +86,11 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
-    fun `opening a replacement creator owns new identity and saved inputs`() = runTest {
+    fun `opening a replacement creator owns new identity`() = runTest {
         val first = creator(SourceKey.PIXIV, "first")
         val replacement = creator(SourceKey.IWARA, "second")
-        val savedState = SavedStateHandle()
         val engine = FakeCreatorRouteEngine()
-        val viewModel = CreatorProfileViewModel(engine, savedState, coroutineScope = this)
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), coroutineScope = this)
 
         viewModel.onAction(CreatorAction.OpenCreator(first))
         advanceUntilIdle()
@@ -135,7 +100,6 @@ class CreatorProfileViewModelTest {
 
         assertEquals(replacement, viewModel.state.value.creator)
         assertEquals(listOf("new"), viewModel.state.value.results.map { it.id.sourcePostId })
-        assertEquals(encodeCreatorNavigationIdentity(replacement), savedState.get<List<String>>(CreatorProfileViewModel.KEY_CREATOR))
     }
 
     @Test
@@ -427,9 +391,6 @@ class CreatorProfileViewModelTest {
             uploadsQuery = profileId,
         )
     }
-
-    private fun savedCreator(creator: CreatorProfile): SavedStateHandle =
-        SavedStateHandle(mapOf(CreatorProfileViewModel.KEY_CREATOR to ArrayList(encodeCreatorNavigationIdentity(creator))))
 
     private companion object {
         const val FILE = "0123456789abcdef0123456789abcdef"

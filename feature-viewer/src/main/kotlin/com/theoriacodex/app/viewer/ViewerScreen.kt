@@ -187,7 +187,7 @@ private fun ViewerLoadedScreen(
         LocalViewerPlayingVideos provides screen.playingVideos,
     ) {
         ViewerBackdrop(returnProgress, dismissDrag, viewerKeepsScreenOn(frame, screen), onTouch = rememberViewerTouch(screen, uiState, host.onAction)) {
-            ViewerChromeInsets(selection, frame.watching, chromeVisible, Modifier.besideInfoPanel(uiState, config)) {
+            ViewerChromeInsets(selection, frame.watching, chromeVisible, unlockVisible = screen.showsUnlock(frame), Modifier.besideInfoPanel(uiState, config)) {
                 ViewerContentSurface(
                     frame, postPagerState, viewerTransform, screen, controls, swipe, dismissDrag, levelControls,
                     readReturnProgress, flingVelocity, quality, qualityHeight, videoPositions, host, config, scope,
@@ -211,6 +211,7 @@ private fun ViewerChromeInsets(
     selection: ViewerSelection,
     watching: Boolean,
     chromeVisible: State<Boolean>,
+    unlockVisible: Boolean,
     modifier: Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -219,7 +220,7 @@ private fun ViewerChromeInsets(
     val bottomRowHeight = if (watching) VIEWER_EPISODE_CONTROLS_HEIGHT else VIEWER_POST_STRIP_HEIGHT
     CompositionLocalProvider(
         LocalViewerTimelineInset provides timelineInset,
-        LocalViewerSubtitleBottomLift provides viewerFooterHeight(selection, visible, bottomRowHeight, timelineInset),
+        LocalViewerSubtitleBottomLift provides if (unlockVisible) viewerUnlockHeight() else viewerFooterHeight(selection, visible, bottomRowHeight, timelineInset),
     ) { Box(modifier.fillMaxSize(), content = content) }
 }
 

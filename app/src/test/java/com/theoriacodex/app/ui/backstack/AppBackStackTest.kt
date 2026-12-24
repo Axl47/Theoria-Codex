@@ -7,6 +7,7 @@ import com.theoriacodex.app.series.ExtensionsSubpage
 import com.theoriacodex.app.series.SeriesPageLink
 import com.theoriacodex.app.series.SharedEntryFocus
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.SeriesId
 import org.junit.Assert.assertEquals
@@ -30,7 +31,7 @@ class AppBackStackTest {
         val settings = stack.current.id
         stack.push(AppScreen.Viewer)
         val viewer = stack.current.id
-        stack.replaceTop(AppScreen.CreatorProfile)
+        stack.replaceTop(AppScreen.Creator(creator))
         val creator = stack.current.id
         stack.popToHome()
         assertEquals(listOf(AppScreen.Home), screens())
@@ -75,7 +76,7 @@ class AppBackStackTest {
                 SeriesId(source, "/manga/1"), entry = "/ch/2", shared = SharedEntryFocus("/ch/2", 2f, 3, 4), link = SeriesPageLink("https://web.example"),
             ),
             AppScreen.SeriesSourceResults(source, genre = "Drama", search = "cat"),
-            AppScreen.CreatorProfile,
+            AppScreen.Creator(creator),
             AppScreen.CodexDetail("codex"),
             AppScreen.LibrarySearch("profile"),
             AppScreen.Triage(ViewerStreamSource.CODEX, "codex:1", setOf("2")),
@@ -106,6 +107,7 @@ class AppBackStackTest {
 
     private companion object {
         val source = SourceKey.parseOrThrow("custom_mihon_1")
+        val creator = CreatorProfile(SourceKey.PIXIV, "artist", "1", uploadsQuery = "user:1")
         const val SAVED = """[{"id":"0","screen":{"type":"home"}},""" +
             """{"id":"1","screen":{"type":"settings"}},""" +
             """{"id":"1a","screen":{"type":"settings","link":{"page":"SITES","search":"key"}}},""" +
@@ -115,7 +117,7 @@ class AppBackStackTest {
             """{"id":"3","screen":{"type":"series","source":"custom_mihon_1","address":"/manga/1","entry":"/ch/2","sharedEntry":"/ch/2",""" +
             """"sharedNumber":2.0,"sharedPage":3,"sharedAt":4,"linked":true,"linkWeb":"https://web.example"}},""" +
             """{"id":"4","screen":{"type":"series-results","source":"custom_mihon_1","genre":"Drama","search":"cat"}},""" +
-            """{"id":"5","screen":{"type":"creator"}},""" +
+            """{"id":"5","screen":{"type":"creator","creator":["PIXIV","artist","1","","user:1"]}},""" +
             """{"id":"6","screen":{"type":"codex","codexId":"codex"}},""" +
             """{"id":"7","screen":{"type":"library-search","profileId":"profile"}},""" +
             """{"id":"8","screen":{"type":"triage","source":"CODEX","feedKey":"codex:1","removesAlsoIn":["2"]}},""" +

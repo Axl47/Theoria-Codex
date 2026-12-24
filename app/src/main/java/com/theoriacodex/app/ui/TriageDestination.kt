@@ -199,7 +199,6 @@ private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed
         openFeedViewer(
             request.source,
             FeedViewerLaunch(posts, context, liveSearchBinding = true, visibilityFilters = seed.filters),
-            saveContext = false,
             singleTop = false,
             saveQuery = query,
             search = search,

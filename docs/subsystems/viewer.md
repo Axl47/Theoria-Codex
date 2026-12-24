@@ -57,8 +57,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   shows the launch's query, filtered off the main thread. [0205](../adr/0205-viewer-route-session-and-effects.md)
 - Route effects run in order against the state at delivery, one from another session is dropped (`isCurrentFor`), and
   manual retries finish in order. [0205](../adr/0205-viewer-route-session-and-effects.md)
-- Every launch goes through `launchViewer` and states whether it saves context and reuses a Viewer on top; a trail
-  fork saves none. [0197](../adr/0197-viewer-launch-and-trail.md) [0180](../adr/0180-viewer-trail-forks.md)
+- Every launch goes through `launchViewer` and states whether it reuses a Viewer on top.
+  [0197](../adr/0197-viewer-launch-and-trail.md) [0180](../adr/0180-viewer-trail-forks.md)
 
 ### Paging and gestures
 
@@ -118,7 +118,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A page's stream follows the network until the page is current, then stays while it plays; the poster stands in only
   for a start at 0, never for an episode, which spins on black from its lookup on. [0181](../adr/0181-viewer-video-surface-rules.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
 - Subtitles draw outside the video frame, so zoom never clips them. Dialogue rests 4 % of the video up and lifts
-  above the controls; a cue its file places stays there. [0181](../adr/0181-viewer-video-surface-rules.md)
+  above the controls or Unlock; a cue its file places stays there. [0181](../adr/0181-viewer-video-surface-rules.md)
 - A decoder error retries in place once, an episode stream asks for fresh links once per ask, and a load falls back
   at most three times, never off a stream picked by hand (`ViewerVideoRecovery`).
   [0167](../adr/0167-viewer-episode-playback.md)

@@ -53,7 +53,7 @@ internal class ViewerRouteWorkflow(
     private val data: DataDependencies,
     private val cacheScope: CoroutineScope,
     private val sources: SourceDependencies,
-    private val feedOwner: (ViewerStreamSource) -> ViewerFeedOwner?,
+    val feedOwner: (ViewerStreamSource) -> ViewerFeedOwner?,
     private val offlineMedia: OfflineMediaCoordinator,
     private val providerDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val series: SeriesReader? = null,
@@ -130,12 +130,6 @@ internal class ViewerRouteWorkflow(
         return recovered
     }
 
-    val relatedShelves = ViewerRelatedShelves(feedOwner)
-
-    fun loadMore(streamSource: ViewerStreamSource) {
-        feedOwner(streamSource)?.loadNextPage()
-    }
-
     suspend fun preparePostsForLaunch(
         posts: List<Post>,
         context: ViewerLaunchContext,
@@ -172,33 +166,20 @@ internal class ViewerRouteWorkflow(
                 startPositionMs = request.selectedPositionMs, forcePeek = peek,
             )?.copy(mediaLookup = sources.registry.mediaLookupSources())
         }
-        val restoredContext = data.uiRestoreRepository.observeViewerLaunchContext()
-            .first()
-            ?.takeIf { context ->
-                context.streamSource == streamSource &&
-                    (identity.queryHash == null || context.queryHash == identity.queryHash)
-            }
-            ?: ViewerLaunchContext(
-                queryHash = identity.queryHash.orEmpty(),
-                startIndex = 0,
-                streamSource = streamSource,
-                scrollOffsetHint = 0,
-            )
+        val queryHash = identity.queryHash.orEmpty()
         val allowSparseSiblings = streamSource == ViewerStreamSource.RECENTS &&
-            restoredContext.queryHash.startsWith(STATS_LIST_QUERY_HASH_PREFIX)
+            queryHash.startsWith(STATS_LIST_QUERY_HASH_PREFIX)
         val posts = restoreOrderedPosts(request, selectedId, allowSparseSiblings) ?: return null
         val selectedIndex = posts.indexOfFirst { it.id == selectedId }
         if (selectedIndex < 0) return null
+        val context = ViewerLaunchContext(queryHash, selectedIndex, streamSource, scrollOffsetHint = 0, recentsSection = request.recentsSection)
         return ViewerSession(
-            posts = preparePostsForLaunch(posts, restoredContext.copy(startIndex = selectedIndex)),
-            context = restoredContext.copy(
-                startIndex = selectedIndex,
-                recentsSection = request.recentsSection ?: restoredContext.recentsSection,
-            ),
+            posts = preparePostsForLaunch(posts, context),
+            context = context,
             liveSearchBinding = false,
             sessionId = identity.value,
-            saveQuery = data.recentsRepository.observeSearches().first().firstOrNull { it.queryHash == restoredContext.queryHash }?.query,
-            initialMediaIndices = savedMediaIndices(request.recentsSection ?: recentPostSectionForViewer(restoredContext)) +
+            saveQuery = data.recentsRepository.observeSearches().first().firstOrNull { it.queryHash == queryHash }?.query,
+            initialMediaIndices = savedMediaIndices(recentPostSectionForViewer(context)) +
                 (selectedId to request.selectedMediaIndex),
             mediaLookup = sources.registry.mediaLookupSources(),
         )
@@ -369,24 +350,6 @@ internal fun historyOrigin(context: ViewerLaunchContext?): ViewerStreamSource =
 internal fun recentPostSectionForViewer(context: ViewerLaunchContext?): RecentPostSection {
     val origin = context?.streamSource ?: ViewerStreamSource.SEARCH
     return context?.recentsSection ?: RecentPostSection.fromOrigin(origin)
-}
-
-internal class ViewerRelatedShelves(private val feedOwner: (ViewerStreamSource) -> ViewerFeedOwner?) {
-    fun show(source: ViewerStreamSource, post: Post) {
-        feedOwner(source)?.related?.show(post)
-    }
-
-    fun dismiss(source: ViewerStreamSource) {
-        feedOwner(source)?.related?.clear()
-    }
-
-    fun retry(source: ViewerStreamSource) {
-        feedOwner(source)?.related?.retry()
-    }
-
-    companion object {
-        val SOURCES = setOf(ViewerStreamSource.SEARCH, ViewerStreamSource.FOR_YOU, ViewerStreamSource.CREATOR_PROFILE)
-    }
 }
 
 internal const val STATS_LIST_QUERY_HASH_PREFIX = "stats-list:"

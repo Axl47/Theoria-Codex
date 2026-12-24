@@ -1,6 +1,6 @@
 package com.theoriacodex.app.settings
 
-import androidx.activity.compose.BackHandler
+import com.theoriacodex.app.ui.ScreenBackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -161,7 +161,7 @@ fun StatsScreen(
             }
         }
         selected != null -> {
-            BackHandler { selectedCodexId = null }
+            ScreenBackHandler { selectedCodexId = null }
             CodexStatsDetail(selected, onOpenPost) { selectedCodexId = null }
         }
         else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, entry.availableYears), entry, today, openYear, { onShare(null) }, onCompare) {

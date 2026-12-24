@@ -81,49 +81,30 @@ class MediaSpoolRejectTest {
     }
 
     @Test
+    fun `a dropped entry that publishes after its replacement downloaded never overwrites or deletes the replacement (ADR 0237)`() =
+        droppedWhilePublishing { spool, host, publish ->
+            host.holdWholeAfter = Long.MAX_VALUE
+            host.bytes = repaired
+            val replacement = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+
+            publish()
+            spool.awaitQuiescent()
+
+            assertTrue("the dropped entry's burial kept the replacement", replacement.isFile)
+            assertArrayEquals(repaired, replacement.readBytes())
+        }
+
+    @Test
     fun `a last close that drops its entry while a worker is publishing it still deletes the published file, so the next open downloads again (ADR 0236, 0237)`() =
-        spoolTest {
-            val host = ScriptedMediaHost(gif(MIB), etag = null).apply {
-                holdWholeAfter = HELD_BYTES
-                ignoresCancel = true
-            }
-            val spool = spool(host)
-            val holding = CountDownLatch(1)
-            val publishing = CountDownLatch(1)
-            val publisher = CompletableDeferred<Thread>()
-            val first = async {
-                spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
-                    while (host.heldBodies.get() == 0) delay(POLL_MS)
-                    val entry = lease.entry
-                    val worker = thread {
-                        entry.withMonitorForTest {
-                            holding.countDown()
-                            publishing.await()
-                            entry.final.writeBytes(broken)
-                            entry.publish(entry.update { SpoolState.complete(broken.size.toLong(), it.policy) }.transferId)
-                        }
-                    }
-                    holding.await()
-                    publisher.complete(worker)
-                    entry to lease.view.transferId
-                }
-            }
-            try {
-                val worker = publisher.await()
-                while (blockedCount(worker) == 0) delay(POLL_MS)
-                publishing.countDown()
-                val (entry, _) = first.await()
-                assertFalse("the drop deleted the file the worker published", entry.final.exists())
-                host.bytes = repaired
+        droppedWhilePublishing { spool, host, publish ->
+            val entry = publish()
+            assertFalse("the drop deleted the file the worker published", entry.final.exists())
+            host.bytes = repaired
 
-                val (origin, bytes) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
+            val (origin, bytes) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
 
-                assertEquals(SpoolOrigin.STARTED, origin)
-                assertArrayEquals(repaired, bytes)
-            } finally {
-                publishing.countDown()
-                host.release()
-            }
+            assertEquals(SpoolOrigin.STARTED, origin)
+            assertArrayEquals(repaired, bytes)
         }
 
     @Test
@@ -229,6 +210,45 @@ class MediaSpoolRejectTest {
         val (origin, bytes) = late.await()
         assertEquals(SpoolOrigin.STARTED, origin)
         assertArrayEquals(repaired, bytes)
+    }
+
+    private fun droppedWhilePublishing(block: suspend (MediaSpool, ScriptedMediaHost, publish: suspend () -> SpoolEntry) -> Unit) = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), etag = null).apply {
+            holdWholeAfter = HELD_BYTES
+            ignoresCancel = true
+        }
+        val spool = spool(host)
+        val holding = CountDownLatch(1)
+        val publishing = CountDownLatch(1)
+        val publisher = CompletableDeferred<Thread>()
+        val dropped = async {
+            spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
+                while (host.heldBodies.get() == 0) delay(POLL_MS)
+                val entry = lease.entry
+                val worker = thread {
+                    entry.withMonitorForTest {
+                        holding.countDown()
+                        publishing.await()
+                        entry.final.writeBytes(broken)
+                        entry.publish(entry.update { SpoolState.complete(broken.size.toLong(), it.policy) }.transferId)
+                    }
+                }
+                holding.await()
+                publisher.complete(worker)
+                entry
+            }
+        }
+        try {
+            val worker = publisher.await()
+            while (blockedCount(worker) == 0) delay(POLL_MS)
+            block(spool, host) {
+                publishing.countDown()
+                dropped.await()
+            }
+        } finally {
+            publishing.countDown()
+            host.release()
+        }
     }
 
     private fun blockedCount(holder: Thread): Int =

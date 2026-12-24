@@ -12,7 +12,7 @@ import com.theoriacodex.app.ui.components.rememberFeedView
 import com.theoriacodex.app.ui.components.FeedPostFilter
 import com.theoriacodex.app.ui.components.FeedView
 import com.theoriacodex.app.ui.components.FeedDurations
-import androidx.activity.compose.BackHandler
+import com.theoriacodex.app.ui.ScreenBackHandler
 import com.theoriacodex.app.media.CodexOfflineRemovalUndo
 import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.domain.model.CodexLanguageFilter
@@ -275,7 +275,7 @@ private fun rememberCodexEditSelection(posts: List<Post>): MutableState<CodexEdi
     LaunchedEffect(posts.map(Post::id)) {
         selection.value = selection.value.retainAvailable(posts.mapTo(mutableSetOf(), Post::id))
     }
-    BackHandler(enabled = selection.value.active) { selection.value = selection.value.exit() }
+    ScreenBackHandler(enabled = selection.value.active) { selection.value = selection.value.exit() }
     return selection
 }
 

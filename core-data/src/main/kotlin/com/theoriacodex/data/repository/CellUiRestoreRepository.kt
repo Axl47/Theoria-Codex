@@ -70,12 +70,6 @@ internal class CellUiRestoreRepository(private val cell: StateCell<PersistedUiRe
 
     override suspend fun getFeedFabRestoreStates(): Map<String, FeedFabRestoreState> = cell.value().feedFabRestoreStates
 
-    override fun observeViewerLaunchContext(): Flow<ViewerLaunchContext?> = observe { it.viewerLaunchContext }
-
-    override suspend fun setViewerLaunchContext(context: ViewerLaunchContext?) {
-        mutateState { current -> current.copy(viewerLaunchContext = context) }
-    }
-
     override fun observeSwitchSourceSkipped(): Flow<Set<SourceKey>> = observe { it.switchSourceSkipped }
 
     override suspend fun updateSwitchSourceSkipped(transform: (Set<SourceKey>) -> Set<SourceKey>) {

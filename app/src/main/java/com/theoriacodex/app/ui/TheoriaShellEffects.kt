@@ -14,10 +14,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -215,27 +212,12 @@ internal fun HomeTabEffects(shell: TheoriaShell, screen: AppScreen) {
     val navigation = shell.navigation
     val pagerState = navigation.pagerState
     val onHome = screen == AppScreen.Home
-    var homeTabRestoreComplete by remember { mutableStateOf(false) }
-    var persistedHomeTabRoute by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(screen) {
-        if (!onHome) return@LaunchedEffect
-        pagerState.scrollToRoute(navigation.homeTabRoute)
-        homeTabRestoreComplete = true
-    }
-    LaunchedEffect(screen, homeTabRestoreComplete, pagerState.currentPage, pagerState.isScrollInProgress) {
-        if (!onHome || !homeTabRestoreComplete || pagerState.isScrollInProgress) return@LaunchedEffect
-        val route = TopLevelDestination.entries[pagerState.currentPage.coerceIn(0, TopLevelDestination.entries.lastIndex)].route
+    LaunchedEffect(onHome, pagerState.currentPage, pagerState.isScrollInProgress) {
+        if (!onHome || pagerState.isScrollInProgress) return@LaunchedEffect
+        val route = TopLevelDestination.entries[pagerState.currentPage].route
         navigation.homeTabRoute = route
-        if (persistedHomeTabRoute != route) {
-            shell.data.homeTabs.save(route)
-            persistedHomeTabRoute = route
-        }
+        shell.data.homeTabs.save(route)
     }
-}
-
-internal suspend fun PagerState.scrollToRoute(route: String) {
-    val targetIndex = TopLevelDestination.entries.indexOfFirst { destination -> destination.route == route }.coerceAtLeast(0)
-    if (targetIndex != currentPage) scrollToPage(targetIndex)
 }
 
 @Composable

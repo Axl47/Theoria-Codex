@@ -22,12 +22,15 @@
 
 ### Fixed
 
+- Going back to an episode you left partway no longer flashes its picture stretched over the whole screen, or its subtitles much too large, before it plays.
+- With the controls locked, tapping the screen no longer puts the Unlock button on top of the subtitles. They move up, as they do for the controls.
 - The loading circle shows from the moment an episode opens. It used to appear only once the episode's address was found; other videos that need a look-up before they play had the same gap.
 - With the phone sideways, holding a card or the Viewer's save button shows every Codex and More. They were cut off at the edge of the screen or hidden behind the card.
 - With the phone sideways, short swipes on a For You or Triage card count again. A swipe could light up a Codex or a tag to hide and then do nothing when you let go.
 - Post info and other menus no longer keep bouncing after you swipe up on them with the phone sideways.
 - Turning the phone sideways with a post's info open keeps its tags readable: the tag search folds away.
 - With the phone sideways, Save to Codex no longer sits under the navigation buttons or the camera.
+- One press of Back now closes the Inbox, Storage, Transfers and picture look-up sheets. When their content loaded a moment late, the first press only lowered the sheet to half the screen.
 - A big GIF in the Viewer no longer creeps forward a few frames at a time on a slow connection: when it runs out, it waits until 1.5 seconds more have arrived, or the end, and shows the loading spinner meanwhile.
 - GIFs and Pixiv animations download faster and more steadily when other posts from the same site are loading, on sites that sent everything over one connection.
 - GIFs in a feed start sooner: a card asks for its GIF right away instead of after its still picture, and on Wi-Fi the next few GIFs load once the ones on screen are done.
@@ -70,6 +73,7 @@
 - Similar on Danbooru and on Safebooru-type sites you added no longer turns into the artist's posts, or posts that share only an upkeep tag such as check_commentary.
 - With Animated only on, For You's related posts and the Viewer's Similar trail are searched as animated posts, instead of searching everything and hiding the stills.
 - Find in Series also appears for series tags on Safebooru-type sites.
+- Storage in Settings no longer lists a Downloads row that always read 0 B. Your downloaded files are untouched.
 
 ## [2.4.0] - 2026-12-24
 

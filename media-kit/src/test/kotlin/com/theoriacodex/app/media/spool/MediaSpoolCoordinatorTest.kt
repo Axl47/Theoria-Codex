@@ -173,7 +173,7 @@ class MediaSpoolCoordinatorTest {
         entered.await()
         try {
             purgeSpool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
-            until { blockedOn(holder) }
+            until { purgeSpool.purgeBlockedOn(holder) }
             val handoffSeedStarted = CountDownLatch(1)
             val handoffSeedFinish = CountDownLatch(1)
             val purgeWaiter = scope.launch {
@@ -371,7 +371,7 @@ class MediaSpoolCoordinatorTest {
         var churn: Job? = null
         try {
             spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
-            until { blockedOn(holder) }
+            until { spool.purgeBlockedOn(holder) }
             val seed = { file: File -> seedStarted.complete(Unit); seedGo.await(); file.writeBytes(bytes); true }
             val reopened = scope.async(CoroutineName(QUEUED_OPENER)) {
                 spool.open(request, AdmissionRole.ACTIVE, seed = seed) { lease -> lease.awaitComplete().readBytes() to lease.entry }
@@ -485,7 +485,7 @@ class MediaSpoolCoordinatorTest {
         assertTrue("old entry has no lingering lease", oldEntry.leases.value.isEmpty() && oldEntry.state.value.readers == 0)
         assertEquals("the old reader's close released the doomed entry", 0, spool.audit().doomed)
         assertTrue("admission idle after replacement", admission.idle)
-        assertArrayEquals(bytes, spool.keptFile(request.key)?.readBytes())
+        assertArrayEquals(bytes, spool.audit().entries[request.key]?.finalFile?.value?.readBytes())
     }
 
     @Test
@@ -555,7 +555,7 @@ class MediaSpoolCoordinatorTest {
         }
     }
 
-    private fun blockedOn(holder: Thread): Boolean = blockedCount(holder) > 0
+    private fun MediaSpool.purgeBlockedOn(holder: Thread): Boolean = audit().ops[request.key] == "PURGE" && blockedCount(holder) > 0
 
     private fun blockedCount(holder: Thread): Int =
         ManagementFactory.getThreadMXBean().dumpAllThreads(true, false).count { info ->

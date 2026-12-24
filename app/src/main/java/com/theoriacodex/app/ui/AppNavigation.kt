@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -67,7 +66,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.ui.motion.TheoriaMotion
-import com.theoriacodex.app.viewer.LocalViewerCovered
 import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.viewerForkFadeIn
 import com.theoriacodex.app.ui.trails.viewerForkFadeOut
@@ -227,7 +225,10 @@ private class CoveredDecorator(stack: AppBackStack) : NavEntryDecorator<BackStac
         val transition = LocalNavAnimatedContentScope.current.transition
         val arriving = transition.targetState == EnterExitState.Visible && transition.currentState != EnterExitState.Visible
         val viewer = entry.metadata.shown.screen == AppScreen.Viewer || stack.current.screen == AppScreen.Viewer
-        CoveredLifecycle(!arriving && viewer && stack.covers(entry.contentKey as String)) { entry.Content() }
+        val covered = remember(stack, entry.contentKey) { { stack.covers(entry.contentKey as String) } }
+        CompositionLocalProvider(LocalScreenCovered provides covered) {
+            CoveredLifecycle(!arriving && viewer && covered()) { entry.Content() }
+        }
     },
 )
 
@@ -246,14 +247,13 @@ private fun ScreenFrame(stack: AppBackStack, entry: BackStackEntry, sharedScope:
     val background = Modifier.background(MaterialTheme.colorScheme.background)
     when (val screen = entry.screen) {
         AppScreen.Viewer -> key(entry.revision) {
-            val covered = remember(stack, entry) { { stack.covers(entry.id) } }
-            CompositionLocalProvider(LocalViewerEntryId provides entry.id, LocalViewerCovered provides covered) {
+            CompositionLocalProvider(LocalViewerEntryId provides entry.id) {
                 ViewerReturnLifetime(LocalNavAnimatedContentScope.current) { stack.current.screen != AppScreen.Viewer && !entry.isTrailLevel() }
                 Box(touches.then(inset), propagateMinConstraints = true) { content() }
             }
         }
         is AppScreen.CodexDetail -> {
-            BackHandler { stack.backFrom(entry.id) }
+            ScreenBackHandler { stack.backFrom(entry.id) }
             Box(touches.fillMaxSize().codexMorph(screen.codexId, rememberCodexMorph(sharedScope)).then(background).then(inset)) { content() }
         }
         AppScreen.Home -> Box(touches.fillMaxSize().then(background), propagateMinConstraints = true) { content() }
@@ -295,7 +295,7 @@ internal fun statisticsUsageCategory(
         is ViewerSeries.Watching -> StatisticsUsageCategory.ANIME
         null -> StatisticsUsageCategory.WATCHING
     }
-    AppScreen.CreatorProfile, is AppScreen.BranchSearch -> StatisticsUsageCategory.BROWSING
+    is AppScreen.Creator, is AppScreen.BranchSearch -> StatisticsUsageCategory.BROWSING
     is AppScreen.CodexDetail, is AppScreen.LibrarySearch -> StatisticsUsageCategory.CODEX
     AppScreen.Home -> when (homeTabRoute) {
         TopLevelDestination.Search.route,

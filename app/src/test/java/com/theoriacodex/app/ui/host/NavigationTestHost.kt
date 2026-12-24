@@ -6,9 +6,11 @@ import com.theoriacodex.app.ui.TheoriaScreenHost
 import com.theoriacodex.app.ui.backstack.AppBackStack
 import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.backstack.rememberAppBackStack
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.SourceKey
 
 internal enum class Kind(val screen: AppScreen) {
-    HOME(AppScreen.Home), SETTINGS(AppScreen.Settings()), SEARCH(AppScreen.BranchSearch()), CREATOR(AppScreen.CreatorProfile),
+    HOME(AppScreen.Home), SETTINGS(AppScreen.Settings()), SEARCH(AppScreen.BranchSearch()), CREATOR(AppScreen.Creator(CreatorProfile(SourceKey.PIXIV, "artist", "1"))),
     VIEWER(AppScreen.Viewer), CODEX(AppScreen.CodexDetail("codex")),
 }
 

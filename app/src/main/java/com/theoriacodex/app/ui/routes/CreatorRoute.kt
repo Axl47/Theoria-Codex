@@ -33,8 +33,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.data.repository.FeedFabRestoreState
 
 internal data class CreatorRouteConfig(
-    val activeCreator: CreatorProfile?,
-    val activeMembers: List<CreatorProfile> = listOfNotNull(activeCreator),
+    val activeCreator: CreatorProfile,
+    val activeMembers: List<CreatorProfile>,
     val followed: Boolean = false,
     val availableSources: Set<SourceKey>,
     val marks: FeedMarks,
@@ -84,11 +84,9 @@ internal fun CreatorRoute(
     SideEffect { currentOnOwnerAvailable(owner) }
 
     LaunchedEffect(owner, config.activeCreator, config.activeMembers) {
-        config.activeCreator?.let { creator ->
-            val shown = owner.state.value
-            if (shown.creator != creator || shown.members != config.activeMembers) {
-                owner.onAction(CreatorAction.OpenCreator(creator, members = config.activeMembers))
-            }
+        val shown = owner.state.value
+        if (shown.creator != config.activeCreator || shown.members != config.activeMembers) {
+            owner.onAction(CreatorAction.OpenCreator(config.activeCreator, members = config.activeMembers))
         }
     }
     LaunchedEffect(owner, config.availableSources) {

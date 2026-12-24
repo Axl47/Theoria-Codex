@@ -10,6 +10,7 @@ import com.theoriacodex.app.series.SeriesViewerChoices
 import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.ProvidePostActions
@@ -25,7 +26,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +55,6 @@ import com.theoriacodex.app.ui.components.creatorFeedFabContext
 import com.theoriacodex.app.ui.routes.BrowsingDestinationStateBoundary
 import com.theoriacodex.app.ui.routes.CodexDetailDestinationState
 import com.theoriacodex.app.ui.routes.CodexDetailDestinationStateBoundary
-import com.theoriacodex.app.ui.routes.CreatorProfileStateSaver
 import com.theoriacodex.app.ui.routes.CreatorRoute
 import com.theoriacodex.app.ui.routes.CreatorRouteCallbacks
 import com.theoriacodex.app.ui.routes.CreatorRouteConfig
@@ -108,7 +107,7 @@ internal fun TheoriaScreen(
     is AppScreen.CodexDetail -> CodexDetailEntry(shell, entry, screen.codexId)
     is AppScreen.LibrarySearch -> LibrarySearchDestination(shell, entry, screen.profileId)
     is AppScreen.BranchSearch -> SearchDestination(shell, shell.routes.searchFor(entry), remember(screen) { screen.openingAction() })
-    AppScreen.CreatorProfile -> CreatorDestination(shell, shell.routes.searchFor(entry))
+    is AppScreen.Creator -> CreatorDestination(shell, screen.creator, shell.routes.searchFor(entry))
     AppScreen.Viewer -> ViewerDestination(shell, entry)
     is AppScreen.Settings -> SettingsScreenDestination(shell, entry, screen.link)
     is AppScreen.BuiltInSite -> BuiltInSiteDestination(shell, entry, screen.source)
@@ -252,11 +251,9 @@ private fun CodexDetailContent(
 }
 
 @Composable
-private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
+private fun CreatorDestination(shell: TheoriaShell, creator: CreatorProfile, search: SearchScope) {
     val routes = shell.routes
-    val entryCreator by rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf(shell.pendingCreatorProfile) }
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
-        val creator = entryCreator ?: return@BrowsingDestinationStateBoundary
         val members = state.settings.creatorAliases.membersOf(creator)
         val creatorIdentity = if (members.size > 1) creatorGroupKey(members) else creator.profileId ?: creator.uploadsQuery ?: creator.displayName
         val fabContext = creatorFeedFabContext(members.first().source.id, creatorIdentity)
@@ -296,7 +293,6 @@ private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
                             ViewerStreamSource.CREATOR_PROFILE,
                             FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
                             search = search,
-                            saveContext = false,
                             singleTop = !effect.liveSearchBinding,
                         )
                     },
@@ -318,7 +314,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: BackStackEntry) {
     val workflow = remember(shell, search) { shell.viewerWorkflowFor(search) }
     val tagActions = remember(search) { viewerTagSearchActions(search) }
     val effectCallbacks = remember(shell, level.isFork, level.feed, workflow) {
-        viewerEffectCallbacks(shell, tagActions, search, workflow).forLevel(level) { shell.backStack.pop() }
+        viewerEffectCallbacks(shell, tagActions, workflow).forLevel(level) { shell.backStack.pop() }
     }
     val screenCallbacks = remember(shell, workflow) { viewerScreenCallbacks(shell, search, workflow) }
     val onOwnerChanged = remember<(ViewerViewModel?) -> Unit>(routes.viewer) {
@@ -456,10 +452,6 @@ private suspend fun TheoriaShell.viewerDownloadOrigin(): String {
     }
 }
 
-private fun TheoriaShell.clearViewerContext(search: SearchScope) {
-    if (search === routes.home) scope.launch { features.search.setViewerLaunchContext(null) }
-}
-
 private fun viewerTagSearchActions(search: SearchScope): PostTagSearchActions {
     fun stage(edit: SearchAction.DraftEdit) = search.dispatchOrQueue(SearchAction.StageDraftEdit(edit))
     return PostTagSearchActions(
@@ -472,7 +464,7 @@ private fun viewerTagSearchActions(search: SearchScope): PostTagSearchActions {
     )
 }
 
-private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearchActions, search: SearchScope, workflow: ViewerRouteWorkflow) = ViewerRouteEffectCallbacks(
+private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearchActions, workflow: ViewerRouteWorkflow) = ViewerRouteEffectCallbacks(
     onSavePost = { post, context ->
         shell.requestSaveToCodex(
             post = post,
@@ -502,22 +494,18 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
     onRecoverMedia = { post, failedMedia, context, stillApplies ->
         workflow.recoverMedia(post, failedMedia, context.streamSource, context.queryHash, stillApplies)
     },
-    onLoadMore = workflow::loadMore,
-    onDismiss = {
-        shell.clearViewerContext(search)
-        shell.backStack.pop()
-    },
+    onLoadMore = { source -> workflow.feedOwner(source)?.loadNextPage() },
+    onDismiss = { shell.backStack.pop() },
     onRestorationUnavailable = {
-        shell.clearViewerContext(search)
         shell.toast("Viewer session expired")
         shell.backStack.pop()
     },
 )
 
 private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, workflow: ViewerRouteWorkflow) = ViewerScreenCallbacks(
-    onDismissRelatedPosts = workflow.relatedShelves::dismiss,
-    onRetryRelatedPosts = workflow.relatedShelves::retry,
-    onShowRelatedPosts = workflow.relatedShelves::show,
+    onDismissRelatedPosts = { source -> workflow.feedOwner(source)?.related?.clear() },
+    onRetryRelatedPosts = { source -> workflow.feedOwner(source)?.related?.retry() },
+    onShowRelatedPosts = { source, post -> workflow.feedOwner(source)?.related?.show(post) },
     onRemoveFromCodex = shell.owners.codexCommands::removePost,
     onPlaybackModeSelected = { shell.owners.settings.onAction(SettingsAction.SetViewerPlaybackMode(it)) },
     onOrientationLockSelected = { shell.owners.settings.onAction(SettingsAction.SetViewerOrientationLock(it)) },
@@ -542,10 +530,7 @@ private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, work
     },
     onPlaybackProgress = { post, progress, session -> workflow.recordPlaybackProgress(post, progress, session) },
     onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
-    onGoToSearch = {
-        shell.clearViewerContext(search)
-        shell.showSearch(search)
-    },
+    onGoToSearch = { shell.showSearch(search) },
     onOpenCreatorFallback = shell::launchOpenCreator,
     onShareSeriesEntry = shell::shareSeriesEntry,
 )

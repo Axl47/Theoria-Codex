@@ -6,7 +6,6 @@ enum class MediaStorageCategory {
     VIDEO,
     GIF,
     ANIMATION,
-    DOWNLOADS,
 }
 
 data class MediaStorageUsage(val category: MediaStorageCategory, val bytes: Long)
@@ -24,7 +23,6 @@ fun mediaStorageBreakdown(
     videoBytes: Long,
     gifBytes: Long,
     animationBytes: Long,
-    downloadBytes: Long,
 ): MediaStorageBreakdown = MediaStorageBreakdown(
     listOf(
         MediaStorageUsage(MediaStorageCategory.OFFLINE, offlineBytes.coerceAtLeast(0)),
@@ -32,6 +30,5 @@ fun mediaStorageBreakdown(
         MediaStorageUsage(MediaStorageCategory.VIDEO, videoBytes.coerceAtLeast(0)),
         MediaStorageUsage(MediaStorageCategory.GIF, gifBytes.coerceAtLeast(0)),
         MediaStorageUsage(MediaStorageCategory.ANIMATION, animationBytes.coerceAtLeast(0)),
-        MediaStorageUsage(MediaStorageCategory.DOWNLOADS, downloadBytes.coerceAtLeast(0)),
     ),
 )

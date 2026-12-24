@@ -143,7 +143,6 @@ private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewe
         openFeedViewer(
             ViewerStreamSource.SEARCH,
             FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
-            saveContext = false,
             singleTop = !effect.liveSearchBinding,
             saveQuery = query?.takeUnless { effect.fromTypedId },
             search = search,
@@ -232,7 +231,6 @@ private suspend fun TheoriaShell.launchForYouPost(level: ForYouLevel, post: Post
     openFeedViewer(
         ViewerStreamSource.FOR_YOU,
         FeedViewerLaunch(posts, context, liveSearchBinding = true, visibilityFilters = SearchVisibilityFilters()),
-        saveContext = false,
         singleTop = false,
         saveQuery = level.query,
         channel = channel,
@@ -244,7 +242,6 @@ private fun TheoriaShell.openForYouRelated(seed: Post, posts: List<Post>, index:
         openFeedViewer(
             ViewerStreamSource.FOR_YOU,
             FeedViewerLaunch(posts, relatedViewerContext(seed, index), liveSearchBinding = false, visibilityFilters = SearchVisibilityFilters()),
-            saveContext = false,
             singleTop = false,
         )
     }

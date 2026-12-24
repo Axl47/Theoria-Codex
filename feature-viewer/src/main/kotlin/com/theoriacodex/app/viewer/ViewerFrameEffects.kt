@@ -36,6 +36,7 @@ import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.rememberMediaNetworkMetered
+import com.theoriacodex.app.ui.LocalScreenCovered
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
@@ -269,7 +270,7 @@ private fun ViewerBackHandlers(
     }
     BackHandler(enabled = !frame.leaving && !frame.locked && frame.mediaOverviewVisible, onBack = controls::back)
     BackHandler(enabled = !frame.leaving && frame.clipping) { controls.cancelClip() }
-    val covered = LocalViewerCovered.current
+    val covered = LocalScreenCovered.current
     val backDistance = with(LocalDensity.current) { VIEWER_BACK_DISTANCE.toPx() }
     PredictiveBackHandler(enabled = !frame.leaving && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
         var committed = false

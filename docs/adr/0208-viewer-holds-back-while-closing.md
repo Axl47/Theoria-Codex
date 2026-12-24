@@ -26,7 +26,7 @@ the return ends.
 
 `ViewerRouteEffectCallbacks.onDismiss` is not a suspend function, so the route clears the session, pops and begins the
 return without yielding, and the Viewer never recomposes in between. Work the dismissal does not need to wait for runs
-in the shell's scope; the launch context it clears is read only when a Viewer is rebuilt after process death.
+in the shell's scope.
 
 ## Consequences
 
