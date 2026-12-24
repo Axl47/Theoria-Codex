@@ -42,7 +42,6 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -229,7 +228,6 @@ private fun SaveToCodexSheetLayout(
     TheoriaBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag(SAVE_TO_CODEX_SHEET_TAG),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = if (landscape) Dp.Unspecified else BottomSheetDefaults.SheetMaxWidth,
         dragHandle = null,
     ) {

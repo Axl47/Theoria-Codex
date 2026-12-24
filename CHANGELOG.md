@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- One press of Back now closes the Inbox, Storage, Transfers and picture look-up sheets. When their content loaded a moment late, the first press only lowered the sheet to half the screen.
 - A big GIF in the Viewer no longer creeps forward a few frames at a time on a slow connection: when it runs out, it waits until 1.5 seconds more have arrived, or the end, and shows the loading spinner meanwhile.
 - GIFs larger than 8 megapixels, up to 12, now have a timeline and can be sought in the Viewer.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
