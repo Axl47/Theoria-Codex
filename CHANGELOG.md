@@ -17,6 +17,12 @@
 
 - Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
 
+- Filters lists the lanes you snoozed today, dimmed, after the rest of your For You mix. Tap one to wake it before tomorrow.
+
+### Fixed
+
+- For You no longer stays on "No recommendations yet" the day after you snooze every lane: it plans again when you return.
+- When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
 ### Fixed
 
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
