@@ -44,8 +44,12 @@ import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.TheoriaAppContent
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SavedSearchNewPosts
+import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -152,6 +156,37 @@ class SavedSearchesCodexJourneyTest {
             while (retention.session.value == null && System.nanoTime() < deadline) compose.mainClock.advanceTimeByFrame()
             assertEquals(SearchVisibilityFilters(animatedOnly = true), retention.session.value?.searchVisibilityFilters)
             compose.mainClock.autoAdvance = true
+        } finally {
+            compose.tearDownJourney(graph, scope, hideApp)
+        }
+    }
+
+    @Test fun `a Saved shelf counts as new only the cards its Swipe new deck will show (ADR 0248)`() {
+        val source = SourceKey.PIXIV
+        val posts = savedSearchPosts(source).map { post -> if (post.id.sourcePostId == "first") post.copy(isVideo = true) else post }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = runBlocking(Dispatchers.IO) {
+            JourneyAppContainer(ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(source to posts), scope).also {
+                it.awaitReady()
+                val saved = it.data.savedSearches.save("First search", RecentSearchEntry(
+                    Query(QueryMode.Source(source), listOf("a"), emptyList(), SortMode.NEWEST, null), "a", 1,
+                ))
+                val now = System.currentTimeMillis()
+                val latest = listOf(posts[0].id, posts[2].id, PostId(source, "not-loaded")).map(PostId::markKey)
+                it.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                    SavedSearchNewPosts(mapOf(saved.id to now), mapOf(saved.id to NewPostMarks(latestPostIds = latest, checkedAtEpochMs = 1)))
+                }
+                it.data.uiRestoreRepository.setFeedFabRestoreState(
+                    codexFeedFabContext(SAVED_SEARCHES_CODEX_ID), FeedFabRestoreState(animatedOnly = true),
+                )
+            }
+        }
+        var hideApp = {}
+        try {
+            hideApp = compose.showJourney { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
+            openSavedShelves()
+            compose.waitUntilSettled(10_000) { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Swipe new posts in Searches").assertExists()
         } finally {
             compose.tearDownJourney(graph, scope, hideApp)
         }
