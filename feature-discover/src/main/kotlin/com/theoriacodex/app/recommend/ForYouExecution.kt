@@ -3,7 +3,10 @@ package com.theoriacodex.app.recommend
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.media.isAnimatedPost
+import com.theoriacodex.app.triage.HideRules
+import com.theoriacodex.app.triage.hideRules
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -77,7 +80,11 @@ interface ForYouRouteEngine {
     suspend fun rememberDeck(request: ForYouFeedRequest, posts: List<Post>) = Unit
 }
 
-internal fun ForYouFeedRequest.blocked() = settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty()
+internal fun ForYouFeedRequest.blocked() = settings.hiddenSeeds(settings.hideRules())
+
+internal fun AppSettings.hiddenSeeds(rules: HideRules): List<ForYouBlacklistEntry> =
+    forYouBlacklistByProfile[activeProfileId].orEmpty() +
+        rules.artistTags.flatMap { (source, tags) -> tags.map { ForYouBlacklistEntry(source, listOf(it)) } }
 
 internal fun ForYouFeedRequest.deckKey(): String =
     listOf(settings.activeProfileId, selectedSources.map { it.id }.sorted().joinToString(","), sortMode.name, media.key).joinToString("|")

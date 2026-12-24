@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.tags.normalizeMatchToken
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -10,6 +11,10 @@ import java.util.UUID
 
 fun CreatorProfile.followKey(): String = "${source.id}:${profileId?.takeIf(String::isNotBlank)
     ?: uploadsQuery?.takeIf(String::isNotBlank) ?: profileUrl.orEmpty()}"
+
+fun CreatorProfile.identityKey(): String =
+    if (listOf(profileId, uploadsQuery, profileUrl).any { !it.isNullOrBlank() }) followKey()
+    else "${source.id}:name:${normalizeMatchToken(displayName)}"
 
 data class FollowedCreator(
     val creator: CreatorProfile,

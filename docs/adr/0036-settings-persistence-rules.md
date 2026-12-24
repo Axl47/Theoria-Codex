@@ -22,6 +22,7 @@ Callers that exceed a limit get an error instead of losing data. Changing weight
 
 ## Guarded by
 
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/HiddenCreatorsTest.kt`: `the settings file keeps hidden creators, and stays as it was without them (ADR 0036)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileCapacityTest.kt`: `profile favorite and blacklist overflow preserve the complete durable state (ADR 0036)`, `restore checks combined capacity before mutation and last available slot survives reopen (ADR 0036)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/DataStoreRepositoriesTest.kt`: `settings persistence policy bounds growing profile-owned collections (ADR 0036)`, `source weight memory survives repository reconstruction (ADR 0036)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SourceWeightSettingsTest.kt`: `editing active configuration updates active weights too (ADR 0036)`, `group weights survive normalization without changing other source configurations (ADR 0036)`

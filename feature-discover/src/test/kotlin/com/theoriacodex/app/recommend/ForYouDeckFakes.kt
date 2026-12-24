@@ -9,7 +9,8 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.trails.TrailPage
 import com.theoriacodex.app.trails.TrailPager
 import com.theoriacodex.app.trails.TrailSpec
-import com.theoriacodex.app.triage.HiddenTag
+import com.theoriacodex.app.triage.HideRules
+import com.theoriacodex.app.triage.HideTarget
 import com.theoriacodex.app.triage.TriageActions
 import com.theoriacodex.app.triage.TriageReversal
 import com.theoriacodex.app.ui.navigation.TrailRequest
@@ -67,6 +68,9 @@ internal fun hiding(vararg tags: String): AppSettings = AppSettings().let { sett
     settings.copy(forYouBlacklistByProfile = mapOf(settings.activeProfileId to tags.map { ForYouBlacklistEntry(DECK_SOURCE, listOf(it)) }))
 }
 
+internal fun hidingCreator(creator: CreatorProfile): AppSettings =
+    AppSettings().let { it.copy(hiddenCreatorsByProfile = mapOf(it.activeProfileId to listOf(creator))) }
+
 internal class FakeForYouEngine(var tags: List<String>, private val pages: Int = 4, private val pageSize: Int = PAGE) : ForYouRouteEngine {
     var sources = listOf(DECK_SOURCE)
     var trending: List<String> = emptyList()
@@ -106,7 +110,7 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         builds++
         planGate?.await()
         check(!failLanes) { "down" }
-        val hidden = request.settings.forYouBlacklistByProfile[request.settings.activeProfileId].orEmpty()
+        val hidden = request.blocked()
         val shown = { tags: List<String> -> !hidden.hidesSeed(DECK_SOURCE, tags) }
         val asleep = { tags: List<String> -> tags.matchesDial(DECK_SOURCE, request.snoozed) }
         planned += request
@@ -176,10 +180,10 @@ internal class FakeTrails(
 internal class FakeDeckActions : TriageActions {
     val liked = mutableListOf<PostId>()
     val unliked = mutableListOf<PostId>()
-    val hidden = mutableListOf<Pair<SourceKey, String>>()
+    val hid = mutableListOf<HideTarget>()
     var failLike = false
     var likeGate: CompletableDeferred<Unit>? = null
-    override val hiddenTags: Flow<Set<HiddenTag>> = flowOf(emptySet())
+    override val hidden = MutableStateFlow(HideRules())
 
     override suspend fun like(post: Post): TriageReversal? {
         likeGate?.await()
@@ -188,9 +192,9 @@ internal class FakeDeckActions : TriageActions {
         return { unliked += post.id }
     }
 
-    override suspend fun hide(source: SourceKey, tag: String): TriageReversal? {
-        hidden += source to tag
-        return { hidden -= source to tag }
+    override suspend fun hide(target: HideTarget): TriageReversal? {
+        hid += target
+        return { hid -= target }
     }
 }
 

@@ -253,7 +253,7 @@ private fun pahealPost(
     height = height,
     canonicalTags = tags,
     rawTags = tags,
-    authorName = tags.firstOrNull(),
+    authorName = null,
     createdAtEpochMs = createdAtEpochMs,
     title = title,
 ).let { post -> post.copy(contentHash = post.fileHash) }

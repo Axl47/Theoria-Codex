@@ -112,7 +112,7 @@ object SettingDestinations {
     val Stats = SettingDestination("stats", "Your stats", listOf("stats", "statistics", "usage"))
     val ShareStats = SettingDestination("share-stats", "Share my stats")
     val CompareStats = SettingDestination("compare-stats", "Compare with a friend")
-    val HiddenTags = SettingDestination("hidden-tags", "Hidden tags", listOf("blacklist", "blocked", "mute"))
+    val HiddenTags = SettingDestination("hidden-tags", "Hidden tags", listOf("blacklist", "blocked", "mute", "artist", "creator"))
     val SourceMix = SettingDestination("source-mix", "Source mix", listOf("weights", "sources"))
     val Sites = SettingDestination("sites", "Sites & accounts", listOf("sources", "accounts", "sign in", "log in"))
 
