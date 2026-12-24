@@ -176,7 +176,7 @@ private class ViewerImageState {
     var loading by mutableStateOf(false)
     var visible by mutableStateOf(false)
 
-    fun spins(awaitsVideo: Boolean) = awaitsVideo || loading && !visible
+    fun spins(awaitsVideo: Boolean) = if (visible) awaitsVideo else loading
 
     fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents, previewFallback: Boolean) {
         loading = false

@@ -57,17 +57,21 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
         lookup.complete(Unit)
         waitFor("the episode $how plays", timeoutMillis = 30_000) {
             assertNoCover(how)
-            (timelineFraction() ?: 0f) > 0f && !spinner.isDisplayed()
+            videoShare() > PLAYING && !spinner.isDisplayed()
         }
     }
 
     private fun assertNoCover(how: String) = assertTrue("the episode $how shows its cover while it loads", coverShare() < SHOWN)
 
-    private fun coverShare(): Float {
+    private fun coverShare() = screenShare { Color.red(it) > 80 && Color.green(it) < 40 && Color.blue(it) < 40 }
+
+    private fun videoShare() = screenShare { Color.blue(it) in 90..220 && Color.red(it) < 80 && Color.green(it) in 40..120 }
+
+    private fun screenShare(matches: (Int) -> Boolean): Float {
         val screen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         val sample = Bitmap.createScaledBitmap(screen, SAMPLE_SIDE, SAMPLE_SIDE, false)
         val pixels = IntArray(SAMPLE_SIDE * SAMPLE_SIDE).also { sample.getPixels(it, 0, SAMPLE_SIDE, 0, 0, SAMPLE_SIDE, SAMPLE_SIDE) }
-        return pixels.count { Color.red(it) > 80 && Color.green(it) < 40 && Color.blue(it) < 40 } / pixels.size.toFloat()
+        return pixels.count(matches) / pixels.size.toFloat()
     }
 
     private fun giveTheAnimeARedCover() = io {
@@ -87,5 +91,6 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
         const val HELD_LOOKS = 10
         const val SAMPLE_SIDE = 100
         const val SHOWN = 0.005f
+        const val PLAYING = 0.1f
     }
 }
