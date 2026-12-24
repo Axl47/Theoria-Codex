@@ -8,8 +8,8 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 ## Owns
 
 - Feed paging and merging: page demand, each source's continuation token, the merged post list (`FeedPageDemand`,
-  `FeedCursor`, `mergeFeedPosts`).
-- Which posts are the same post: dedup by ID, MD5 and picture hash, and the cross-site copy index (`distinctByFile`,
+  `FeedCursor`).
+- Which posts are the same post: dedup by ID, MD5 and picture hash, and the cross-site copy index (`FeedCards`,
   `FileMirrorIndex`, `PreviewPictureHasher`).
 - The pipeline every grid runs: duration reveal, mark and visibility filters, related shelves, and the state it
   keeps while the Viewer covers the feed (`rememberFeedView`, `FeedRetainedState`).
@@ -27,7 +27,7 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 A feed:
 
 1. A route owner asks for pages as the grid nears its end (`FeedPageDemand`, `FeedCursor`), and each page merges
-   in accepted order (`mergeFeedPosts`).
+   in accepted order (`FeedCards`).
 2. `rememberFeedView` reveals posts whose length is decided (`DurationReveal`), filters off the main thread while
    the previous list stays up (`rememberCarriedFilter`), and inserts related shelves.
 3. `AdaptivePostGrid` lays out cards inside a feed viewport and a motion scope (`ProvideFeedMotion`), and publishes the
@@ -40,7 +40,7 @@ A search:
 1. A committed edit (a tag added, a source or filter changed) updates the draft through `SearchDraftReducer`, and
    `LiveSearchScheduler` runs it after a pause. Typing alone runs nothing.
 2. `SearchViewModel` drops the stale request and asks `SearchCoordinator`; across sources, `UnifiedSearchOrchestrator`
-   shapes terms per source, publishes first answers, appends later ones below and dedups (`distinctByFile`).
+   shapes terms per source, publishes first answers and appends later ones below, copies included; the feed folds them (`FeedCards`).
 3. `SearchStateReducer` admits only the in-flight request's answer; results on screen stay until it replaces them.
 4. Closing the composer or filter sheet, opening a post or first scrolling the results settles the search
    (`SearchSettlement`): it enters history (`SearchQueryHistory`) and Recents.
@@ -218,7 +218,7 @@ A Triage deck:
 
 ## Code map
 
-- `app-logic/src/main/kotlin/com/theoriacodex/app/feed/`: `FeedPageDemand`, `FeedCursor`, `mergeFeedPosts`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/feed/`: `FeedPageDemand`, `FeedCursor`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/search/`: `SearchStateReducer`, `SearchDraftReducer`,
   `SearchQueryHistory`, `searchExecutionKey`, `SearchVisibilityFilters`, `rankUnifiedTagSuggestions`,
   `placeOmniboxMatches`, `FEED_PLAYER_ACTIVATION_DELAY_MS`, `FEED_PLAYER_RELEASE_GRACE_MS`
@@ -239,7 +239,7 @@ A Triage deck:
   `LiveSearchScheduler`, `SearchSettlement`, `SearchScrollPersistenceController`, `SearchSavedQueryCodec`,
   `SearchComposerSheet`, `ComposerRemovalUndo`, `FileBackedTagSuggestionStore`, `retrySearchAfterReconnect`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/orchestration/`: `UnifiedSearchOrchestrator`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`, `PictureHash.kt`: `distinctByFile`,
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`, `FeedCards.kt`, `PictureHash.kt`: `FeedCards`,
   `PictureHashIndex`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PreviewPictureHasher.kt`, `viewer/VideoTransfers.kt`:
   `PreviewPictureHasher`, `FeedVideoWindow`

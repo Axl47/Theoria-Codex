@@ -23,6 +23,7 @@ import com.theoriacodex.app.search.state.SearchStateChange
 import com.theoriacodex.app.search.state.SearchStateReducer
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.SourceKey
@@ -45,7 +46,7 @@ class SearchRefreshPresentationTest {
         val post = testPost(SourceKey.PIXIV, "page-failure").copy(
             preview = ImageRef(null, "/nonexistent/preview.jpg", "image/jpeg"), full = null, media = emptyList(),
         )
-        val state = mutableStateOf(SearchUiState(content = SearchContentUiState(results = listOf(post), hasExecutedSearch = true)))
+        val state = mutableStateOf(SearchUiState(content = SearchContentUiState(cards = FeedCards(listOf(post)), hasExecutedSearch = true)))
         val actions = mutableListOf<SearchAction>()
         compose.setContent {
             MaterialTheme { Box(Modifier.size(400.dp, 700.dp)) {
@@ -69,7 +70,7 @@ class SearchRefreshPresentationTest {
         val post = testPost(SourceKey.PIXIV, "refresh-failure").copy(
             preview = ImageRef(null, "/nonexistent/preview.jpg", "image/jpeg"), full = null, media = emptyList(),
         )
-        val shown = SearchUiState(content = SearchContentUiState(results = listOf(post), hasExecutedSearch = true))
+        val shown = SearchUiState(content = SearchContentUiState(cards = FeedCards(listOf(post)), hasExecutedSearch = true))
         val request = SearchRequest(1, SearchRequestKind.RETRY, shown.query.applied, executionKey = shown.query.appliedQueryHash)
         val state = mutableStateOf(shown)
         val actions = mutableListOf<SearchAction>()
@@ -99,7 +100,7 @@ class SearchRefreshPresentationTest {
         val post = testPost(SourceKey.PIXIV, "refresh").copy(
             preview = ImageRef(null, "/nonexistent/preview.jpg", "image/jpeg"), full = null, media = emptyList(),
         )
-        val state = mutableStateOf(SearchUiState(content = SearchContentUiState(results = listOf(post), hasExecutedSearch = true)))
+        val state = mutableStateOf(SearchUiState(content = SearchContentUiState(cards = FeedCards(listOf(post)), hasExecutedSearch = true)))
         compose.setContent {
             MaterialTheme { Box(Modifier.size(400.dp, 700.dp)) {
                 SearchScreen(

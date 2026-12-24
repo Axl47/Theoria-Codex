@@ -13,6 +13,7 @@ import com.theoriacodex.data.repository.SavedSearchNewPosts
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,10 +97,10 @@ class SwipeNewSeenTest {
             creator = first,
             members = listOf(first, partner),
             suppliers = listOf(pixiv, copy).associate { it.id to setOf(first.followKey()) },
-            copies = mapOf(pixiv.id to setOf(copy.id)),
+            cards = FeedCards(listOf(pixiv), copies = mapOf(pixiv.id to setOf(copy.id))),
         )
 
-        data.markFeedPostsSeen(setOf(pixiv.id), page.copies, page)
+        data.markFeedPostsSeen(setOf(pixiv.id), page.cards.copies, page)
 
         val seen = data.settingsRepository.observeSettings().first().followedCreators.associate { it.creator to it.marks.knownPostIds.toSet() }
         assertEquals(mapOf(first to setOf("p1", "p2"), partner to emptySet()), seen)

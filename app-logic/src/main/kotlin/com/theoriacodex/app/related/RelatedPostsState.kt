@@ -211,22 +211,11 @@ fun RelatedPostsUiState.clearIfSeed(seedId: PostId): RelatedPostsUiState {
     return if (requestOrNull?.seed?.id == seedId) RelatedPostsUiState.Idle else this
 }
 
-fun promoteRelatedPost(
-    canonicalPosts: List<Post>,
-    post: Post,
-    insertionIndex: Int,
-): List<Post> {
-    if (canonicalPosts.any { candidate -> candidate.id == post.id }) return canonicalPosts
-    return canonicalPosts.toMutableList().apply {
-        add(insertionIndex.coerceIn(0, size), post)
-    }
-}
-
 const val MAX_RELATED_POSTS: Int = 6
 
 fun RelatedPostsRequest.anchorIndexIn(postIds: List<PostId>): Int {
     if (postIds.isEmpty()) return -1
     postIds.indexOf(seed.id).takeIf { it >= 0 }?.let { return it }
-    postIds.indexOfFirst { it in ancestorSeedPostIds }.takeIf { it >= 0 }?.let { return it }
+    ancestorSeedPostIds.lastOrNull(postIds::contains)?.let { return postIds.indexOf(it) }
     return anchorCanonicalIndex.coerceAtMost(postIds.lastIndex)
 }

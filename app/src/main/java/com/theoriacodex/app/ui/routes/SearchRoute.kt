@@ -130,8 +130,8 @@ internal fun SearchRoute(
 ) {
     val owner = searchRouteOwner(coordinator, relatedPostsLoader, initial)
     val state by owner.state.collectAsStateWithLifecycle()
-    val durationPosts = remember(state.content.results, state.relatedPosts) {
-        (state.content.results + state.relatedPosts.loadedPosts).distinctBy(Post::id)
+    val durationPosts = remember(state.content.cards, state.relatedPosts) {
+        (state.content.cards.listed + state.relatedPosts.loadedPosts).distinctBy(Post::id)
     }
     val duration = rememberMediaDurationRouteBinding(
         coordinator = mediaDurationCoordinator,
@@ -216,7 +216,7 @@ private fun SearchRouteContent(
     val related = rememberFeedRelatedShelf(state.relatedPosts, owner.related) { posts, index ->
         owner.onAction(SearchAction.OpenRelatedResult(index, posts))
     }
-    val newPosts = remember(config.newPosts, state.content.copies) { config.newPosts?.forCopies(state.content.copies) }
+    val newPosts = remember(config.newPosts, state.content.cards.copies) { config.newPosts?.forCopies(state.content.cards.copies) }
     SearchScreen(
         onNavigateBack = callbacks.onBack,
         state = state,
@@ -244,7 +244,7 @@ private fun SearchRouteContent(
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = onFabRestoreStateChange,
         sourceMix = SearchSourceMix(config.settings.runtime, callbacks.onSetSourceWeights),
-        newPostIds = remember(state.content.results, newPosts) { newPosts?.among(state.content.results).orEmpty() },
+        newPostIds = remember(state.content.cards, newPosts) { newPosts?.among(state.content.cards.listed).orEmpty() },
         onNewPostsSeen = newPosts?.onSeen,
     )
 }

@@ -96,7 +96,27 @@ class CreatorProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(card), viewModel.viewerFeed.results)
-        assertEquals(mapOf(card.id to setOf(copy.id)), viewModel.viewerFeed.copies)
+        assertEquals(setOf(copy.id), viewModel.viewerFeed.copies[card.id])
+    }
+
+    @Test
+    fun `liking a related copy of an upload adds no second card, and resolving a folded copy updates it (ADR 0077, 0248)`() = runTest {
+        val seed = testPost(sourcePostId = "seed")
+        val card = testPost(sourcePostId = "card").copy(contentHash = FILE)
+        val copy = testPost(sourcePostId = "copy").copy(contentHash = FILE)
+        val engine = FakeCreatorRouteEngine().apply { openResults = listOf(seed, card) }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), this, CreatorRelatedLoader { listOf(copy) })
+        viewModel.onAction(CreatorAction.OpenCreator(creator(SourceKey.PIXIV, "artist")))
+        advanceUntilIdle()
+        viewModel.related.onLikeCommitted(seed, LikeToggleOutcome.LIKED)
+        advanceUntilIdle()
+
+        viewModel.related.onLikeCommitted(copy, LikeToggleOutcome.LIKED)
+        advanceUntilIdle()
+        viewModel.rememberResolvedPost(copy.copy(title = "Resolved"))
+
+        assertEquals(listOf(seed, card), viewModel.state.value.results)
+        assertEquals("Resolved", viewModel.state.value.cards.folded.single().title)
     }
 
     @Test

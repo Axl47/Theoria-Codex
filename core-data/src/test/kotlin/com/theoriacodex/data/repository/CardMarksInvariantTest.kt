@@ -1,9 +1,9 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.domain.model.FileGroups
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.foldedByFile
 import com.theoriacodex.domain.model.withCopies
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
@@ -16,14 +16,13 @@ class CardMarksInvariantTest {
 
     private val sources = listOf(SourceKey.PIXIV, SourceKey.DANBOORU, SourceKey.GELBOORU)
 
-    private fun List<Post>.loadedInPages(random: Random): FileGroups {
-        var groups = FileGroups(emptyList(), emptyList(), emptyMap())
+    private fun List<Post>.loadedInPages(random: Random): FeedCards {
+        var groups = FeedCards()
         var rest = this
         while (rest.isNotEmpty()) {
             val page = rest.take(random.nextInt(1, rest.size + 1))
             rest = rest.drop(page.size)
-            val answer = page.groupedByFile()
-            groups = (groups.kept + groups.folded + answer.kept + answer.folded).groupedByFile()
+            groups += page
         }
         return groups
     }
@@ -61,15 +60,15 @@ class CardMarksInvariantTest {
 
             val byFile = loaded.groupBy { it.contentHash ?: it.id.markKey() }.values.map { file -> file.map { it.id.markKey() }.toSet() }
             val newFiles = byFile.filter { file -> file.any { it in news } && file.none { it in seen } }
-            val newCards = groups.kept.filter { cards.isNew(it.id) }
+            val newCards = groups.posts.filter { cards.isNew(it.id) }
             assertEquals("seed $seed: one new card per new file", newFiles.size, newCards.size)
             newFiles.forEach { file ->
                 assertEquals("seed $seed: exactly one card stands for $file", 1, newCards.count { it.id.markKey() in file })
             }
             val orphans = unloaded.count { it.id.markKey() in news }
-            assertEquals("seed $seed: a folded file counts once", newFiles.size + orphans, cards.newCount(groups.kept.map { it.id }))
+            assertEquals("seed $seed: a folded file counts once", newFiles.size + orphans, cards.newCount(groups.posts.map { it.id }))
 
-            groups.kept.filter { cards.tracked(it.id) }.forEach { card ->
+            groups.posts.filter { cards.tracked(it.id) }.forEach { card ->
                 val cleared = setOf(card.id).withCopies(groups.copies).mapTo(HashSet()) { it.markKey() }
                 val after = CardMarks(groups.copies, news - cleared, seen + cleared)
                 val group = (groups.copies[card.id].orEmpty() + card.id).map { it.markKey() }
