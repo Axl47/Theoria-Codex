@@ -51,6 +51,7 @@ class SeriesTurnoverTest {
         assertEquals(60L, repository.entries(id).single { it.entry.address == "$S2/e3" }.position)
         assertEquals("$S2/e3", repository.series(id)?.lastOpenedEntry)
         assertEquals("$S2/e3", repository.listedEntry(id, "/e3")?.entry?.address)
+        assertEquals("$S2/e3", repository.storedEntry(id, "/e3")?.entry?.address)
         repository.store(anime, flat.drop(1))
         assertNull("a dropped episode that never moved stays unlisted", repository.listedEntry(id, "/e3"))
     }

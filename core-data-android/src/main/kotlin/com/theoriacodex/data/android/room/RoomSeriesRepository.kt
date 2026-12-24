@@ -107,10 +107,10 @@ class RoomSeriesRepository(
         withContext(Dispatchers.IO) { dao.allEntries(id.source.id, id.address) }.map(SeriesEntryEntity::toStored)
 
     override suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? =
-        withContext(Dispatchers.IO) { progressHolder(id, address) }?.takeIf { it.sourceOrder >= 0 }
+        storedEntry(id, address)?.takeIf { it.sourceOrder >= 0 }
 
     override suspend fun storedEntry(id: SeriesId, address: String): StoredSeriesEntry? =
-        withContext(Dispatchers.IO) { dao.entry(id.source.id, id.address, address) }?.toStored()
+        withContext(Dispatchers.IO) { progressHolder(id, address) }
 
     override suspend fun store(series: Series, entries: List<SeriesEntry>?): List<SeriesEntry> =
         database.withTransaction { write(series, entries) }

@@ -27,12 +27,11 @@ fun List<StoredSeriesEntry>.progressHolders(): Map<String, StoredSeriesEntry> {
     val (moved, own) = partition { it.moved }
     val holders = own.associateBy { it.entry.address }
     if (moved.isEmpty()) return holders
-    val listed = own.filter { it.sourceOrder >= 0 }
-    val numbers = listed.mapNotNull { it.entry.releaseInAnySeason() }
+    val numbers = own.mapNotNull { it.entry.releaseInAnySeason() }
     val numbersRepeat = numbers.size != numbers.toSet().size
-    val sameShape = listed.once { it.shaped(it.release) }
-    val byAddress = listed.once { it.inSeason to it.addressInSeason }
-    val byNumber = if (numbersRepeat) emptyMap() else listed.once { it.shaped(it.releaseInAnySeason()) }
+    val sameShape = own.once { it.shaped(it.release) }
+    val byAddress = own.once { it.inSeason to it.addressInSeason }
+    val byNumber = if (numbersRepeat) emptyMap() else own.once { it.shaped(it.releaseInAnySeason()) }
     return holders + moved.associate { row ->
         val entry = row.entry
         val holder = sameShape[entry.shaped(entry.release)]

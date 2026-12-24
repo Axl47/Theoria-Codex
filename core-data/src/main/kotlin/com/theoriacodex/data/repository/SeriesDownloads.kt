@@ -461,7 +461,7 @@ class SeriesDownloads(
 
     private suspend fun fetchChapter(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit) {
         val series = repository.series(chapter.series)?.series ?: throw ChapterUnavailable("The series is not stored")
-        val entry = repository.listedEntry(chapter.series, chapter.entry)?.entry
+        val entry = repository.listedEntry(chapter.series, chapter.entry)?.entry?.takeIf { it.address == chapter.entry }
             ?: throw ChapterUnavailable("The source no longer lists this chapter")
         val owner = seriesOfflineOwner(chapter.series)
         if (removals.withLock { store.retain(PostId(chapter.series.source, entry.address), owner) } != null) return
