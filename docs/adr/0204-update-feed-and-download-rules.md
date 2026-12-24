@@ -27,7 +27,7 @@ The updater is how installs receive fixes, so one bad entry in GitHub's list-rel
 
 ## Consequences
 
-A release whose assets are all malformed is skipped, not an error. Overlapping or abandoned downloads cannot change a published APK. A superseded file that reached the installer stays on disk until a later process. A file or pending ID no claim holds goes shortly after the command returns, not within it. An update downloaded by an earlier build under the shared name is downloaded again. A change to when files may be deleted, or to what a cancel guarantees, has to keep `UpdateInterleavingTest`'s invariants.
+A release whose assets are all malformed is skipped, not an error. Overlapping or abandoned downloads cannot change a published APK. A superseded file that reached the installer stays on disk until a later process. A file or pending ID no claim holds goes shortly after the command returns, not within it. A change to when files may be deleted, or to what a cancel guarantees, has to keep `UpdateInterleavingTest`'s invariants.
 
 Known limits, besides the two writes above:
 
