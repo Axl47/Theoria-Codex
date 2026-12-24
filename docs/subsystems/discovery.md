@@ -16,7 +16,7 @@ compare and describe saved pictures.
 - The on-device visual models: their files (`VisualModelStore`), the picture tagger (`PictureTagger`), the CLIP
   description model (`DescriptionIndex`, `LibraryDescriptionSearch`), the Library picture jobs (`LibraryJob`) and
   likeness (`LibraryLikeness`).
-- Which posts a hidden tag hides, by provider tags or by picture (`hiddenBy`, `hidesSeed`).
+- Which posts a hidden tag or creator hides (`HideRules`, `hiddenBy`, `hidesSeed`).
 - Not owned: the triage deck and picture hashing ([feed.md](feed.md)), trail levels ([viewer.md](viewer.md)),
   Codex cleaning and Library search ([library.md](library.md)), followed-creator checks ([series.md](series.md)),
   Room tables and statistics ([persistence.md](persistence.md)), tag counts ([sources.md](sources.md)).
@@ -25,8 +25,8 @@ compare and describe saved pictures.
 
 ### A For You Mix
 
-1. `ForYouDeckViewModel.synchronize` receives the profile, sources, sort, media choice and hidden tags. A change to
-   any but the hidden tags starts a fresh Mix (`rebuild`); a hidden-tag change only prunes or restores lanes.
+1. `ForYouDeckViewModel.synchronize` receives the profile, sources, sort, media choice, hidden tags and hidden creators. A
+   change to any but the last two starts a fresh Mix (`rebuild`); hiding or unhiding only prunes or restores lanes.
 2. `rebuild` reads the profile's recent skips (`readSkips`), loads the lane dials and, on the first build only,
    shows the remembered deck (`paintLastDeck`), all beside lane planning.
 3. `ForYouLanesLoader.load` plans lanes: a Codex seed's lanes first, then interests per source from affinity
@@ -45,8 +45,8 @@ compare and describe saved pictures.
 
 1. `keepLibraryPicturesScheduled` schedules both `LibraryJob` kinds at start, when a model becomes ready or absent,
    and when the Library gains or loses a post; a `PICTURES` run also wakes itself when a failed preview may retry.
-2. The `PICTURES` job (`AppPictures.indexLibrary`) hashes, then `StillDrain.drain` runs the tagger over stills, then
-   the description model over the same stills, releasing each model when its pass ends.
+2. The `PICTURES` job (`AppPictures.indexLibrary`) hashes, then `StillDrain.drain` runs the description model over
+   stills, then the slower tagger over the same stills, releasing each model when its pass ends.
 3. The `FRAMES` job replaces a playing post's still analysis with one that read its frames
    (`LibraryVisionBackfill.drainFrames`, `PictureTagger.analyzeFrames`).
 4. Stored predictions come back as `PictureTagger.library` for affinity, vetting and hidden tags; stored vectors
@@ -69,7 +69,7 @@ compare and describe saved pictures.
   [0088](../adr/0088-training-tags.md)
 - Affinity inputs are built once per profile; kept posts are weighed again only when the Library or the predictions
   change, and watching a post only attaches new counts. A profile switch drops the previous profile's reads, only
-  predictions on kept posts count, and a post whose save date has not arrived waits alone.
+  predictions on kept posts count, and a liked post counts its Like row's tags as well as its stored copy's.
   [0085](../adr/0085-shared-tag-affinity-inputs.md)
 - Saved searches are shared by every profile, so one counts as a profile's interest only for tags that profile searched
   or kept. [0297](../adr/0297-saved-search-interest-needs-the-profiles-own-signal.md)
@@ -89,18 +89,18 @@ compare and describe saved pictures.
 
 - A Mix takes lanes in turn across sources, at most six awake, then one for the most-kept faded interest not hidden or
   snoozed. `hidesSeed` is the one hidden-tag rule. [0133](../adr/0133-for-you-lanes-and-deals.md) [0348](../adr/0348-for-you-rediscovers-one-faded-interest.md)
+- A hidden creator is an account, resolved through links when read; a booru artist is a tag too. [0089](../adr/0089-triage-hide-rules.md)
 - Dealing is a deterministic weighted round-robin, and a short deal is owed to the next cards that arrive.
   [0070](../adr/0070-for-you-deck-steering.md) [0133](../adr/0133-for-you-lanes-and-deals.md)
 - Steering lives in memory and follows this session's swipes only. Show less is the one lasting weight: per profile,
   it changes only the weights of deals still to come. [0070](../adr/0070-for-you-deck-steering.md)
   [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
+- A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; hiding or unhiding
   prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - A plan is installed only if it was computed from the current `PlanInputs`. [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- A lane snoozed for today (but not the rediscovery) is planned off until the local date changes; `laneOff` picks the dealing lanes,
-  dealt cards are never pulled, and a Mix left without awake lanes takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
-- A post decided on any level, or a copy of it, is never dealt again this session, and liked or saved posts are
-  never dealt. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
+- A lane snoozed for today (but not the rediscovery) is planned off until the local date changes or Filters wakes it; `laneOff`
+  picks the dealing lanes, dealt cards are never pulled, and a Mix whose awake lanes ran dry takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
+- A post decided on any level, or a copy, is never dealt again this session, nor a liked or saved one. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - The Mix leaves out posts skipped in the last 30 days; trails still show them. [0209](../adr/0209-for-you-recent-skips.md)
 - Verdict writes run in order under one mutex, so an Undo never lands ahead of its swipe.
   [0134](../adr/0134-for-you-mix-owner-and-levels.md)
@@ -228,7 +228,7 @@ compare and describe saved pictures.
   `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`, `ForYouInterestPicker.fadedInterest`,
   `nextBatch`, `DeckSteering.after`, `trainingTagsFor`, `recencyWeight`, `codexLaneSeed`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/creator/`, `triage/TriageRules.kt`, `media/PerceptualHash.kt`:
-  `loadMergedCreatorPage`, `CreatorUiState`, `creatorQueryHash`, `hiddenBy`, `needsPictureCheck`, `hideCandidates`,
+  `loadMergedCreatorPage`, `CreatorUiState`, `creatorQueryHash`, `hiddenBy`, `needsPictureCheck`, `hideCandidates`, `HideRules`,
   `PerceptualHash`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/recommendation/`, `vision/`, `coroutines/SoleJob.kt`,
   `model/Post.kt`: `crossSourceTagKey`, `CrossSourceTraining`, `PictureTags`, `PredictedTag`, `PredictedTagUse`,

@@ -67,6 +67,22 @@ class AnimeSeasonsJourneyTest : SeriesJourneyFixture() {
         }
     }
 
+    @Test
+    fun anEpisodeRegroupedWhileItPlaysKeepsSavingWhereContinueLooks_adr_0256() {
+        launch()
+        openFixtureEpisode()
+        waitFor("the episode plays", timeoutMillis = 30_000) { (timelineFraction() ?: 0f) > PLAYED_FRACTION }
+        val repository = checkNotNull(container.series).repository
+        val regrouped = FixtureSeries.seasonEpisodes.last()
+        fun position() = io { repository.entries(FixtureSeries.anime.id) }.single().position
+        io { repository.store(FixtureSeries.anime, listOf(regrouped)) }
+        val before = position()
+
+        waitFor("playback after the regrouping reaches the episode listed now", timeoutMillis = 40_000) { position() > before }
+        assertEquals(regrouped.address, io { repository.series(FixtureSeries.anime.id) }?.lastOpenedEntry)
+        pressSystemBack()
+    }
+
     private companion object {
         const val PLAYED_FRACTION = 0.02f
         const val SHARED_SECONDS = 2L

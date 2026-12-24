@@ -28,6 +28,7 @@ import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postStillImageCandidate
+import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
@@ -41,7 +42,6 @@ import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.search.TagCountCoordinator
-import com.theoriacodex.domain.tags.sourceAutocompletePrefix
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -134,6 +134,7 @@ import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.sources.RealAdapterRegistry
 import com.theoriacodex.sources.custom.CustomSiteHttpClient
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitRetry
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.stillPreview
@@ -154,10 +155,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -173,6 +176,7 @@ import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.followDownloadsWaiting
 import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.WaitsForWifi
 import com.theoriacodex.data.repository.reclaimStrandedProfiles
 
 data class DataDependencies(
@@ -288,6 +292,7 @@ internal class DefaultTheoriaAppContainer(
     private val hostOutages: HostOutageTracker,
     private val networkOnline: StateFlow<Boolean>,
     private val extensionHost: ExtensionSourceHost? = null,
+    networkMetered: Flow<Boolean> = flowOf(false),
 ) : TheoriaAppContainer {
     private val appContext = context.applicationContext
     private val storageDirectory = File(appContext.filesDir, "theoria_codex")
@@ -463,8 +468,7 @@ internal class DefaultTheoriaAppContainer(
         selectMedia = offlineAcquisition::selectMedia,
         acquire = offlineAcquisition::acquire,
         pendingStore = OfflinePendingJobStore(File(storageDirectory, "offline_jobs.json")),
-        ownerExists = { owner -> owner == com.theoriacodex.app.media.AUTOMATIC_OFFLINE_OWNER ||
-            owner.startsWith("codex:") && contentRepository.observeCodex(owner.removePrefix("codex:")).first() != null },
+        stillWanted = contentRepository::stillWantedOffline,
         awaitSources = sourceReadiness::await,
     )
     private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
@@ -491,6 +495,9 @@ internal class DefaultTheoriaAppContainer(
             log = { Log.i("SeriesReader", it) },
             loadedSources = host::loadedSources,
             shelves = RoomSeriesShelves(contentDatabase),
+            waitsForWifi = combine(networkMetered, settingsRepository.observeSettings()) { metered, settings ->
+                WaitsForWifi(user = metered && !settings.cache.downloadsOverMetered, automatic = metered)
+            }.distinctUntilChanged(),
         )
     }
 
@@ -601,6 +608,8 @@ internal class DefaultTheoriaAppContainer(
         predicted = pictures.tagger.library,
     )
 
+    private val tagCounts = TagCountCoordinator(sourceRegistry, tagSuggestionStore)
+
     override val features = FeatureDependencies(
         search = SearchCoordinator(
             registry = sourceRegistry,
@@ -609,6 +618,7 @@ internal class DefaultTheoriaAppContainer(
             uiRestoreRepository = uiRestoreRepository,
             recentsRepository = recentsRepository,
             statisticsRepository = statisticsRepository,
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             firstPageStore = searchFirstPage,
             postResolutions = postResolutions,
@@ -620,6 +630,7 @@ internal class DefaultTheoriaAppContainer(
             tagAffinity = { profile ->
                 tagAffinity.forProfile(profile).let { if (pictures.tagger.ready.value) it else it.copy(pictures = PictureEvidence()) }
             },
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             postResolutions = postResolutions,
             fileMirrors = data.fileMirrors,
@@ -629,8 +640,8 @@ internal class DefaultTheoriaAppContainer(
         tagAffinity = tagAffinity,
         relatedPosts = RelatedPostsLoader(
             sourceRegistry,
+            tagCounts,
             data.fileMirrors,
-            TagCountCoordinator(sourceRegistry, tagSuggestionStore, ::sourceAutocompletePrefix),
             pictures.tagger,
             postResolutions,
         ),
@@ -689,6 +700,7 @@ internal class DefaultTheoriaAppContainer(
         cookieBridge = cookieBridge,
         builtInAgents = builtInAgents,
         clearsChallenge = { url, userAgent -> siteHealthCheck.clearsChallenge(url, mapOf("User-Agent" to userAgent)) },
+        retryRateLimit = RateLimitRetry(hostOutages, httpClients.sources)::retry,
         runBuiltInSearch = { source ->
             sourceRegistry.adapterFor(source)?.let { adapter ->
                 adapter.search(Query.newest(adapter.sourceKey), null)

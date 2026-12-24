@@ -68,6 +68,9 @@ internal fun normalizeDataStoreSettings(settings: AppSettings): AppSettings {
                 .mapValues { (_, entries) ->
                     entries.takeLast(MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE)
                 },
+            hiddenCreatorsByProfile = normalized.hiddenCreatorsByProfile
+                .filterKeys { profileId -> profileId in retainedProfileIds }
+                .mapValues { (_, creators) -> creators.takeLast(MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE) },
         )
     )
 }
@@ -143,6 +146,8 @@ internal fun normalizeUiRestoreState(state: PersistedUiRestoreState): PersistedU
         unitAlerts = state.unitAlerts,
         inProgressHidden = state.inProgressHidden.entries.toList().takeLast(MAX_IN_PROGRESS_HIDDEN).associate { it.key to it.value },
         leftUnfiled = state.leftUnfiled.toList().takeLast(MAX_LEFT_UNFILED).toCollection(LinkedHashSet()),
+        inboxSectionsOpen = state.inboxSectionsOpen,
+        notificationsAsked = state.notificationsAsked,
     )
 }
 

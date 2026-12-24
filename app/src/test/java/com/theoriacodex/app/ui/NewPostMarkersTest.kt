@@ -51,6 +51,7 @@ import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -152,7 +153,7 @@ class NewPostMarkersTest {
                 SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[0].id.markKey()), checkedAtEpochMs = 1)))
             }
             data.settingsRepository.updateSettings { current ->
-                current.copy(followedCreators = listOf(FollowedCreator(followed, "a", latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1)))
+                current.copy(followedCreators = listOf(FollowedCreator(followed, "a", NewPostMarks(latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1))))
             }
         }
         compose.setContent {
@@ -232,13 +233,13 @@ class NewPostMarkersTest {
         }
         val state = SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
-            content = SearchContentUiState(results = listOf(card), hasExecutedSearch = true, copies = copies),
+            content = SearchContentUiState(cards = FeedCards(listOf(card), copies = copies), hasExecutedSearch = true),
             restoration = SearchRestorationUiState.Restored(),
         )
         compose.setContent {
             if (show.value) {
                 val seen = rememberNewPostsSeen(data)
-                val newPosts = remember(seen) { seen.forCopies(state.content.copies) }
+                val newPosts = remember(seen) { seen.forCopies(state.content.cards.copies) }
                 SearchScreen(
                     state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },
@@ -264,7 +265,7 @@ class NewPostMarkersTest {
             data, SAVED_SEARCHES_CODEX_ID, copies,
             SavedMarks(
                 mapOf(SAVED_SEARCHES_CODEX_ID to news.marks.values.flatMapTo(mutableSetOf()) { it.newPostIds }),
-                news.marks.values.flatMapTo(mutableSetOf()) { it.seenPostIds },
+                news.marks.values.flatMapTo(mutableSetOf()) { it.knownPostIds },
             ),
         )
         val feed = rememberFeedView("new-post-markers", cards, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)

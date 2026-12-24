@@ -17,6 +17,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.foldedByFile
 import com.theoriacodex.domain.query.CapabilityExclusionReason
 import com.theoriacodex.domain.query.SearchTermLimit
 import kotlinx.coroutines.delay
@@ -186,7 +187,7 @@ class UnifiedSearchOrchestratorTest {
 
         val result = orchestrator.search(sampleQuery(), setOf(gelbooru.sourceKey, pixiv.sourceKey), emptyMap(), emptyMap())
 
-        assertEquals(1, result.items.size)
+        assertEquals(1, result.items.foldedByFile().posts.size)
     }
 
     @Test
@@ -467,7 +468,7 @@ class UnifiedSearchOrchestratorTest {
             sampleQuery(), setOf(SourceKey.DANBOORU, SourceKey.GELBOORU), emptyMap(), emptyMap(),
         )
 
-        assertEquals(listOf("d1", "g1", "d2"), result.items.map { it.id.sourcePostId })
+        assertEquals(listOf("d1", "g1", "d2"), result.items.foldedByFile().posts.map { it.id.sourcePostId })
     }
 
     @Test
@@ -507,7 +508,6 @@ class UnifiedSearchOrchestratorTest {
         val result = orchestrator.search(sampleQuery().copy(media = MediaFilter.ANIMATED), setOf(still.id.source, moving.id.source), emptyMap(), emptyMap())
 
         assertEquals(listOf(moving.id), result.items.map { it.id })
-        assertEquals(emptyList<Post>(), result.folded)
     }
 
     @Test
@@ -531,7 +531,7 @@ class UnifiedSearchOrchestratorTest {
             sampleQuery(), setOf(SourceKey.DANBOORU, SourceKey.GELBOORU), emptyMap(), emptyMap(), onPartial = {},
         )
 
-        assertEquals(listOf("fast", "new"), result.items.map { it.id.sourcePostId })
+        assertEquals(listOf("fast", "new"), result.items.foldedByFile().posts.map { it.id.sourcePostId })
     }
 
     @Test

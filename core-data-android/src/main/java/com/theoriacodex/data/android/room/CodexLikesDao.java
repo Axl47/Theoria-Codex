@@ -130,10 +130,6 @@ public interface CodexLikesDao {
     @Query("SELECT DISTINCT source, source_post_id FROM codex_items WHERE codex_id IN (:codexIds)")
     Flow<List<PostIdentityRow>> observeSavedPostIds(List<String> codexIds);
 
-    @Query("SELECT source, source_post_id, MAX(saved_at_epoch_ms) AS saved_at_epoch_ms FROM codex_items "
-            + "WHERE codex_id IN (:codexIds) GROUP BY source, source_post_id")
-    Flow<List<SaveDateRow>> observeLibrarySaveDates(List<String> codexIds);
-
     @Query("SELECT * FROM codex_items WHERE codex_id = :codexId")
     List<CodexItemEntity> itemsForCodex(String codexId);
 
@@ -247,18 +243,6 @@ public interface CodexLikesDao {
 
         public MembershipRow(@Nullable String codexId, @NonNull String source, @NonNull String sourcePostId, long savedAtEpochMs) {
             this.codexId = codexId;
-            this.source = source;
-            this.sourcePostId = sourcePostId;
-            this.savedAtEpochMs = savedAtEpochMs;
-        }
-    }
-
-    final class SaveDateRow {
-        @NonNull public final String source;
-        @NonNull @ColumnInfo(name = "source_post_id") public final String sourcePostId;
-        @ColumnInfo(name = "saved_at_epoch_ms") public final long savedAtEpochMs;
-
-        public SaveDateRow(@NonNull String source, @NonNull String sourcePostId, long savedAtEpochMs) {
             this.source = source;
             this.sourcePostId = sourcePostId;
             this.savedAtEpochMs = savedAtEpochMs;

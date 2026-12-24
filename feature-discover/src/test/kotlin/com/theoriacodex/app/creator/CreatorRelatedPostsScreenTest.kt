@@ -24,6 +24,7 @@ import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -43,7 +44,7 @@ class CreatorRelatedPostsScreenTest {
         val state = mutableStateOf(CreatorUiState(
             creator = CreatorProfile(SourceKey.PIXIV, "Artist", profileId = "artist"),
             queryHash = "creator:PIXIV:artist",
-            results = listOf(seed),
+            cards = FeedCards(listOf(seed)),
         ))
         val pending = mutableStateOf(false)
         val screen = ScreenPostActions { pending.value = true }
@@ -94,7 +95,7 @@ class CreatorRelatedPostsScreenTest {
                         state = CreatorUiState(
                             creator = CreatorProfile(SourceKey.PIXIV, "Artist", profileId = "artist"),
                             queryHash = "creator:PIXIV:artist",
-                            results = listOf(post),
+                            cards = FeedCards(listOf(post)),
                         ),
                         related = testRelatedShelf(),
                         marks = FeedMarks.NONE,

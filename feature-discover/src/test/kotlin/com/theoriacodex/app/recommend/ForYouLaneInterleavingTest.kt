@@ -145,7 +145,7 @@ class ForYouLaneInterleavingTest {
                 assertTrue("Codex lane without an active seed for $profile", eligible || !shown)
                 assertTrue("seed for $profile has no Codex lane", shown || !eligible)
             }
-            assertTrue("a dial hid a tag", actions.hidden.isEmpty())
+            assertTrue("a dial hid a tag", actions.hid.isEmpty())
         }
 
         private fun tagOf(label: String) = if (label == CODEX_NAME) CODEX_TAG else label

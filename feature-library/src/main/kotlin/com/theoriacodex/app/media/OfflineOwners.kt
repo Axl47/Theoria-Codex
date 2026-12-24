@@ -1,11 +1,20 @@
 package com.theoriacodex.app.media
 
+import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.PostId
+import kotlinx.coroutines.flow.first
 
 fun codexOfflineOwner(codexId: String): String = CODEX_OWNER_PREFIX + codexId
 
 internal fun codexIdOfOfflineOwner(owner: String): String? =
     owner.takeIf { it.startsWith(CODEX_OWNER_PREFIX) }?.removePrefix(CODEX_OWNER_PREFIX)
+
+suspend fun CodexRepository.stillWantedOffline(owner: String, ids: List<PostId>): Set<PostId> {
+    val codexIds = if (owner == AUTOMATIC_OFFLINE_OWNER) observeCodices().first().mapTo(mutableSetOf(), Codex::codexId)
+    else setOfNotNull(codexIdOfOfflineOwner(owner))
+    return observeSavedPostIds(codexIds).first().intersect(ids.toSet())
+}
 
 internal fun codexOfflineStates(
     owners: List<OfflineStorageOwner>,

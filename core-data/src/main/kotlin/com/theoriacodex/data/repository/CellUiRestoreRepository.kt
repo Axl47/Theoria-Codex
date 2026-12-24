@@ -22,6 +22,12 @@ internal class CellUiRestoreRepository(private val cell: StateCell<PersistedUiRe
 
     override suspend fun getLibrarySection(): String? = cell.value().librarySection
 
+    override suspend fun setNotificationsAsked() {
+        mutateState { current -> current.copy(notificationsAsked = true) }
+    }
+
+    override suspend fun wereNotificationsAsked(): Boolean = cell.value().notificationsAsked
+
     override fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts> = observe { it.savedSearchNewPosts }
 
     override suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts) {
@@ -86,6 +92,12 @@ internal class CellUiRestoreRepository(private val cell: StateCell<PersistedUiRe
 
     override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
         mutateState { current -> current.copy(leftUnfiled = transform(current.leftUnfiled)) }
+    }
+
+    override fun observeInboxSectionsOpen(): Flow<Map<String, Boolean>> = observe { it.inboxSectionsOpen }
+
+    override suspend fun setInboxSectionOpen(section: String, open: Boolean) {
+        mutateState { current -> current.copy(inboxSectionsOpen = current.inboxSectionsOpen + (section to open)) }
     }
 
     private fun <T> observe(part: (PersistedUiRestoreState) -> T): Flow<T> = cell.data.map(part).distinctUntilChanged()

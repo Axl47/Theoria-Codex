@@ -90,8 +90,8 @@ internal fun ViewerImageRenderer(
         }
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
-    val ownPaint = onPainted.takeUnless { candidate?.previewFallback == true }
-    val onReady = rememberReadyReport(state, generation, location) { state.ready(location, imageSession, events, candidate?.previewFallback == true) }
+    val previewFallback = candidate?.previewFallback == true
+    val onReady = rememberReadyReport(state, generation, location) { state.ready(location, imageSession, events, previewFallback) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
@@ -113,12 +113,12 @@ internal fun ViewerImageRenderer(
                     val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     AsyncImage(
                         model = model, contentDescription = description,
-                        modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = pageScale(fillWidth, previewFallback),
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
                             decoded(it.result.drawable)
-                            ownPaint?.invoke(it.painter.intrinsicSize, it.result)
+                            onPainted.takeUnless { previewFallback }?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },
@@ -134,6 +134,9 @@ internal fun ViewerImageRenderer(
         }
     }
 }
+
+private fun pageScale(fillWidth: Boolean, previewFallback: Boolean) =
+    if (fillWidth && !previewFallback) ContentScale.FillBounds else ContentScale.Fit
 
 @Composable
 private fun rememberReadyReport(state: ViewerImageState, generation: Long, location: String?, onReady: () -> Unit): () -> Unit {

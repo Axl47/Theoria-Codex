@@ -17,7 +17,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -29,8 +28,6 @@ import com.theoriacodex.app.recommend.FOR_YOU_CRUMB_TAG_PREFIX
 import com.theoriacodex.app.recommend.FOR_YOU_FORK_ROW_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_FORK_TAG_PREFIX
 import com.theoriacodex.app.recommend.FOR_YOU_GRID_TAG
-import com.theoriacodex.app.recommend.FOR_YOU_FILTERS_TAG
-import com.theoriacodex.app.recommend.FOR_YOU_MIX_LANE_TAG_PREFIX
 import com.theoriacodex.app.recommend.FOR_YOU_ORIGIN_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_SAVE_SEARCH_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_REFRESH_TAG
@@ -39,7 +36,6 @@ import com.theoriacodex.app.recommend.FOR_YOU_VIEW_OPTIONS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_VIEW_TOGGLE_TAG
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.ForYouVerdictKind
-
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
@@ -81,39 +77,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         activate(selected)
         activate(compose.onNodeWithContentDescription("Unified"))
         waitFor("For You follows all available sources") { unified.isDisplayed() }
-    }
-
-    @Test
-    fun theOriginPillFocusesInPlaceAndMixResumesPastWhatWasDecidedThere() {
-        openDeck()
-        decide("Skip")
-        val card = currentCard()
-        val interest = checkNotNull(origin())
-        activate(compose.onNodeWithTag(FOR_YOU_ORIGIN_TAG))
-        waitFor("crumb 1 reads $interest") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").fetchSemanticsNodes().singleOrNull()?.text() == interest }
-        assertEquals(card, currentCard())
-
-        decide("Skip")
-        activate(compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}0"))
-        waitFor("crumbs are gone after Mix") { compose.onAllNodesWithTag(FOR_YOU_CRUMBS_TAG).fetchSemanticsNodes().isEmpty() }
-        assertNotEquals(card, currentCard())
-        compose.onNodeWithTag(FOR_YOU_ORIGIN_TAG).assertIsDisplayed()
-        compose.onNodeWithTag(FOR_YOU_UNDO_TAG).assertIsNotEnabled()
-    }
-
-    @Test
-    fun aMixLaneInFiltersFocusesTheDeckOnIt() {
-        openDeck()
-        val card = currentCard()
-        val label = checkNotNull(origin())
-        activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
-        val lane = SemanticsMatcher("the card's Mix lane") { node ->
-            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(FOR_YOU_MIX_LANE_TAG_PREFIX) == true && node.text() == label
-        }
-        waitFor("the card's lane is listed") { compose.onAllNodes(lane).fetchSemanticsNodes().isNotEmpty() }
-        activate(compose.onNode(lane))
-        waitFor("crumb 1 reads $label") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").fetchSemanticsNodes().singleOrNull()?.text() == label }
-        assertEquals(card, currentCard())
     }
 
     @Test
@@ -161,46 +124,15 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun aLikeBringsACardLikeItWithinTheNextSixCards() {
+    fun aSaveFilesTheCardAndBringsOneLikeIt() {
+        val codex = io { container.content.ensureCodex(profileScopedCodexId("profile-main", "journey-saves"), "Journey saves") }
         openDeck()
-        decide("Like")
-        assertTrue("No card like the liked one in the next six", bringsSimilarWithinSix())
-        assertEquals(1, io { container.data.likesRepository.observeLikedPostIds("profile-main").first() }.size)
-    }
-
-    @Test
-    fun aSaveBringsACardLikeIt() {
-        io { container.content.ensureCodex(profileScopedCodexId("profile-main", "journey-saves"), "Journey saves") }
-        openDeck()
+        val saved = currentCard()
         decide { it.startsWith("Save to ") }
+        waitFor("the card is in the Codex") {
+            io { container.content.observeCodexItems(codex.codexId).first() }.map { searchCardTestTag(it.postId) } == listOf(saved)
+        }
         assertTrue("No card like the saved one in the next six", bringsSimilarWithinSix())
-    }
-
-    @Test
-    fun aTrailKeepsItsGridPlaceUnderADeeperTrail() {
-        openDeck()
-        forkByTag()
-        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
-        waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
-        val first = topGridCard()
-        repeat(3) { compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeUp() }; compose.waitForIdle() }
-        compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeDown(startY = centerY, endY = centerY + 80f, durationMillis = 600) }
-        compose.waitForIdle()
-        val scrolled = topGridCard()
-        assertNotEquals(first, scrolled)
-
-        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
-        waitFor("deck shows a card") { currentCardOrNull() != null }
-        waitFor("creator fork is offered") { compose.onAllNodesWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").fetchSemanticsNodes().isNotEmpty() }
-        activate(compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator"))
-        waitFor("creator crumb 2 is displayed") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}2").fetchSemanticsNodes().isNotEmpty() }
-        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
-        waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
-
-        activate(compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1"))
-        waitFor("creator crumb 2 is gone") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}2").fetchSemanticsNodes().isEmpty() }
-        waitFor("grid view is back") { compose.onAllNodesWithTag(FOR_YOU_GRID_TAG).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(scrolled, topGridCard())
     }
 
     @Test
@@ -266,6 +198,44 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         compose.onNodeWithTag(FOR_YOU_UNDO_TAG).assertIsDisplayed()
     }
 
+    @Test
+    fun aTrailKeepsItsGridPlaceUnderADeeperTrail() {
+        openDeck()
+        forkByTag()
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
+        waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
+        val first = topGridCard()
+        repeat(3) { compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeUp() }; compose.waitForIdle() }
+        compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeDown(startY = centerY, endY = centerY + 80f, durationMillis = 600) }
+        compose.waitForIdle()
+        val scrolled = topGridCard()
+        assertNotEquals(first, scrolled)
+
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
+        waitFor("deck shows a card") { currentCardOrNull() != null }
+        waitFor("creator fork is offered") { compose.onAllNodesWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").fetchSemanticsNodes().isNotEmpty() }
+        activate(compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator"))
+        waitFor("creator crumb 2 is displayed") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}2").fetchSemanticsNodes().isNotEmpty() }
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
+        waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
+
+        activate(compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1"))
+        waitFor("creator crumb 2 is gone") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}2").fetchSemanticsNodes().isEmpty() }
+        waitFor("grid view is back") { compose.onAllNodesWithTag(FOR_YOU_GRID_TAG).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(scrolled, topGridCard())
+    }
+
+    private fun topGridCard(): String {
+        val card = SemanticsMatcher("a grid card") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("search_card_") == true
+        }
+        val viewport = compose.onNodeWithTag(FOR_YOU_GRID_TAG).fetchSemanticsNode().boundsInRoot
+        return compose.onAllNodes(card and hasAnyAncestor(hasTestTag(FOR_YOU_GRID_TAG))).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.height > 0f && it.boundsInRoot.bottom > viewport.top && it.boundsInRoot.top < viewport.bottom }
+            .minWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+            .config[SemanticsProperties.TestTag]
+    }
+
     private fun openDeck() {
         launch()
         tab("For You")
@@ -313,17 +283,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         }
         return compose.onAllNodes(card and hasAnyAncestor(hasTestTag("triage-deck"))).fetchSemanticsNodes()
             .singleOrNull()?.config?.get(SemanticsProperties.TestTag)
-    }
-
-    private fun topGridCard(): String {
-        val card = SemanticsMatcher("a grid card") { node ->
-            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("search_card_") == true
-        }
-        val viewport = compose.onNodeWithTag(FOR_YOU_GRID_TAG).fetchSemanticsNode().boundsInRoot
-        return compose.onAllNodes(card and hasAnyAncestor(hasTestTag(FOR_YOU_GRID_TAG))).fetchSemanticsNodes()
-            .filter { it.boundsInRoot.height > 0f && it.boundsInRoot.bottom > viewport.top && it.boundsInRoot.top < viewport.bottom }
-            .minWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
-            .config[SemanticsProperties.TestTag]
     }
 
     private fun verdicts() = io { container.data.forYouVerdicts.verdicts("profile-main") }

@@ -124,11 +124,8 @@ class FeedPreviewPlayerPool(
                 }
                 startPrepare(slotLease, paced)
             }
-        } else {
-            pendingWarmRebinds[player]?.lease = slotLease
-            if (player.playbackState == Player.STATE_IDLE) {
-                startPrepare(slotLease, paced)
-            }
+        } else if (player.playbackState == Player.STATE_IDLE) {
+            startPrepare(slotLease, paced)
         }
         publishTraceCounters()
         scheduleCooling()
@@ -147,7 +144,9 @@ class FeedPreviewPlayerPool(
                 lease.player.playWhenReady = false
                 lease.player.pause()
             }
-            val retained = retainBinding && !cancelledPendingPrepare
+            val leftBeforeReady = slots.isActive(lease.slotLease) && lease.player.playbackState == Player.STATE_BUFFERING
+            if (leftBeforeReady) lease.player.stop()
+            val retained = retainBinding && !cancelledPendingPrepare && !leftBeforeReady
             if (slots.recycle(lease.slotLease, retained)) {
                 if (!retained) pendingWarmRebinds.remove(lease.player)
                 infrastructure.nudgeIdleFeedChunks(lease.player)
@@ -275,7 +274,7 @@ class FeedPreviewPlayerPool(
     }
 
     private class PendingWarmRebind(
-        var lease: ReusableVideoSlotPool.Lease<ExoPlayer>,
+        val lease: ReusableVideoSlotPool.Lease<ExoPlayer>,
         val source: WarmRebindMediaSource,
     )
 

@@ -20,6 +20,7 @@ import com.theoriacodex.data.repository.ReadingPosition
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Rule
 import org.junit.Test
@@ -45,7 +46,7 @@ class SearchWatchedPresentationTest {
                 MaterialTheme {
                     Box(Modifier.size(400.dp, 700.dp)) {
                         SearchScreen(
-                            state = SearchUiState(content = SearchContentUiState(results = listOf(post), hasExecutedSearch = true)),
+                            state = SearchUiState(content = SearchContentUiState(cards = FeedCards(listOf(post)), hasExecutedSearch = true)),
                             related = testRelatedShelf(),
                             onAction = {},
                             marks = FeedMarks(watched = setOf(post.id)),

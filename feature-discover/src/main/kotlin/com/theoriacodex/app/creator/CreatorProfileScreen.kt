@@ -68,6 +68,7 @@ import com.theoriacodex.app.ui.components.FeedContinueLoading
 import com.theoriacodex.app.media.copyTextToClipboard
 import com.theoriacodex.app.search.AnimatedDurationRangeControl
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.under
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.ui.components.FeedEmptyTile
 import com.theoriacodex.app.ui.components.DismissibleFailure
@@ -208,7 +209,7 @@ private fun CreatorSeenPosts(
     covered: () -> Boolean,
 ) {
     onNewPostsSeen?.let { seen ->
-        SeenPostsEffect(gridState, newPostIds, seen, creatorGroupKey(state.members), state.copies, covered)
+        SeenPostsEffect(gridState, newPostIds, seen, creatorGroupKey(state.members), state.cards.copies, covered)
     }
 }
 
@@ -260,7 +261,8 @@ private fun rememberCreatorFeed(
             animatedDurationRange = AnimatedDurationRange(minBucket = durationMinBucket, maxBucket = durationMaxBucket),
         )
     }
-    return rememberFeedView(state.retainKey(), state.results, visibilityFilters, durations, relatedState, marks)
+    val posts = remember(state.cards, visibilityFilters) { state.cards.under(visibilityFilters) }
+    return rememberFeedView(state.retainKey(), posts, visibilityFilters, durations, relatedState, marks)
 }
 
 @Composable

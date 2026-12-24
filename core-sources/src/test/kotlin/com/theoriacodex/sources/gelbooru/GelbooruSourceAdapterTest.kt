@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.gelbooru
 
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
@@ -385,7 +386,7 @@ class GelbooruSourceAdapterTest {
     }
 
     @Test
-    fun `a count answer marks the tags its site types as copyright, and says nothing for a tag with no type (ADR 0326)`() = runTest {
+    fun `a count answer carries the type its site gives each tag, and none for a tag with no type (ADR 0326)`() = runTest {
         val httpClient = FakeHttpClient().apply {
             nextGetResponse = SourceHttpResponse(
                 statusCode = 200,
@@ -405,13 +406,25 @@ class GelbooruSourceAdapterTest {
 
         assertEquals(
             mapOf(
-                "touhou" to TagCount(822584, namesSeries = true),
-                "blue_hair" to TagCount(1200, namesSeries = false),
-                "original" to TagCount(90000, namesSeries = true),
-                "landscape" to TagCount(560, namesSeries = null),
+                "touhou" to TagCount(822584, kind = TagKind.SERIES),
+                "blue_hair" to TagCount(1200, kind = TagKind.GENERAL),
+                "original" to TagCount(90000, kind = TagKind.SERIES),
+                "landscape" to TagCount(560, kind = null),
             ),
             answered,
         )
+    }
+
+    @Test
+    fun `rule34 counts a tag from an XML answer (ADR 0042)`() = runTest {
+        val httpClient = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(200, """<?xml version="1.0"?><tags type="array"><tag type="1" count="27" name="wlop" ambiguous="false" id="1"/></tags>""")
+        }
+        var answered = emptyMap<String, TagCount>()
+
+        rule34(httpClient, rule34Credentials()).fetchTagCountsWithKinds(listOf("wlop")) { answered = it }
+
+        assertEquals(mapOf("wlop" to TagCount(27, TagKind.ARTIST)), answered)
     }
 
     @Test

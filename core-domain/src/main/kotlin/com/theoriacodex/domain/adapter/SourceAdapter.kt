@@ -156,7 +156,9 @@ interface TypedTagCountLookupSourceAdapter : TagCountLookupSourceAdapter {
     suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit)
 }
 
-data class TagCount(val count: Int, val namesSeries: Boolean? = null)
+data class TagCount(val count: Int, val kind: TagKind? = null)
+
+enum class TagKind { GENERAL, ARTIST, SERIES, CHARACTER, META }
 
 data class Page<T>(
     val items: List<T>,
@@ -168,7 +170,7 @@ data class TagSuggestion(
     val type: String?,
     val count: Int?,
     val alternateText: String? = null,
-    val namesSeries: Boolean? = null,
+    val kind: TagKind? = null,
 )
 
 data class SourceCapabilities(
