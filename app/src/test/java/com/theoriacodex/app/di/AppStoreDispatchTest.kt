@@ -31,6 +31,7 @@ class AppStoreDispatchTest {
             context, cookies, AppHttpClients(cookies.cookieJar), HostOutageTracker(), MutableStateFlow(false),
         )
         try {
+            withTimeout(30_000) { container.awaitDurableStores() }
             assertSame(Dispatchers.IO, container.applicationScope.coroutineContext[ContinuationInterceptor])
         } finally {
             withTimeout(DATASTORE_CLOSE_TIMEOUT) { container.applicationScope.coroutineContext.job.cancelAndJoin() }
