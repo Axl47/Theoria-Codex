@@ -211,6 +211,20 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
+    fun `a listing without an author, genres or cover keeps the stored ones, and one that has them replaces them (ADR 0015)`() = runTest {
+        val detailed = series.copy(coverUrl = "https://covers.test/a.png", author = "Author", genres = listOf("Webtoon", "Drama"))
+        repository.store(detailed)
+        repository.setFollowed(id, true)
+
+        repository.store(Series(id, "Renamed", language = series.language))
+        assertEquals(detailed.copy(title = "Renamed"), repository.series(id)!!.series)
+
+        val refreshed = detailed.copy(coverUrl = "https://covers.test/b.png", author = "Other", genres = listOf("Action"))
+        repository.store(refreshed)
+        assertEquals(refreshed, repository.series(id)!!.series)
+    }
+
+    @Test
     fun `a listing or details without a description, status or memo keep the stored ones, and entries their memos (ADR 0015)`() = runTest {
         val detailed = series.copy(description = "A synopsis.", status = SeriesStatus.COMPLETED)
         repository.store(detailed)

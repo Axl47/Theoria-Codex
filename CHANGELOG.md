@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a series you follow from Browse or search keeps its author, genres and cover when its page can't refresh. A webtoon recognised by its genre no longer opens as right-to-left pages.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
