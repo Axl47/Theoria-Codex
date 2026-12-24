@@ -7,7 +7,7 @@ internal fun AppSettings.requireSettingsCapacity(): AppSettings = apply {
     require(favoriteTagsByProfile.values.all { it.size <= MAX_PERSISTED_FAVORITE_TAGS_PER_PROFILE }) {
         "A profile can keep up to $MAX_PERSISTED_FAVORITE_TAGS_PER_PROFILE saved tags. Remove some before adding more."
     }
-    require(forYouBlacklistByProfile.values.all { it.size <= MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE }) {
+    require((forYouBlacklistByProfile.values + hiddenCreatorsByProfile.values).all { it.size <= MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE }) {
         "A profile can hide up to $MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE recommendations. Remove some before adding more."
     }
 }

@@ -88,9 +88,9 @@ class ViewerStateReducerTest {
 
         assertEquals(ViewerMediaKind.IMAGE, imageState.selectedMedia?.kind)
         assertEquals(ViewerMediaKind.VIDEO, videoState.currentMedia?.kind)
-        assertTrue(videoState.controls.playback.available)
+        assertTrue(videoState.playbackAvailable)
         assertEquals(ViewerMediaKind.ANIMATED_WEBP, webPState.currentMedia?.kind)
-        assertTrue(webPState.controls.playback.available)
+        assertTrue(webPState.playbackAvailable)
         val reached = typesReachableFrom(ViewerUiState::class.java)
         val nested = listOf(
             ImageRef::class.java, ViewerSeries.Watching::class.java, ViewerMediaError.Fatal::class.java,
@@ -225,12 +225,12 @@ class ViewerStateReducerTest {
         val opened = reduceViewerState(state, ViewerAction.SetOverviewVisible(true)).state
         val selected = reduceViewerState(opened, ViewerAction.SelectMedia(2)).state
 
-        assertTrue(opened.overview.visible)
-        assertTrue(opened.overview.available)
+        assertTrue(opened.overviewVisible)
+        assertTrue(opened.overviewAvailable)
         assertEquals(ViewerMediaKind.ANIMATED_WEBP, selected.currentMedia?.kind)
         assertEquals(2, selected.currentPage?.selectedMediaIndex)
-        assertFalse(selected.overview.visible)
-        assertTrue(selected.overview.available)
+        assertFalse(selected.overviewVisible)
+        assertTrue(selected.overviewAvailable)
     }
 
     @Test

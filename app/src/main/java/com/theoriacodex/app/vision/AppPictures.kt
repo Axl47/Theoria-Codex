@@ -58,17 +58,17 @@ class AppPictures(
 ) {
     suspend fun indexLibrary(): Boolean {
         val held = hashes.drain()
-        val tagsLeft = try {
-            stills.drain(tagger)
-        } finally {
-            withContext(NonCancellable) { tagger.release() }
-        }
         val descriptionsLeft = try {
             stills.drain(descriptions)
         } finally {
             withContext(NonCancellable) { descriptions.release() }
         }
-        return tagsLeft || descriptionsLeft || held
+        val tagsLeft = try {
+            stills.drain(tagger)
+        } finally {
+            withContext(NonCancellable) { tagger.release() }
+        }
+        return descriptionsLeft || tagsLeft || held
     }
 
     suspend fun readFrames(): Boolean = tags.drainFrames()

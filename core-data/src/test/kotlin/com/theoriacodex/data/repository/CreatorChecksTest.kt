@@ -42,7 +42,7 @@ class CreatorChecksTest {
 
         assertEquals(mapOf(SourceKey.PIXIV to 1, SourceKey.IWARA to 1, SourceKey.GELBOORU to 1), sources.peakPerSource)
         assertEquals(2, sources.peakOverall)
-        assertEquals(6, follows().count { it.checkedAtEpochMs == AT })
+        assertEquals(6, follows().count { it.marks.checkedAtEpochMs == AT })
     }
 
     @Test fun `results are written every 25 checks and the rest when the run ends`() = runTest {
@@ -72,7 +72,7 @@ class CreatorChecksTest {
 
         assertTrue(run.isCancelled)
         assertEquals(listOf(3), settings.checkedPerWrite)
-        assertEquals(listOf("c0", "c1", "c2"), follows().filter { it.checkedAtEpochMs == AT }.map { it.creator.displayName })
+        assertEquals(listOf("c0", "c1", "c2"), follows().filter { it.marks.checkedAtEpochMs == AT }.map { it.creator.displayName })
     }
 
     @Test fun `a creator no source can check is reported and only marked as attempted`() = runTest {
@@ -101,7 +101,7 @@ class CreatorChecksTest {
         assertTrue(run.isCompleted)
         assertEquals(1, sources.calls)
         assertEquals(AT + 50, follows().single { it.membershipId == second }.attemptedAtEpochMs)
-        assertEquals(null, follows().single { it.membershipId == second }.checkedAtEpochMs)
+        assertEquals(null, follows().single { it.membershipId == second }.marks.checkedAtEpochMs)
     }
 
     @Test fun `an older check never overwrites a newer claim`() = runTest {
@@ -123,8 +123,8 @@ class CreatorChecksTest {
         run.join()
 
         val checked = follows().single()
-        assertEquals(listOf("mine"), checked.seenPostIds)
-        assertEquals(listOf("mine"), checked.latestPostIds)
+        assertEquals(listOf("mine"), checked.marks.knownPostIds)
+        assertEquals(listOf("mine"), checked.marks.latestPostIds)
     }
 
     @Test fun `a check that runs past its time limit is reported`() = runTest {
@@ -140,7 +140,7 @@ class CreatorChecksTest {
 
         assertTrue(run.isCompleted)
         assertEquals(listOf("slow"), errors)
-        assertEquals(null, follows().single().checkedAtEpochMs)
+        assertEquals(null, follows().single().marks.checkedAtEpochMs)
         assertEquals(AT, follows().single().attemptedAtEpochMs)
     }
 
@@ -154,7 +154,7 @@ class CreatorChecksTest {
         repeat(25) { sources.answer(); runCurrent() }
 
         assertTrue(outcome.await() is IOException)
-        assertEquals(0, follows().count { it.checkedAtEpochMs != null })
+        assertEquals(0, follows().count { it.marks.checkedAtEpochMs != null })
         assertEquals(25, follows().count { it.attemptedAtEpochMs == AT })
         assertEquals(25, sources.calls)
     }
@@ -177,7 +177,7 @@ class CreatorChecksTest {
             yield()
             settings.updateSettings { current ->
                 val next = transform(current)
-                val checked = next.followedCreators.count { it.checkedAtEpochMs != null } - current.followedCreators.count { it.checkedAtEpochMs != null }
+                val checked = next.followedCreators.count { it.marks.checkedAtEpochMs != null } - current.followedCreators.count { it.marks.checkedAtEpochMs != null }
                 if (checked != 0 && failRecords) throw IOException("disk full")
                 if (checked != 0) checkedPerWrite += checked
                 next

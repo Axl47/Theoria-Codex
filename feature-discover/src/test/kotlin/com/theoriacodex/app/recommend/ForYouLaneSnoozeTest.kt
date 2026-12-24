@@ -97,7 +97,7 @@ class ForYouLaneSnoozeTest {
         assertEquals(dealt, owner.deck.posts)
         assertEquals(current, owner.current.id)
         assertEquals(feed, owner.posts)
-        assertTrue(actions.hidden.isEmpty())
+        assertTrue(actions.hid.isEmpty())
         owner.skip(dealt.size + 12)
         assertFalse("a" in owner.posts.drop(feed.size).lanes())
     }

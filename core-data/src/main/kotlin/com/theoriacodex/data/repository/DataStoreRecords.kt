@@ -68,6 +68,9 @@ internal fun normalizeDataStoreSettings(settings: AppSettings): AppSettings {
                 .mapValues { (_, entries) ->
                     entries.takeLast(MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE)
                 },
+            hiddenCreatorsByProfile = normalized.hiddenCreatorsByProfile
+                .filterKeys { profileId -> profileId in retainedProfileIds }
+                .mapValues { (_, creators) -> creators.takeLast(MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE) },
         )
     )
 }

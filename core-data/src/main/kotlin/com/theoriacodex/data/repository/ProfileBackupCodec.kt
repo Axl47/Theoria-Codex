@@ -1,9 +1,13 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.source.SiteProfile
@@ -27,11 +31,14 @@ private const val SERIES_SHELVES_VERSION = 8
 
 private const val SMART_CODICES_VERSION = 9
 
-private const val PROFILE_BACKUP_VERSION = 9
+private const val HIDDEN_CREATORS_VERSION = 10
+
+private const val PROFILE_BACKUP_VERSION = 10
 
 private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), serializer<ProfileStatisticsStoreRecord>())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
+    settings.hiddenCreatorsByProfile.isNotEmpty() -> HIDDEN_CREATORS_VERSION
     library.codices.any { it.smartRule != null } -> SMART_CODICES_VERSION
     library.holdsShelfData() -> SERIES_SHELVES_VERSION
     settings.creatorAliases.isNotEmpty() -> CREATOR_ALIASES_VERSION
@@ -46,6 +53,8 @@ private const val MAX_BACKUP_EXTENSION_REPOS = 256
 
 private const val MAX_BACKUP_SITE_PROFILES = 256
 
+private const val MAX_NAMED_POSTS = 10
+
 class ProfileBackupCodec {
     fun encode(backup: ProfileBackup): ByteArray =
         encodeDocument(backup).toString().toByteArray(Charsets.UTF_8).also {
@@ -53,7 +62,7 @@ class ProfileBackupCodec {
         }
 
     internal fun encodeDocument(written: ProfileBackup): JsonObject {
-        val backup = written.copy(library = written.library.copy(series = written.library.series.writable()))
+        val backup = written.writable()
         validate(backup)
         val statistics = backup.statistics?.let(StatisticsStoreRecord::fromDomain)
         return buildJsonObject {
@@ -242,6 +251,12 @@ class ProfileBackupCodec {
             require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }
         }
         val settings = record.toDomain()
+        if ("hiddenCreatorsByProfile" in root) {
+            require(version >= HIDDEN_CREATORS_VERSION) { "Invalid backup field: hiddenCreatorsByProfile" }
+            require(record.hiddenCreatorsByProfile == settings.hiddenCreatorsByProfile.mapValues { (_, creators) -> creators.toCreatorRecords() }) {
+                "Backup contains invalid or duplicate hidden creators"
+            }
+        }
         require(settings.recommendationProfiles.size == profiles.size) { "Backup contains duplicate profiles" }
         require(root.backupString("activeProfileId") in settings.recommendationProfiles.map { it.profileId })
         require(root.backupObjects("followedCreators", MAX_FOLLOWED_CREATORS).size == settings.followedCreators.size) {
@@ -252,8 +267,30 @@ class ProfileBackupCodec {
 
     private fun portableSettings(settings: AppSettings): AppSettings = settings.copy(
         followedCreators = settings.followedCreators.map { it.copy(creator = portableBackupCreator(it.creator)) },
+        hiddenCreatorsByProfile = settings.hiddenCreatorsByProfile.mapValues { (_, creators) ->
+            creators.map(::portableBackupCreator).distinctBy(CreatorProfile::identityKey)
+        },
         creatorAliases = settings.creatorAliases.map { group -> group.map(::portableBackupCreator) },
         providerHealth = emptyMap(),
+    )
+}
+
+private fun ProfileBackup.writable(): ProfileBackup {
+    fun PostId.fits() = isPortableSourcePostId(sourcePostId)
+    val refused = (library.posts.map(Post::id) + readingPositions.map(ReadingPosition::postId)).filterNot(PostId::fits).distinct()
+    if (refused.isNotEmpty()) {
+        Diagnostics.report("backup", "Left out of the backup, since restore refuses their ids: " +
+            refused.joinToString(limit = MAX_NAMED_POSTS) { "${it.source.id} ${it.sourcePostId}" })
+    }
+    return copy(
+        library = library.copy(
+            items = library.items.filter { it.postId.fits() },
+            posts = library.posts.filter { it.id.fits() },
+            likes = library.likes.filter { it.postId.fits() },
+            watched = library.watched.filter { it.post.id.fits() },
+            series = library.series.writable(),
+        ),
+        readingPositions = readingPositions.filter { it.postId.fits() },
     )
 }
 

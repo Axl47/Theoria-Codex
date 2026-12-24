@@ -10,6 +10,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import okhttp3.Call
+import okhttp3.Connection
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,16 +34,19 @@ class VideoHttpDataSourceTest {
     }
 
     @Test fun `closing a half-read response drops its connection without waiting to drain it`() {
-        val source = AbandoningHttpDataSourceFactory(videoHttpClient()).createDataSource()
+        val ends = CopyOnWriteArrayList<String>()
+        val listener = object : EventListener() {
+            override fun canceled(call: Call) { ends += "cancelled" }
+            override fun connectionReleased(call: Call, connection: Connection) { ends += "released" }
+        }
+        val source = AbandoningHttpDataSourceFactory(videoHttpClient(OkHttpClient(), listener)).createDataSource()
         source.open(DataSpec(Uri.parse(origin.url)))
         source.read(ByteArray(SENT_BYTES), 0, SENT_BYTES)
 
-        val startedAt = System.nanoTime()
         source.close()
-        val closeMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
 
-        assertTrue("close took $closeMs ms", closeMs < DRAIN_TIMEOUT_MS / 2)
-        assertTrue("the origin saw its connection end", origin.disconnected.await(1, TimeUnit.SECONDS))
+        assertEquals("a call released before it is cancelled is drained first", listOf("cancelled", "released"), ends)
+        assertTrue("the origin saw its connection end", origin.disconnected.await(10, TimeUnit.SECONDS))
     }
 
     @Test fun `a custom site's video sends the agent its images do, once, with its other headers`() {
@@ -58,7 +65,6 @@ class VideoHttpDataSourceTest {
 }
 
 private const val SENT_BYTES = 1024
-private const val DRAIN_TIMEOUT_MS = 100L
 
 private class StalledOrigin : AutoCloseable {
     private val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))

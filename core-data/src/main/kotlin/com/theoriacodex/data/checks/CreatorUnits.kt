@@ -19,7 +19,7 @@ fun creatorUnits(follows: List<FollowedCreator>, groups: List<List<CreatorProfil
         val ordered = members.sortedBy { position[it.creator.followKey()]?.second ?: 0 }
         val head = ordered.first()
         val primary = position[head.creator.followKey()]?.first?.let { groups[it].first() } ?: head.creator
-        val pending = ordered.filter { it.unannounced }
+        val pending = ordered.map { it.marks }.filter { it.unannounced }
         CheckedUnit(
             id = CheckUnitId("creator:${head.membershipId}"),
             kind = CheckUnitKind.CREATOR,
@@ -28,8 +28,8 @@ fun creatorUnits(follows: List<FollowedCreator>, groups: List<List<CreatorProfil
             unannounced = pending.isNotEmpty(),
             comeback = pending.any { it.comeback },
             unannouncedThrough = pending.maxOfOrNull { it.addedAtEpochMs ?: 0L },
-            witness = ordered.sortedBy { it.membershipId }.joinToString("|") { "${it.membershipId}:${digest(it.seenPostIds)}" },
-            lastActivityAtEpochMs = ordered.mapNotNull { it.addedAtEpochMs ?: it.checkedAtEpochMs }.maxOrNull(),
+            witness = ordered.sortedBy { it.membershipId }.joinToString("|") { "${it.membershipId}:${digest(it.marks.knownPostIds)}" },
+            lastActivityAtEpochMs = ordered.mapNotNull { it.marks.addedAtEpochMs ?: it.marks.checkedAtEpochMs }.maxOrNull(),
             members = ordered.map { CheckMember(it.membershipId) },
         )
     }
@@ -46,7 +46,7 @@ fun searchUnits(searches: List<SavedSearchEntry>, marks: Map<String, NewPostMark
             unannounced = own.unannounced,
             comeback = own.unannounced && own.comeback,
             unannouncedThrough = own.addedAtEpochMs.takeIf { own.unannounced },
-            witness = digest(own.seenPostIds),
+            witness = digest(own.knownPostIds),
             lastActivityAtEpochMs = own.addedAtEpochMs ?: own.checkedAtEpochMs,
             members = listOf(CheckMember(search.id)),
         )

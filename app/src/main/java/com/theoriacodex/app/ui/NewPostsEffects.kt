@@ -22,7 +22,6 @@ import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.data.repository.CardMarks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
-import com.theoriacodex.data.repository.markShownMembers
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.markKey
@@ -120,21 +119,16 @@ private suspend fun DataDependencies.markPostsSeen(
     followed: List<CreatorProfile> = emptyList(),
     suppliers: Map<PostId, Set<String>>? = null,
 ) {
-    if (followed.isNotEmpty()) CreatorFollowsRepository(settingsRepository).markShownMembers(followed, seen, suppliers)
-    markKeysSeen(seen.mapTo(mutableSetOf()) { it.markKey() })
-}
-
-private suspend fun DataDependencies.markKeysSeen(keys: Set<String>) {
-    CreatorFollowsRepository(settingsRepository).markSeen(keys)
-    uiRestoreRepository.markSavedSearchPostsSeen(keys)
+    CreatorFollowsRepository(settingsRepository).markSeen(seen, followed, suppliers)
+    uiRestoreRepository.markSavedSearchPostsSeen(seen.mapTo(mutableSetOf(), PostId::markKey))
 }
 
 internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: ViewerSession?, feedCopies: Map<PostId, Set<PostId>> = emptyMap()) {
-    val keys = setOf(post.id).withCopies(session?.foldedCopies.orEmpty()).withCopies(feedCopies).mapTo(mutableSetOf(), PostId::markKey)
+    val seen = setOf(post.id).withCopies(session?.foldedCopies.orEmpty()).withCopies(feedCopies)
     newPostsCollection(session?.context)?.let { collection ->
-        viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + keys) }
+        viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + seen.map(PostId::markKey)) }
     }
-    markKeysSeen(keys)
+    markPostsSeen(seen)
 }
 
 private class OpenedNewPosts(val marks: SavedMarks) : ViewModel()
