@@ -52,6 +52,7 @@ class RoomCodexLikesRepository(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val writeGuard: ProfileLibraryWriteGuard = ProfileLibraryWriteGuard(),
     snapshotScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val onSavedUnhashed: (Post) -> Unit = {},
 ) : CodexRepository, LikesRepository, CodexLikesTransactions, SourceLibraryPresence {
     private val dao = database.codexLikesDao()
     private val sharedPosts = SharedPosts(database)
@@ -509,6 +510,7 @@ class RoomCodexLikesRepository(
     private fun saveItem(codexId: String, post: Post, savedAtEpochMs: Long): Boolean {
         sharedPosts.upsert(post)
         rememberPicture(post)
+        if (!database.visualSignatureDao().hashChecked(post.id.source.id, post.id.sourcePostId)) onSavedUnhashed(post)
         return insertItem(codexId, post.id, savedAtEpochMs)
     }
 

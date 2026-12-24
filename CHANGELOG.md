@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Pages of galleries, such as nhentai and Hitomi searches, show their cards sooner.
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
 - Very tall pages above the one you are reading no longer shift the page as they load.
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.

@@ -394,14 +394,18 @@ internal class DefaultTheoriaAppContainer(
     )
 
     private val profileWriteGuard = ProfileLibraryWriteGuard()
-    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope)
     private val visualSignatures = RoomVisualSignatureRepository(contentDatabase)
     private val previewReachable: (Post) -> Boolean = { post ->
         postStillImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
     }
+    private val libraryHashes = LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash)
+    private val contentRepository = RoomCodexLikesRepository(
+        contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope,
+        onSavedUnhashed = { post -> durableStoreScope.hashSaved(libraryHashes, post) },
+    )
     private val motionReachable: (Post) -> Boolean = { post -> !hostOutages.holdsMotion(post) }
     override val pictures = appPictures(
-        appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
+        appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), libraryHashes,
         pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable, motionReachable,
         { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )
