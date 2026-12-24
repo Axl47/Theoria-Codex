@@ -28,6 +28,7 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
+import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.domain.model.ImageRef
@@ -96,12 +97,13 @@ class ViewerVideoLookupTest {
     @Test fun `subtitles never show around the picture an episode resumes on (ADR 0181)`() {
         val white = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }.asImageBitmap()
         val watching = ViewerSeries.Watching(startPositionsMs = mapOf(episode.id to 60_000L))
-        open(episode.copy(media = listOf(silentStream())), watching) { identity ->
+        val owner = open(episode.copy(media = listOf(silentStream())), watching) { identity ->
             ViewModelProvider(compose.activity)[ViewerVideoPositionStore::class.java].forSession(identity, watching).run {
                 retainAround(listOf(episode.id), currentIndex = 0)
                 offerLeavingFrame(ViewerMediaKey(episode.id, mediaIndex = 0)) { deliver -> deliver(ViewerResumeFrame(60_000L, 1_440_000L, white)) }.use { captureLeaving() }
             }
         }
+        compose.runOnUiThread { owner.onAction(ViewerAction.SetChromeVisible(false)) }
         compose.waitUntilSettled(5_000) { centre() == Color.WHITE }
 
         compose.runOnUiThread { compose.activity.window.decorView.subtitleOverlay()!!.setCues(listOf(Cue.Builder().setText("A line of dialogue").build())) }
@@ -148,7 +150,7 @@ class ViewerVideoLookupTest {
         assertEquals("the middle of the screen", Integer.toHexString(Color.BLACK), Integer.toHexString(centre()))
     }
 
-    private fun open(post: Post, series: ViewerSeries?, beforeItShows: (ViewerSessionIdentity) -> Unit = {}) {
+    private fun open(post: Post, series: ViewerSeries?, beforeItShows: (ViewerSessionIdentity) -> Unit = {}): ViewerViewModel {
         val owner = testViewerOwner(
             postResolver = object : ViewerPostResolver {
                 override fun resolve(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = answers.receiveAsFlow()
@@ -160,6 +162,7 @@ class ViewerVideoLookupTest {
             val uiState by owner.state.collectAsState()
             MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
+        return owner
     }
 
     private fun View.subtitleOverlay(): ViewerSubtitleOverlay? =
