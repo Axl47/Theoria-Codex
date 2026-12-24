@@ -8,6 +8,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import com.theoriacodex.app.ui.components.SeenPosts
+import com.theoriacodex.app.ui.components.SeenPostsReport
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.model.ImageRef
@@ -54,7 +56,7 @@ class CodexDetailSeenMarksTest {
                 codexId = FOLLOWED_CODEX_ID, codexName = "Followed", posts = listOf(post), sortMode = CodexSortMode.NEWEST_SAVED,
                 availableSources = emptySet(), onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {},
                 onSavePostToDevice = {}, onBack = {},
-                unreadPostIds = unread.value, onNewPostsSeen = { seen += it }, covered = { covered.value },
+                unreadPostIds = unread.value, onNewPostsSeen = SeenPostsReport(SeenPosts()) { seen += it }, covered = { covered.value },
             )
         }
     }

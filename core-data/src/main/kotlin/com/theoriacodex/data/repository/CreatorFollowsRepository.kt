@@ -21,6 +21,7 @@ data class FollowedCreator(
     val newPostIds: List<PostId> get() = marks.newPostIds.map { PostId(creator.source, it) }
     val seenMarkKeys: List<String> get() = marks.knownPostIds.map(::markKey)
     val userSeenMarkKeys: List<String> get() = marks.userSeenPostIds.map(::markKey)
+    val unseenMarkKeys: List<String> get() = marks.unseenPostIds.map(::markKey)
 
     private fun markKey(id: String) = PostId(creator.source, id).markKey()
 }
@@ -132,14 +133,13 @@ class CreatorFollowsRepository(
         members: List<CreatorProfile> = emptyList(),
         suppliers: Map<PostId, Set<String>>? = null,
     ) {
-        val bySource = shown.groupBy(PostId::source)
+        val bySource = shown.groupBy(PostId::source).mapValues { (_, posts) -> posts to posts.mapTo(HashSet(), PostId::sourcePostId) }
         val memberKeys = members.mapTo(HashSet(), CreatorProfile::followKey)
         settings.updateSettings { current ->
             val marked = current.followedCreators.map { follow ->
-                val posts = bySource[follow.creator.source] ?: return@map follow
+                val (posts, ids) = bySource[follow.creator.source] ?: return@map follow
                 val key = follow.creator.followKey()
                 val supplied = if (key !in memberKeys) emptyList() else posts.filter { suppliers == null || key in suppliers[it].orEmpty() }
-                val ids = posts.mapTo(HashSet(), PostId::sourcePostId)
                 follow.copy(marks = follow.marks.seen(ids::contains).seenOnPage(supplied.map(PostId::sourcePostId)))
             }
             if (marked == current.followedCreators) current else current.copy(followedCreators = marked)

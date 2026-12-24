@@ -53,6 +53,7 @@ import com.theoriacodex.app.sourceauth.AndroidPixivPkceSessionStore
 import com.theoriacodex.app.sourceauth.ObservableSourceAccountStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.app.sourceauth.SourceAccountStore
+import com.theoriacodex.app.ui.components.SeenPosts
 import com.theoriacodex.app.update.ApkDownloadManager
 import com.theoriacodex.app.update.ApkUpdateValidator
 import com.theoriacodex.app.update.FileBackedUpdateStateStore
@@ -154,7 +155,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -197,7 +197,7 @@ data class DataDependencies(
     val forYouLaneDials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
     val visualSignatures: VisualSignatureRepository,
     private val writeBehind: WriteBehind,
-    val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
+    val seenPosts: SeenPosts = SeenPosts(),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
     val keptShelves: KeptShelfPages = KeptShelfPages(),
     val clearFirstPages: suspend () -> Unit = {},

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.components.SeenPosts
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.media.videoQualityLabel
 import com.theoriacodex.app.search.omnibox.OmniboxEntry
@@ -149,7 +150,7 @@ class SearchOmniboxCommandsTest {
     @Test fun `seen marks reach only the followed members that are rendered (ADR 0251)`() {
         val followed = CreatorProfile(SourceKey.PIXIV, "Aoi", profileId = "1", uploadsQuery = "user:1")
         val partner = CreatorProfile(SourceKey.IWARA, "Aoi", profileId = "2", uploadsQuery = "user:2")
-        val seen = NewPostsSeen(emptySet(), listOf(followed)) { _, _, _ -> }
+        val seen = NewPostsSeen(SeenPosts(), emptySet(), listOf(followed)) { _, _, _ -> }
         assertTrue(seen.forMembers(listOf(followed, partner)).following)
         assertFalse(seen.forMembers(listOf(partner)).following)
         assertFalse(seen.forMembers(emptyList()).following)

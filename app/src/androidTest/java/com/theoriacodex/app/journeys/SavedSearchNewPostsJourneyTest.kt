@@ -149,6 +149,26 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun aCardScrolledPastWhileNothingIsNewIsNotNewWhenAnotherSearchFindsItLater() {
+        val saved = savedWithMarks { shown -> NewPostMarks(checkedAtEpochMs = System.currentTimeMillis()).listed(uploads.take(2).map { it.id.markKey() } + shown) }
+        activate(compose.onNodeWithText("Searches"))
+        val card = uploads[19].id
+        waitFor("Searches shows the card with nothing new") { inCollection() && shows(card) && newCards() == 0 }
+        waitFor("the card on screen counts as seen") { io { card.markKey() !in newPosts().marks.getValue(saved).baselinePostIds } }
+        activate(compose.onNodeWithContentDescription("Back"))
+        waitFor("Searches closes") { !inCollection() }
+        val other = Query(QueryMode.Source(SourceKey.PIXIV), listOf("mountain"), emptyList(), SortMode.NEWEST, null)
+        val second = io { container.data.savedSearches.save("Mountains", RecentSearchEntry(other, "mountains", 1)) }
+        val found = listOf(card, uploads.first().id).map { it.markKey() }
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
+                state.copy(marks = state.marks + (second.id to NewPostMarks(latestPostIds = found, checkedAtEpochMs = System.currentTimeMillis())))
+            }
+        }
+        waitFor("the Searches shelf counts only the post never shown") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun aCardWhoseFileWasSeenInAnotherCopyIsNotNew() {
         val (fresh, copy) = foldedPair()
         val belowFold = uploads[2].id.markKey()
