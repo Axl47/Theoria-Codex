@@ -6,6 +6,10 @@
 
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
+### Fixed
+
+- Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
