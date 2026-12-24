@@ -9,7 +9,6 @@ import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -136,7 +135,7 @@ internal class ForYouLanesLoader(
     }
 
     private fun lane(source: SourceKey, tags: List<String>, request: ForYouFeedRequest): ForYouLane {
-        val media = if (request.media == ForYouMedia.Animated) MediaFilter.ANIMATED else MediaFilter.ANY
+        val media = request.media.filter
         return ForYouLane(
             source, tags,
             FeedCursor(

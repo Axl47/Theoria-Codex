@@ -43,19 +43,19 @@ internal class RareTagSearch(
     private val pictures: PictureTags,
     private val resolutions: PostResolutionFlights,
 ) {
-    suspend fun posts(adapter: SourceAdapter, seed: Post): List<Post> {
+    suspend fun posts(adapter: SourceAdapter, seed: Post, media: MediaFilter = MediaFilter.ANY): List<Post> {
         val pages = ConcurrentHashMap<Int, List<Post>>()
-        val finished = withTimeoutOrNull(BUDGET_MS) { search(adapter, seed, pages) }
+        val finished = withTimeoutOrNull(BUDGET_MS) { search(adapter, seed, media, pages) }
         val found = pages.toSortedMap().values.flatten().distinctBy(Post::id)
         if (finished == null && found.isEmpty()) throw SourceAdapterException(SourceFailureReason.TIMED_OUT, "Related posts timed out. Try again.")
         return found
     }
 
-    private suspend fun search(adapter: SourceAdapter, seed: Post, pages: ConcurrentHashMap<Int, List<Post>>) {
+    private suspend fun search(adapter: SourceAdapter, seed: Post, media: MediaFilter, pages: ConcurrentHashMap<Int, List<Post>>) {
         val tags = rarest(adapter, seed)
         val queries = listOf(tags, tags.take(1), tags.drop(1))
             .filter(List<SearchTerm>::isNotEmpty)
-            .map { terms -> query(adapter, terms) }
+            .map { terms -> query(adapter, terms, media) }
             .distinct()
         val ask: suspend (Int) -> Throwable? = { index ->
             runCatchingPreservingCancellation { registry.unifiedOrchestrator().searchSource(adapter, queries[index], null) }
@@ -68,13 +68,13 @@ internal class RareTagSearch(
         if (pages.isEmpty()) failures.firstNotNullOfOrNull { it }?.let { throw it }
     }
 
-    private fun query(adapter: SourceAdapter, terms: List<SearchTerm>): Query = Query(
+    private fun query(adapter: SourceAdapter, terms: List<SearchTerm>, media: MediaFilter): Query = Query(
         mode = QueryMode.Source(adapter.sourceKey),
         includeTermGroups = terms.map(SearchTermGroup::single),
         excludeTerms = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        media = MediaFilter.ANY,
+        media = media,
     ).withinTermLimit(adapter.capabilities.searchTermLimit)
 
     private suspend fun rarest(adapter: SourceAdapter, seed: Post): List<SearchTerm> {

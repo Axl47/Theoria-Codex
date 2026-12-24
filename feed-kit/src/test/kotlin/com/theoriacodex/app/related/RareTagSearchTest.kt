@@ -1,5 +1,7 @@
 package com.theoriacodex.app.related
 
+import com.theoriacodex.domain.model.MediaFilter
+import com.theoriacodex.domain.adapter.AnimatedSearchTerm
 import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagCount
@@ -129,6 +131,15 @@ class RareTagSearchTest {
         RelatedPostsLoader(registry, TagCountCoordinator(registry, store)).load(post("seed", "wlop", "check_commentary", "red_eyes", "rare_dress"))
 
         assertEquals(listOf(listOf("rare_dress", "red_eyes")), plain.searches)
+    }
+
+    @Test
+    fun `an animated only search asks the source for animated posts (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts, animatedTerm = AnimatedSearchTerm(SearchTerm("animated"))) { (1..6).map { post("r$it") } }
+
+        search(adapter).posts(adapter, seed, MediaFilter.ANIMATED)
+
+        assertEquals(listOf(listOf("rare_dress", "red_eyes", "animated")), adapter.searches)
     }
 
     @Test
@@ -284,6 +295,7 @@ class RareTagSearchTest {
         private val counts: Map<String, Int>,
         termLimit: SearchTermLimit? = null,
         private val resolved: Post? = null,
+        animatedTerm: AnimatedSearchTerm? = null,
         private val resolveFails: Boolean = false,
         override val sourceKey: SourceKey = SourceKey.DANBOORU,
         private val results: suspend (List<String>) -> List<Post>,
@@ -301,6 +313,7 @@ class RareTagSearchTest {
             mediaLinksExpire = false,
             listingOmitsPages = false,
             searchTermLimit = termLimit,
+            animatedTerm = animatedTerm,
         )
 
         override suspend fun search(query: Query, pageToken: String?): Page<Post> {

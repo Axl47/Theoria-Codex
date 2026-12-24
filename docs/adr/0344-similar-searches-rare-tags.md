@@ -36,8 +36,10 @@ A new source gets Similar from `search` alone; tag counts make its choice better
 a count lookup (one request per tag on sources without a batch tag list, bounded by the lookup's timeout, which
 keeps the counts that arrived), and
 for a post without tags one post read and possibly a tagger look. An artist that a source lists as a plain tag is
-recognised only where its count answer gives a kind: Danbooru and Gelbooru sites. The search does not filter by media kind, so For You in Animated mode relies on the
-creator top-up more on image-heavy sources.
+recognised only where its count answer gives a kind: Danbooru and Gelbooru sites. `RelatedPostsLoading.within` limits
+Similar to a media kind: For You in Animated mode searches with the source's animated term where the term budget allows,
+and the shared search drops the stills either way. A Similar trail still searches every kind and hides stills on the
+phone.
 
 Because every registered source now supports Similar, its Similar chip runs the online search first even when the
 Library model is ready (Similar in Library stays on hold and in More), and a like in Search, Codex, Recents or Library
@@ -48,13 +50,13 @@ opens a related shelf on these sources too.
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/RelatedPostsLoader.kt`: `RelatedPostsLoader`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/RareTagSearch.kt`: `RareTagSearch`
 - `app/src/main/java/com/theoriacodex/app/ui/trails/TrailSpecs.kt`: `similarTrailPager`
-- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `askForMore`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `askForMore`, `similarTo`
 
 ## Guarded by
 
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a source without related posts searches the two rarest telling tags (ADR 0344)`, `tags the source files under artists or upkeep are never searched (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a short pair result widens to each tag alone (ADR 0344)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a one term source searches single tags only (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a one term source searches single tags only (ADR 0344)`, `an animated only search asks the source for animated posts (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `every tag is counted however many the post has (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a listing without tags reads them from the post itself (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `predictions are spelled for the source and keep their kind (ADR 0344)`
@@ -66,3 +68,4 @@ opens a related shelf on these sources too.
 - `core-sources/src/test/kotlin/com/theoriacodex/sources/danbooru/DanbooruSourceAdapterTest.kt`: `tag counts carry the category the site files each tag under (ADR 0041, 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `a short Similar list is topped up from the creator (ADR 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `the creator top-up skips a copy of the Similar card (ADR 0344)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouStillsTest.kt`: `Animated only makes the shelf and the similar posts a like asks for search animated posts (ADR 0344)`
