@@ -7,6 +7,15 @@
 - Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. Hidden tags lists the creators you hid, and backups keep them.
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
+### Changed
+
+- Filters lists the lanes you snoozed today, dimmed, after the rest of your For You mix. Tap one to wake it before tomorrow.
+
+### Fixed
+
+- For You no longer stays on "No recommendations yet" the day after you snooze every lane: it plans again when you return.
+- When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added

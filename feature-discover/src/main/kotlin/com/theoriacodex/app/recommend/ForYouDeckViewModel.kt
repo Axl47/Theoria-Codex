@@ -23,6 +23,7 @@ import com.theoriacodex.app.triage.noticeLabel
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.adapter.CreatorBrowsing
@@ -224,6 +225,7 @@ class ForYouDeckViewModel(
                 if (unhidden.any { it in plannedUnder }) restoreLanes(unhidden)
             }
         }
+        if (controls.snoozed() != ui.value.snoozed) followDials()
         keepUpcoming()
     }
 
@@ -497,6 +499,7 @@ class ForYouDeckViewModel(
 
     private fun refill(mix: ForYouMix) {
         while (true) load(mix, mix.lanesToRefill().firstOrNull() ?: break)
+        if (mix.dry) topUp(mix)
         publish()
         if (!opening) vetting.vet(mix)
     }
@@ -527,7 +530,7 @@ class ForYouDeckViewModel(
 
     private fun switchLanes(mix: ForYouMix) {
         mix.hideLanes(laneOff())
-        if (mix.lanes.isEmpty()) return topUp(mix)
+        if (mix.dry) return
         toppingUp.cancel()
         mix.replan = Replan.Idle
     }
@@ -560,6 +563,8 @@ class ForYouDeckViewModel(
     }
 
     private fun followDials() {
+        ui.update { it.copy(snoozed = controls.snoozed()) }
+        if (ui.value.mix == ForYouMixState.NoLanes) return rebuild(keepSeed = true)
         val mix = mix ?: return
         controls.weigh(mix)
         switchLanes(mix)
@@ -573,7 +578,7 @@ class ForYouDeckViewModel(
         if (this@ForYouDeckViewModel.mix !== mix) return@launchIfIdle
         mix.replan = Replan.Idle
         plan.onFailure { error ->
-            Diagnostics.report("for-you", "For You could not plan lanes for an empty Mix", error)
+            Diagnostics.report("for-you", "For You could not plan lanes for a dry Mix", error)
             mix.replan = Replan.Failed
         }
         plan.getOrNull()?.let { addLanes(mix, it.second) }
@@ -582,6 +587,10 @@ class ForYouDeckViewModel(
 
     fun snooze(laneId: String) {
         laneFor(laneId)?.let { (profile, lane) -> controls.snooze(profile, lane) }
+    }
+
+    fun wake(lane: ForYouLaneDialKey) {
+        inputs?.let { controls.wake(it.profileId, lane) }
     }
 
     fun showLess(laneId: String) {
