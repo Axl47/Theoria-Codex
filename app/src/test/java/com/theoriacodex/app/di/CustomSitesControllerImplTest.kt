@@ -98,6 +98,7 @@ class CustomSitesControllerImplTest {
             prober = SiteProber(families, NoNetwork, builtInHosts = emptyMap()),
             runtime = runtime.snapshot,
             settings = settings,
+            openedSettings = settings.observeSettings(),
             library = { libraryHasData },
             scope = scope,
             outages = outages,

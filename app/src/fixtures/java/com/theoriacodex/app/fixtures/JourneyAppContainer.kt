@@ -232,6 +232,7 @@ class JourneyAppContainer(
         prober = SiteProber(SiteFamilyRegistry.default(), httpClient),
         runtime = CustomSourceRuntime(siteProfiles.observeProfiles(), siteKeys, SiteFamilyRegistry.default(), httpClient, ownerScope).snapshot,
         settings = settings,
+        openedSettings = settings.observeSettings(),
         library = content,
         scope = ownerScope,
         outages = HostOutageTracker(),

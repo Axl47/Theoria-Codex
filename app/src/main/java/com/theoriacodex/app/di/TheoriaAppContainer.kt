@@ -427,6 +427,7 @@ internal class DefaultTheoriaAppContainer(
         recoveryRegistry = fileStoreRecoveryRegistry,
         profileWriteGuard = profileWriteGuard,
     )
+    private val openedSettings = settingsRepository.whenOpened(settingsRepository.observeSettings())
     private val searchFirstPage = FirstPageStore(File(appContext.cacheDir, FirstPageStore.SEARCH_FILE_NAME))
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
@@ -626,6 +627,7 @@ internal class DefaultTheoriaAppContainer(
             firstPageStore = searchFirstPage,
             postResolutions = postResolutions,
             fileMirrors = data.fileMirrors,
+            openedSettings = statisticsStore.whenOpened(openedSettings),
         ),
         forYou = ForYouCoordinator(
             registry = sourceRegistry,
@@ -697,6 +699,7 @@ internal class DefaultTheoriaAppContainer(
         prober = SiteProber(siteFamilies, CustomSiteHttpClient(okHttpClient = httpClients.sources.holdingRateLimits(hostOutages))),
         runtime = customSourceRuntime.snapshot,
         settings = settingsRepository,
+        openedSettings = openedSettings,
         library = contentRepository,
         scope = durableStoreScope,
         outages = hostOutages,

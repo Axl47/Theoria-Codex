@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- If your saved settings can't be opened, such as after going back to an older version, the app shows its message with Retry instead of closing.
 - Going back to an episode you left partway no longer flashes its picture stretched over the whole screen, or its subtitles much too large, before it plays.
 - With the controls locked, tapping the screen no longer puts the Unlock button on top of the subtitles. They move up, as they do for the controls.
 - The loading circle shows from the moment an episode opens. It used to appear only once the episode's address was found; other videos that need a look-up before they play had the same gap.
