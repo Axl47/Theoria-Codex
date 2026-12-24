@@ -15,8 +15,9 @@ A vertical-reader page is one bitmap, bounded by the GPU's largest texture edge 
 - `ViewerRegionImage` reads the file the picture was painted from: Coil's disk entry, opened while its snapshot is held, or a local file. The open descriptor keeps reading after the entry is evicted or replaced. A missing entry means no window, not another download.
 - Windows decode as ordinary `ARGB_8888` bitmaps with `prepareToDraw`. The region decoder reads through a failed hardware upload into a native crash that Kotlin cannot catch.
 - A file with an EXIF orientation gets no window: the region decoder ignores it.
-- The window is stretched into the rectangle the scaled picture fills, so both put a source row on the same screen row. The box keeps the scaled picture's rounded shape, which can differ from the source by a fraction of a percent; correcting it after the first paint would move a reader who is already deep in the page.
+- The scaled picture and the window both fill the page's box (`ContentScale.FillBounds`), so both put a source row on the same screen row. The box keeps the file's shape, which the scaled picture's rounded one can miss by a fraction of a percent (ADR 0345).
 - Only a picture Coil reports as sampled gets a window. An unsampled one already holds every source pixel.
+- A page keeps its load, and with it the picture a window decodes from, while its file stays the same (`ViewerMediaState.displayLocation`). A refresh that only adds details, such as a size, paints nothing again, so nothing would report that picture a second time.
 - `ViewerSharpWindows` owns every decoded window: the one shown, and one that finishes decoding after its page stopped wanting it. Each is recycled at once. Left to the garbage collector, a fling over a strip held about 140 MB more graphics memory on a Galaxy S24+.
 - A decode that fails stops windows for that page until it is composed or brought to the foreground again, so an image that cannot be decoded in parts is not retried on every frame.
 - Windows exist only while the Viewer is started, so backgrounding or covering it releases them.
@@ -35,6 +36,7 @@ Scrolling faster than a decode shows the scaled picture until the window arrives
 
 ## Guarded by
 
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `a strip stays sharp when a refresh changes only its page's details (ADR 0313)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSharpWindowsTest.kt`: `every decoded window is released once, whatever replaces or cancels it (ADR 0313)`, `a window that fails to decode ends the follow and keeps nothing (ADR 0313)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSharpWindowTest.kt`: `scrolling, zooming and slow decodes keep what is shown inside the window and the budget (ADR 0313)`, `an open image still decodes after the cache drops its file (ADR 0313)`, `a downloaded image is read from the disk cache and outlives its eviction (ADR 0313)`, `a rotated, unreadable or missing image gets no window (ADR 0313)`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerTallStripJourneyTest.kt`: `aStripTooTallForOneBitmapStaysSharpWhileScrolledAndAfterLeavingMidDecode_adr_0313`

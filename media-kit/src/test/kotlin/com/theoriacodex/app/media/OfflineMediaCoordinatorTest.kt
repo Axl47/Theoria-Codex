@@ -271,6 +271,103 @@ class OfflineMediaCoordinatorTest {
     }
 
     @Test
+    fun `a failed post stays for Retry through saves into a kept owner, and a post removed from it never comes back (ADR 0110)`() = runTest {
+        for (removedBefore in listOf("a later save", "Retry", "making it available again")) {
+            val members = mutableSetOf(post("a").id, post("x").id)
+            val attempts = mutableListOf<String>()
+            val coordinator = OfflineMediaCoordinator(
+                OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler)), backgroundScope, { it }, { it.media },
+                { post, _, file ->
+                    attempts += post.id.sourcePostId
+                    if (post.id.sourcePostId == "x") throw IOException("offline")
+                    file.writeText("bytes")
+                }, stillWanted = { _, ids -> ids.toSet() intersect members },
+            )
+            suspend fun settled() = coordinator.jobs.first { it["codex:a"]?.isRunning == false }.getValue("codex:a")
+            suspend fun save(id: String) {
+                members += post(id).id
+                coordinator.keepOffline("codex:a", listOf(post(id)))
+                settled()
+            }
+            coordinator.makeAvailableOffline("codex:a", listOf(post("a"), post("x")))
+            settled()
+            save("b")
+            assertEquals(setOf(post("x").id), coordinator.jobs.value.getValue("codex:a").failedPosts)
+            assertEquals(listOf("a", "x", "b"), attempts)
+
+            members -= post("x").id
+            when (removedBefore) {
+                "a later save" -> save("c")
+                "Retry" -> coordinator.retry("codex:a")
+                else -> coordinator.makeAvailableOffline("codex:a", listOf(post("a"), post("b")))
+            }
+            assertNull(removedBefore, settled().failureMessage)
+            assertEquals(removedBefore, 1, attempts.count { it == "x" })
+        }
+    }
+
+    @Test
+    fun `saving a failed post again while another saves tries it again, and Cancel keeps the failure (ADR 0110)`() = runTest {
+        val attempts = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val coordinator = OfflineMediaCoordinator(
+            OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler)), backgroundScope,
+            { post ->
+                attempts += post.id.sourcePostId
+                when (post.id.sourcePostId) {
+                    "x" -> throw IOException("offline")
+                    "slow" -> gate.await()
+                    "stopped" -> awaitCancellation()
+                }
+                post
+            }, { it.media }, { _, _, file -> file.writeText("bytes") },
+        )
+        suspend fun settled() = coordinator.jobs.first { it[AUTOMATIC_OFFLINE_OWNER]?.isRunning == false }.getValue(AUTOMATIC_OFFLINE_OWNER)
+        coordinator.saveOnCollectionSave(post("x"))
+        settled()
+        coordinator.saveOnCollectionSave(post("slow"))
+        coordinator.saveOnCollectionSave(post("x"))
+        gate.complete(Unit)
+        assertEquals(setOf(post("x").id), settled().failedPosts)
+        assertEquals(2, attempts.count { it == "x" })
+
+        coordinator.saveOnCollectionSave(post("stopped"))
+        while ("stopped" !in attempts) runCurrent()
+        coordinator.cancel(AUTOMATIC_OFFLINE_OWNER)
+        coordinator.saveOnCollectionSave(post("later"))
+        assertEquals(1, settled().completedPosts)
+        assertEquals(setOf(post("x").id), settled().failedPosts)
+        assertFalse(settled().isCancelled)
+    }
+
+    @Test
+    fun `an owner whose posts all left it has no job after Retry (ADR 0110)`() = runTest {
+        var members = setOf(post("x").id)
+        val coordinator = OfflineMediaCoordinator(
+            OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler)), backgroundScope,
+            { throw IOException("offline") }, { it.media }, { _, _, _ -> }, stillWanted = { _, _ -> members },
+        )
+        coordinator.makeAvailableOffline("codex:a", listOf(post("x")))
+        coordinator.jobs.first { it["codex:a"]?.isRunning == false }
+        members = emptySet()
+        coordinator.retry("codex:a")
+        coordinator.jobs.first { it.isEmpty() }
+    }
+
+    @Test
+    fun `the automatic queue keeps its newest 1,000 failures, leaving room for new saves (ADR 0110)`() = runTest {
+        val coordinator = OfflineMediaCoordinator(
+            OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler)), backgroundScope,
+            { throw IOException("offline") }, { it.media }, { _, _, _ -> },
+        )
+        suspend fun failures() = coordinator.jobs.first { it[AUTOMATIC_OFFLINE_OWNER]?.isRunning == false }.getValue(AUTOMATIC_OFFLINE_OWNER).failedPosts
+        repeat(1_500) { coordinator.saveOnCollectionSave(post("dead-$it")) }
+        assertEquals(1_500, failures().size)
+        repeat(1_000) { coordinator.saveOnCollectionSave(post("new-$it")) }
+        assertEquals((500 until 1_500).map { post("dead-$it").id } + (0 until 1_000).map { post("new-$it").id }, failures().toList())
+    }
+
+    @Test
     fun `a replaced preparation that already loaded cannot start a job after the removal (ADR 0110)`() = runTest {
         val (coordinator, store) = gatedCoordinator()
         val proceed = loadedPreparation(coordinator)

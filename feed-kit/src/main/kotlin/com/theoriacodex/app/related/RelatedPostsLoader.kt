@@ -6,6 +6,7 @@ import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.domain.adapter.MAX_RELATED_POST_CANDIDATES
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
+import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PictureTags
@@ -18,12 +19,13 @@ import kotlinx.coroutines.withContext
 interface RelatedPostsLoading {
     fun supports(source: SourceKey): Boolean
     suspend fun load(seed: Post): List<Post>
+    fun within(media: MediaFilter): RelatedPostsLoading = this
 }
 
 class RelatedPostsLoader(
     private val registry: SourceAdapterRegistry,
+    tagCounts: TagCountCoordinator,
     private val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
-    tagCounts: TagCountCoordinator? = null,
     pictures: PictureTags = PictureTags.None,
     resolutions: PostResolutionFlights = PostResolutionFlights(),
 ) : RelatedPostsLoading {
@@ -31,12 +33,18 @@ class RelatedPostsLoader(
 
     override fun supports(source: SourceKey): Boolean = registry.adapterFor(source) != null
 
-    override suspend fun load(seed: Post): List<Post> = withContext(Dispatchers.Default) {
+    override fun within(media: MediaFilter): RelatedPostsLoading = object : RelatedPostsLoading by this {
+        override suspend fun load(seed: Post): List<Post> = load(seed, media)
+    }
+
+    override suspend fun load(seed: Post): List<Post> = load(seed, MediaFilter.ANY)
+
+    private suspend fun load(seed: Post, media: MediaFilter): List<Post> = withContext(Dispatchers.Default) {
         val adapter = registry.adapterFor(seed.id.source) ?: return@withContext emptyList()
         val candidates = if (adapter is RelatedPostsSourceAdapter) {
             adapter.relatedPosts(seed.id, MAX_RELATED_POST_CANDIDATES)
         } else {
-            rareTags.posts(adapter, seed)
+            rareTags.posts(adapter, seed, media)
         }
         candidates
             .asSequence()
