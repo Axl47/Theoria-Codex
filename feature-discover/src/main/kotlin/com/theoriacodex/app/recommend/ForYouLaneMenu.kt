@@ -33,11 +33,12 @@ internal fun ForYouLaneChip(
     onClick: () -> Unit,
     actions: List<TagChipAction>,
     modifier: Modifier = Modifier,
+    onClickLabel: String = "Open $label",
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         TrailChip(
-            label, icon, container, content, onClickLabel = "Open $label", onClick = onClick, modifier = modifier,
+            label, icon, container, content, onClickLabel = onClickLabel, onClick = onClick, modifier = modifier,
             onLongClick = { open = true }.takeIf { actions.isNotEmpty() },
         )
         TagActionMenu(open, actions) { open = false }
