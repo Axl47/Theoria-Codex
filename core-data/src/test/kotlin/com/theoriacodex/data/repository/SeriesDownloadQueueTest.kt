@@ -114,6 +114,27 @@ class SeriesDownloadQueueTest {
         assertEquals(listOf("Salt: s1 (fetching)", "Moss: m1 (RETRYING)", "Salt: s2"), queue.lines())
     }
 
+    @Test fun `an automatic download the user asks for while it is fetched keeps its place, its progress and the count`() = runTest {
+        val downloads = downloads()
+        downloads.download(moss, listOf("/m1", "/m2"), automatic = true)
+        val queue = watched(downloads)
+        val gate = CompletableDeferred<Unit>()
+        onPage = { url -> if (url == "$PAGES/m1/2") gate.await() }
+        val drain = backgroundScope.launch { downloads.drain(automatic = true) }
+        runCurrent()
+
+        downloads.download(moss, listOf("/m1"))
+        runCurrent()
+        assertEquals(listOf("Moss: m1 (fetching) m2"), queue.lines())
+        assertEquals(QueueProgress(0, 2, 0.5f), queue.progress.value)
+
+        gate.complete(Unit)
+        drain.join()
+        runCurrent()
+        assertEquals(null, queue.progress.value)
+        assertEquals(setOf("/m1", "/m2"), downloads.downloaded(moss))
+    }
+
     @Test fun `a cancel that lands after the download finished keeps the copy (ADR 0027)`() = runTest {
         val downloads = downloads()
         downloads.download(moss, listOf("/m1"))

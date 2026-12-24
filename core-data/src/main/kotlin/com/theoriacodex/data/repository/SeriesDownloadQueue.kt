@@ -72,7 +72,7 @@ internal class QueueSnapshot(
     private val passedOver: Map<Boolean, Set<SourceKey>>,
 ) {
     private val waiting = finished.lastOrNull().let { last -> queue.filter { it !== last } }
-    private val active = fetching?.takeIf { (chapter) -> chapter in waiting }
+    private val active = fetching?.let { (chapter, fraction) -> waiting.firstOrNull(chapter::asksFor)?.to(fraction) }
 
     fun progress(): QueueProgress? =
         if (waiting.isEmpty()) null else QueueProgress(finished.size, finished.size + waiting.size, active?.second)
