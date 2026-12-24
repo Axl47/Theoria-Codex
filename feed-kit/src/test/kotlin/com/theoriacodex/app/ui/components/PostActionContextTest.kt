@@ -31,10 +31,13 @@ import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class PostActionContextTest {
@@ -152,7 +156,7 @@ class PostActionContextTest {
     }
 
     private fun mutationsWith(toggle: suspend () -> LikeToggleOutcome) = PostMutationViewModel(
-        InMemorySettingsRepository(), { _, _, _ -> toggle() }, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined,
+        InMemorySettingsRepository(), { _, _, _ -> toggle() }, TestScope(UnconfinedTestDispatcher(TestCoroutineScheduler())), Dispatchers.Unconfined,
     )
 
     private fun showWithMutations(mutations: PostMutationViewModel, stored: Set<PostId>): MutableState<Set<PostId>> {
