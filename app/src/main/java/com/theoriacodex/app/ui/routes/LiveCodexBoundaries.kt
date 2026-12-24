@@ -164,12 +164,10 @@ private fun LiveCodexBoundary(
     val cards = rememberCardMarks(data, codex.codexId, feed.copies, saved, mirrors, live = followNewMarks)
     val ids = remember(posts) { posts.map { it.id } }
     val newPostIds = remember(ids, cards) { cards.newCards(ids) }
-    val settled = ids.isNotEmpty() || !feed.loading && feed.loadedAtEpochMs != null
-    val newCardCount = remember(ids, cards, settled) { if (settled) cards.newCount(ids) else 0 }
     content(CodexDetailDestinationState(
         codex = codex, items = emptyList(), posts = posts,
         activeProfile = settings.activeRecommendationProfile(), availableSources = available,
         resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        loading = feed.loading || reloading, newPostIds = newPostIds, newCardCount = newCardCount, copies = feed.copies,
+        loading = feed.loading || reloading, newPostIds = newPostIds, copies = feed.copies,
     ))
 }
