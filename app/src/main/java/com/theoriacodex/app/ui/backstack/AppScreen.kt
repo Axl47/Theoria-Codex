@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui.backstack
 
+import com.theoriacodex.app.creator.decodeCreatorNavigationIdentity
+import com.theoriacodex.app.creator.encodeCreatorNavigationIdentity
 import com.theoriacodex.app.settings.SettingsPage
 import com.theoriacodex.app.settings.SettingsLink
 import com.theoriacodex.app.series.ExtensionsSubpage
@@ -8,11 +10,14 @@ import com.theoriacodex.app.series.SharedEntryFocus
 import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.SeriesId
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -22,6 +27,14 @@ private object SourceKeySerializer : KSerializer<SourceKey> {
     override val descriptor = PrimitiveSerialDescriptor("SourceKey", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: SourceKey) = encoder.encodeString(value.id)
     override fun deserialize(decoder: Decoder): SourceKey = SourceKey.parseOrThrow(decoder.decodeString())
+}
+
+private object CreatorSerializer : KSerializer<CreatorProfile> {
+    private val fields = ListSerializer(String.serializer())
+    override val descriptor = fields.descriptor
+    override fun serialize(encoder: Encoder, value: CreatorProfile) = fields.serialize(encoder, encodeCreatorNavigationIdentity(value))
+    override fun deserialize(decoder: Decoder): CreatorProfile =
+        requireNotNull(decodeCreatorNavigationIdentity(fields.deserialize(decoder))) { "The creator's site is unknown" }
 }
 
 @Serializable
@@ -36,7 +49,7 @@ internal sealed interface AppScreen {
 
     @Serializable
     @SerialName("creator")
-    data object CreatorProfile : AppScreen
+    data class Creator(@Serializable(with = CreatorSerializer::class) val creator: CreatorProfile) : AppScreen
 
     @Serializable
     @SerialName("viewer")

@@ -15,7 +15,7 @@ private const val SAVED_SCREENS = """[{"id":"0","screen":{"type":"home"}},""" +
     """{"id":"2","screen":{"type":"extensions","page":"REPOS","addRepo":"https://repo.example"}},""" +
     """{"id":"3","screen":{"type":"series","source":"custom_mihon_1","address":"/manga/1","entry":"/ch/2","linked":true}},""" +
     """{"id":"4","screen":{"type":"series-results","source":"custom_mihon_1","genre":"Drama"}},""" +
-    """{"id":"5","screen":{"type":"creator"}},""" +
+    """{"id":"5","screen":{"type":"creator","creator":["PIXIV","artist","1","",""]}},""" +
     """{"id":"6","screen":{"type":"codex","codexId":"codex"}},""" +
     """{"id":"7","screen":{"type":"library-search","profileId":"profile"}},""" +
     """{"id":"8","screen":{"type":"triage","source":"CODEX","feedKey":"codex:1","removesAlsoIn":["2"]}},""" +

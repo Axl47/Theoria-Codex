@@ -23,10 +23,4 @@ fun decodeCreatorNavigationIdentity(values: List<String>): CreatorProfile? {
     )
 }
 
-internal fun encodeCreatorGroupIdentity(members: List<CreatorProfile>): List<String> =
-    members.flatMap(::encodeCreatorNavigationIdentity)
-
-internal fun decodeCreatorGroupIdentity(values: List<String>): List<CreatorProfile>? =
-    values.chunked(IDENTITY_FIELDS).map { decodeCreatorNavigationIdentity(it) ?: return null }.ifEmpty { null }
-
 private const val IDENTITY_FIELDS = 5

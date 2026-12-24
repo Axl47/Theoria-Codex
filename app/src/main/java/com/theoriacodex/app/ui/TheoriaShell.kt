@@ -81,7 +81,6 @@ import com.theoriacodex.app.source.unaddedBooruPostHost
 import com.theoriacodex.app.source.ExternalPostDeepLink
 import com.theoriacodex.app.ui.components.FeedFabRestoreRegistry
 import com.theoriacodex.app.ui.components.rememberFeedFabRestoreRegistry
-import com.theoriacodex.app.ui.routes.CreatorProfileStateSaver
 import com.theoriacodex.app.ui.routes.RouteOwnerSlot
 import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.series.openShareLink
@@ -314,7 +313,6 @@ internal class TheoriaShell(
     val overlays: ShellOverlays,
     savedSearches: State<List<SavedSearchEntry>>,
     likeTargets: State<Map<String, Map<PostId, Boolean>>>,
-    pendingCreatorProfile: MutableState<CreatorProfile?>,
 ) {
     val data = container.data
     val sources = container.sources
@@ -339,7 +337,6 @@ internal class TheoriaShell(
     val savedSearches by savedSearches
     val likeTargets by likeTargets
     val pendingLikePostIds: Map<String, Set<PostId>> get() = likeTargets.mapValues { (_, targets) -> targets.keys }
-    var pendingCreatorProfile by pendingCreatorProfile
     val creatorOpening = CreatorOpeningWorkflow(sources.registry)
     private val fileCopies = FileCopyLookup(sources.registry, data.fileMirrors::copiesOf)
     val savedSearchActions = SavedSearchActions(owners.savedSearches::rename, owners.savedSearches::remove, ::editSavedSearch, ::playSavedSearch)
@@ -386,7 +383,7 @@ internal class TheoriaShell(
     }
 
     fun requestSaveToDevice(post: Post) {
-        val origin = if (backStack.current.screen == AppScreen.CreatorProfile) {
+        val origin = if (backStack.current.screen is AppScreen.Creator) {
             "Creator profile"
         } else when (navigation.homeTabRoute) {
             TopLevelDestination.ForYou.route -> "For You"
@@ -401,10 +398,10 @@ internal class TheoriaShell(
         val origin = backStack.current
         val shown = routes.creator.current?.state?.value
         val shownKeys = shown?.members.orEmpty().ifEmpty { listOfNotNull(shown?.creator) }.map { it.followKey() }
-        if (backStack.current.screen == AppScreen.CreatorProfile && creator.followKey() in shownKeys) return
+        if (backStack.current.screen is AppScreen.Creator && creator.followKey() in shownKeys) return
         val aliases = data.settingsRepository.observeSettings().first().creatorAliases
         if (backStack.current !== origin) return
-        pendingCreatorProfile = aliases.membersOf(creator).firstOrNull { it.followKey() == creator.followKey() } ?: creator
+        val opened = aliases.membersOf(creator).firstOrNull { it.followKey() == creator.followKey() } ?: creator
         val viewerSession = routes.viewer.current?.session?.value
         val viewerUsesCreatorFeed = viewerSession != null && ViewerStreamSource.CREATOR_PROFILE in
             listOf(viewerSession.context.streamSource, viewerSession.relatedBinding?.source)
@@ -414,7 +411,7 @@ internal class TheoriaShell(
             viewerSessions.clear()
             if (currentSearch === routes.home) features.search.setViewerLaunchContext(null)
         }
-        backStack.openCreatorPage(closesViewer)
+        backStack.openCreatorPage(opened, closesViewer)
     }
 
     suspend fun openCreatorProfile(post: Post) {
@@ -745,7 +742,6 @@ internal fun rememberTheoriaShell(
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val likeTargets = owners.postMutations.likeTargets.collectAsStateWithLifecycle()
     val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
-    val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
     val routes = viewModel<RouteOwners>()
     val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
@@ -756,7 +752,7 @@ internal fun rememberTheoriaShell(
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, statsComparisons, navigation) {
         TheoriaShell(
             container, viewerSessions, appShellOwner, appContext, scope, snackbarHostState, registry, transfers, owners,
-            codexImportLauncher, compareStats, statsComparisons, routes, navigation, pendingSave, overlays, savedSearches, likeTargets, pendingCreatorProfile,
+            codexImportLauncher, compareStats, statsComparisons, routes, navigation, pendingSave, overlays, savedSearches, likeTargets,
         )
     }
 }

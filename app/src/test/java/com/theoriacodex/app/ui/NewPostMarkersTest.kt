@@ -107,7 +107,7 @@ class NewPostMarkersTest {
                 }
             }
         }
-        compose.runOnIdle { navigation.push(AppScreen.CreatorProfile) }
+        compose.runOnIdle { navigation.push(AppScreen.Creator(CreatorProfile(SourceKey.PIXIV, "artist", "1"))) }
         awaitText("new: a, b, c, d, e, f")
         awaitLiveNewPosts(data, "c", "d", "e", "f")
 
@@ -125,7 +125,7 @@ class NewPostMarkersTest {
 
         compose.runOnIdle {
             navigation.pop()
-            navigation.push(AppScreen.CreatorProfile)
+            navigation.push(AppScreen.Creator(CreatorProfile(SourceKey.PIXIV, "artist", "1")))
         }
         awaitText("new: none")
     }
