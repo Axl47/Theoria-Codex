@@ -31,7 +31,7 @@ The first request to a host pays for its own connection, about two round trips, 
 
 A grid of cards from one host opens one connection per card on screen, plus the speculative turns (ADR 0234). A host that limits connections usually counts each HTTP/2 request as one already, as nginx does. A 20 MB GIF opened in the Viewer costs 22 requests instead of one on a host that speaks HTTP/2.
 
-The pace rule of ADR 0238 projects from the prefix, which ranges make grow in steps (#727). Replaying 72 recorded downloads through stricter rules, with a margin of 0.3 or 0.5 s, a rate cut to 80 or 70%, a larger first lead and a rate over the last second, never cut the start and the holds together by more than 4%, and mostly lengthened them. The rule therefore stays.
+On an Android 16 emulator with a 16 Mbit/s HTTP/1.1 server, 1 MiB ranges changed little for a 50 MB GIF (first motion 18.6 s against 18.9 s, six runs each). A 4.9 MB GIF of 3.6 s started at 1.1 s instead of 1.3 s, and four of six runs instead of three then held once, because the pace rule of ADR 0238 projects from the prefix, which ranges make grow in steps (#727).
 
 ## Applies to
 
