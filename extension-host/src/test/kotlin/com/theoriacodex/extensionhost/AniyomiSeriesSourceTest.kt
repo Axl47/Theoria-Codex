@@ -180,7 +180,7 @@ class AniyomiSeriesSourceTest {
                 return emptyList()
             }
         }
-        val series = AniyomiSeriesSource(stuckList, HostServices(ExtensionImages()), AniyomiStreams.Limits(listMs = 200))
+        val series = AniyomiSeriesSource(stuckList, HostServices(ExtensionImages()), AniyomiStreams.Limits(serverMs = 60_000, listMs = 200))
         val failure = assertFailsWith<SourceAdapterException> { series.media(SeriesEntry("/episode/1", "Episode 1")) }
 
         assertEquals("No server answered in time", failure.message)

@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 private const val CONNECTION_TIMEOUT_MS = 5_000
+private const val GATE_HANG_SECONDS = 60L
 
 val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 
@@ -72,7 +73,6 @@ class StreamFixtureServer(
     val requests = CopyOnWriteArrayList<Request>()
     val ranges = CopyOnWriteArrayList<String?>()
     val connections = AtomicInteger()
-
     val stallsEnded = AtomicInteger()
     private val socket = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
     val base = "http://127.0.0.1:${socket.localPort}"
@@ -159,7 +159,7 @@ class StreamFixtureServer(
                 serveRange(route.bytes, headers["range"].takeIf { unchanged }, { status, extra, body -> respond(status, "${extra}ETag: ${route.etag}\r\n", body) })
             }
             is FixtureRoute.Gated -> {
-                if (!route.gate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
+                if (!route.gate.await(GATE_HANG_SECONDS, TimeUnit.SECONDS)) return false
                 serveRange(route.bytes, headers["range"], ::respond)
             }
             is FixtureRoute.GatedTail -> {
@@ -172,7 +172,7 @@ class StreamFixtureServer(
                 output.write(route.bytes, start, prefix)
                 output.flush()
                 route.prefixSent.countDown()
-                if (!route.tailGate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
+                if (!route.tailGate.await(GATE_HANG_SECONDS, TimeUnit.SECONDS)) return false
                 output.write(route.bytes, start + prefix, length - prefix)
                 output.flush()
             }
