@@ -38,8 +38,8 @@ wide windows the rail now starts below the status bar instead of under it.
 
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAdaptiveScaffold.kt`: `TheoriaAdaptiveScaffold`, `TheoriaNavigationChrome`, `screenBottomInsets`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaApp.kt`: `TheoriaNavigationSurface`, `TheoriaNavHost`
-- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: `theoriaDestinations`, `CodexDetailEntry`
-- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `opaqueScreen`
+- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: `theoriaDestinations`
+- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `opaqueScreen`, `codexScreen`, `viewerScreen`
 
 ## Guarded by
 

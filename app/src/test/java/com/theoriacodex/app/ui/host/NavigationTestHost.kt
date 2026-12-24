@@ -1,23 +1,22 @@
 package com.theoriacodex.app.ui.host
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.TheoriaScreenHost
+import com.theoriacodex.app.ui.codexScreen
 import com.theoriacodex.app.ui.opaqueScreen
-import com.theoriacodex.app.viewer.ViewerCoveredLifecycle
+import com.theoriacodex.app.ui.viewerScreen
 
 internal enum class Kind(val route: String) {
     HOME(AppRoute.Home), SETTINGS(AppRoute.Settings), SEARCH(AppRoute.BranchSearch), CREATOR(AppRoute.CreatorProfile),
     VIEWER(AppRoute.Viewer), CODEX(AppRoute.CodexDetail),
 }
 
-internal class Shown(val kind: Kind, val id: String, val entry: Any, val visibility: AnimatedVisibilityScope)
+internal class Shown(val kind: Kind, val id: String, val visibility: AnimatedVisibilityScope? = null)
 
 internal class NavigationTestHost {
     private lateinit var navigation: NavHostController
@@ -33,18 +32,14 @@ internal class NavigationTestHost {
     }
 
     @Composable
-    fun Show(content: @Composable (Shown) -> Unit) {
+    fun Show(shared: SharedTransitionScope, content: @Composable (Shown) -> Unit) {
         navigation = rememberNavController()
         TheoriaScreenHost(navigation, AppRoute.Home) {
             listOf(Kind.HOME, Kind.SETTINGS, Kind.SEARCH, Kind.CREATOR).forEach { kind ->
-                opaqueScreen(kind.route) { content(Shown(kind, it.id, it, this)) }
+                opaqueScreen(kind.route) { content(Shown(kind, it.id, this)) }
             }
-            composable(AppRoute.CodexDetail) { content(Shown(Kind.CODEX, it.id, it, this)) }
-            composable(AppRoute.Viewer) { entry ->
-                val top by navigation.currentBackStackEntryAsState()
-                val covered = top.let { it != null && it.id != entry.id && it.destination.route in setOf(AppRoute.Viewer, AppRoute.BranchSearch) }
-                ViewerCoveredLifecycle(covered) { content(Shown(Kind.VIEWER, entry.id, entry, this)) }
-            }
+            codexScreen(navigation, shared) { entry, _ -> content(Shown(Kind.CODEX, entry.id)) }
+            viewerScreen(navigation) { content(Shown(Kind.VIEWER, it.id)) }
         }
     }
 }

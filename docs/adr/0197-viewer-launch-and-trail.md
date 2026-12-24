@@ -27,5 +27,5 @@ A new launcher must pick `saveContext` and `singleTop` deliberately. Because For
 
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt`: `launchViewer`, `openFeedViewer`, `openViewerSession`, `openSinglePostViewer`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaHomeDestinations.kt`: `openSearchViewer`, `ForYouDestination`, `forYouWiring`, `openForYouPost`
-- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: the Viewer composable and `ViewerDestination`, `viewerTagSearchActions`, `CreatorDestination` entry
+- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: `ViewerDestination`, `viewerTagSearchActions`, `CreatorDestination` entry
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`: `openCreatorProfile`, `toggleLikeAndSyncCodex`, `feedLikeAction`, `openOriginalPost`, `openExternalPost`, `openStatisticsPost`, `previewStatisticsPost`

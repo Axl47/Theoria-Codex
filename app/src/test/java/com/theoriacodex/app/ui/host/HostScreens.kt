@@ -1,6 +1,5 @@
 package com.theoriacodex.app.ui.host
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
@@ -22,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -40,12 +40,10 @@ import com.theoriacodex.app.ui.routes.ViewerRoute
 import com.theoriacodex.app.ui.routes.ViewerRouteDependencies
 import com.theoriacodex.app.ui.routes.ViewerRouteEffectCallbacks
 import com.theoriacodex.app.ui.routes.ViewerRouteLiveSourceState
-import com.theoriacodex.app.viewer.LocalViewerEntryId
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerLaunchTarget
 import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
 import com.theoriacodex.app.viewer.ViewerQueue
-import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerScreenCallbacks
@@ -70,6 +68,7 @@ internal class HostScreens(val host: NavigationTestHost) {
     val lists = mutableMapOf<String, LazyListState>()
     val viewers = mutableMapOf<String, ViewerViewModel>()
     val drawn = mutableSetOf<String>()
+    val lifecycles = mutableMapOf<String, Lifecycle>()
     val events = mutableListOf<String>()
     val retention = ViewerSessionRetentionViewModel()
     val viewerReturn = ViewerReturnTransition()
@@ -93,7 +92,7 @@ internal class HostScreens(val host: NavigationTestHost) {
         MaterialTheme {
             SharedTransitionLayout(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalViewerReturnTransition provides viewerReturn) {
-                    host.Show { shown -> Screen(shown, this) }
+                    host.Show(this) { shown -> Screen(shown, this) }
                 }
             }
         }
@@ -104,6 +103,7 @@ internal class HostScreens(val host: NavigationTestHost) {
         val id = shown.id
         models[id] = viewModel(key = "screen", factory = viewModelFactory { initializer { ScreenModel(createSavedStateHandle()) { cleared += id } } })
         val lifecycle = LocalLifecycleOwner.current.lifecycle
+        lifecycles[id] = lifecycle
         DisposableEffect(lifecycle) {
             val observer = LifecycleEventObserver { _, event -> events += "${shown.kind} $event" }
             lifecycle.addObserver(observer)
@@ -115,12 +115,7 @@ internal class HostScreens(val host: NavigationTestHost) {
         }
         when (shown.kind) {
             Kind.VIEWER -> Viewer(shown)
-            Kind.CODEX -> {
-                BackHandler { host.back() }
-                Box(
-                    Modifier.fillMaxSize().codexMorph("codex", remember { CodexMorphScope(shared, shown.visibility) }).background(Color.Green).testTag("codex"),
-                )
-            }
+            Kind.CODEX -> Box(Modifier.fillMaxSize().background(Color.Green).testTag("codex"))
             else -> {
                 val list = rememberLazyListState()
                 lists[id] = list
@@ -128,7 +123,7 @@ internal class HostScreens(val host: NavigationTestHost) {
                     LazyColumn(Modifier.fillMaxSize(), list) { items(200) { BasicText("${shown.kind} $it", Modifier.height(60.dp)) } }
                     if (shown.kind == Kind.HOME) Box(
                         Modifier.align(Alignment.TopStart).size(100.dp)
-                            .codexMorph("codex", remember { CodexMorphScope(shared, shown.visibility) }).background(Color.Red).testTag("tile"),
+                            .codexMorph("codex", remember { CodexMorphScope(shared, shown.visibility!!) }).background(Color.Red).testTag("tile"),
                     )
                 }
             }
@@ -137,27 +132,24 @@ internal class HostScreens(val host: NavigationTestHost) {
 
     @Composable
     private fun Viewer(shown: Shown) {
-        CompositionLocalProvider(LocalViewerEntryId provides shown.id) {
-            ViewerReturnOriginLifetime(shown.id)
-            ViewerReturnLifetime(shown.visibility) { host.currentKind != Kind.VIEWER }
-            Box(Modifier.testTag("viewer-${shown.id}")) {
-                ViewerRoute(
-                    dependencies = ViewerRouteDependencies(
-                        retention, singlePostResolver { _, _ -> null },
-                        ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
-                        durations, viewerQueue = ViewerQueue(), restoreSession = { null },
-                    ),
-                    config = ViewerScreenConfig(),
-                    liveSourceState = ViewerRouteLiveSourceState(),
-                    effectCallbacks = ViewerRouteEffectCallbacks(
-                        onSavePost = { _, _ -> }, onDownloadMedia = {}, onToggleLike = {}, onOpenCreatorProfile = {}, onApplyTag = { _, _, _ -> },
-                        onRecoverMedia = { _, _, _, _ -> null }, onLoadMore = {}, onDismiss = host::back, onRestorationUnavailable = {},
-                    ),
-                    screenCallbacks = ViewerScreenCallbacks(onGoToSearch = {}),
-                    onOwnerChanged = { owner -> if (owner != null) viewers[shown.id] = owner },
-                    returnEntryId = shown.id,
-                )
-            }
+        ViewerReturnOriginLifetime(shown.id)
+        Box(Modifier.testTag("viewer-${shown.id}")) {
+            ViewerRoute(
+                dependencies = ViewerRouteDependencies(
+                    retention, singlePostResolver { _, _ -> null },
+                    ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
+                    durations, viewerQueue = ViewerQueue(), restoreSession = { null },
+                ),
+                config = ViewerScreenConfig(),
+                liveSourceState = ViewerRouteLiveSourceState(),
+                effectCallbacks = ViewerRouteEffectCallbacks(
+                    onSavePost = { _, _ -> }, onDownloadMedia = {}, onToggleLike = {}, onOpenCreatorProfile = {}, onApplyTag = { _, _, _ -> },
+                    onRecoverMedia = { _, _, _, _ -> null }, onLoadMore = {}, onDismiss = host::back, onRestorationUnavailable = {},
+                ),
+                screenCallbacks = ViewerScreenCallbacks(onGoToSearch = {}),
+                onOwnerChanged = { owner -> if (owner != null) viewers[shown.id] = owner },
+                returnEntryId = shown.id,
+            )
         }
     }
 }

@@ -55,6 +55,7 @@ class NavigationHostRestoreTest {
         val first = start(null)
         step { open(false) }
         step { open(true) }
+        assertEquals(2, screens.host.depth)
         val id = screens.host.currentId
         step { screens.models.getValue(id).saved["note"] = "kept" }
         show(restart(first))

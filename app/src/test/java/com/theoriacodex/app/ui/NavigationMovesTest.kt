@@ -90,7 +90,9 @@ class NavigationMovesTest {
         assertEquals(opened, top().id)
         assertEquals("REPOS", top().arguments?.getString("page"))
         move { openExtensionsPage(null, "extension") }
-        assertStack(AppRoute.Home, AppRoute.Extensions, AppRoute.SharedExtensions)
+        move { openExtensionsPage(null, "another") }
+        assertStack(AppRoute.Home, AppRoute.Extensions, AppRoute.SharedExtensions, AppRoute.SharedExtensions)
+        assertEquals("another", top().arguments?.getString("extension"))
     }
 
     @Test fun `a shared repository replaces the Extensions screen on top`() {

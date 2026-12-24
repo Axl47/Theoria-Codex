@@ -16,6 +16,7 @@ import com.theoriacodex.app.applock.APP_LOCK_GRACE_MS
 import com.theoriacodex.app.applock.AppLockGate
 import com.theoriacodex.app.applock.AppLockViewModel
 import com.theoriacodex.app.testing.SteppedDispatcher
+import androidx.lifecycle.Lifecycle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -292,8 +293,9 @@ class NavigationHostTest {
     }
 
     @Test fun `a covered Viewer stops at once, and Home wakes only while a gesture previews it`() {
+        show()
+        val home = host.currentId
         listOf(Kind.CREATOR, Kind.VIEWER, Kind.SEARCH).forEach { cover ->
-            if (cover == Kind.CREATOR) show()
             step { screens.openViewer("a") }
             covering("Viewer under $cover", { if (cover == Kind.VIEWER) screens.openViewer("b") else host.open(cover) })
             step { host.back() }
@@ -305,10 +307,11 @@ class NavigationHostTest {
         gesture(0.2f, 0.6f)
         compose.waitForIdle()
         assertTrue("${screens.events}", "HOME ON_START" in screens.events)
-        screens.events.clear()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
+        assertEquals(setOf(host.currentId), screens.drawn)
+        assertEquals(Lifecycle.State.CREATED, screens.lifecycles.getValue(home).currentState)
     }
 
     private fun covering(label: String, open: () -> Unit) {
