@@ -295,7 +295,7 @@ internal fun statisticsUsageCategory(
         is ViewerSeries.Watching -> StatisticsUsageCategory.ANIME
         null -> StatisticsUsageCategory.WATCHING
     }
-    AppScreen.CreatorProfile, is AppScreen.BranchSearch -> StatisticsUsageCategory.BROWSING
+    is AppScreen.Creator, is AppScreen.BranchSearch -> StatisticsUsageCategory.BROWSING
     is AppScreen.CodexDetail, is AppScreen.LibrarySearch -> StatisticsUsageCategory.CODEX
     AppScreen.Home -> when (homeTabRoute) {
         TopLevelDestination.Search.route,

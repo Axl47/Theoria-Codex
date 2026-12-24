@@ -79,6 +79,7 @@ class CreatorAccountViewModelTest {
 
         val engine = AccountEngine()
         val restored = CreatorProfileViewModel(engine, savedState, coroutineScope = this)
+        restored.onAction(CreatorAction.OpenCreator(account))
         advanceUntilIdle()
 
         assertEquals(AccountFeed.FAVORITES, restored.state.value.selectedFeed)

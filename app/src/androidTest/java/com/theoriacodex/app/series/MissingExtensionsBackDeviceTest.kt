@@ -137,7 +137,7 @@ class MissingExtensionsBackDeviceTest {
                         val actions = MissingExtensionsActions(
                             missing = { missing },
                             switchSource = { id -> SwitchSourceViewModel(id, { listOf(Loaded) }, store = {}, choices = NoSkips) { _, _ -> false } },
-                            onOpenSeries = { screens.push(AppScreen.CreatorProfile) },
+                            onOpenSeries = { screens.push(AppScreen.CodexDetail("series")) },
                         )
                         ExtensionsScreen(extensions, onBack = {}, missing = actions)
                     }

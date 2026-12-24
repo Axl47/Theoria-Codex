@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.domain.model.CreatorProfile
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import com.theoriacodex.app.ui.backstack.visitStart
@@ -43,24 +44,25 @@ class NavigationMovesTest {
     private val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/manga/1")
     private val moved = SeriesId(SourceKey.parseOrThrow("custom_mihon_2"), "/manga/2")
     private val chapterTwo = SharedEntryFocus(entryNumber = 2f)
+    private val creator = CreatorProfile(SourceKey.PIXIV, "artist", "1")
     private val navigation = AppBackStack()
 
     @Test fun `a creator opened from its own feed's Viewer takes that Viewer's and the old page's place`() {
-        go(AppScreen.CreatorProfile, AppScreen.Viewer)
-        move { openCreatorPage(closingViewer = true) }
-        assertStack(AppScreen.Home, AppScreen.CreatorProfile)
+        go(AppScreen.Creator(creator.copy(profileId = "2")), AppScreen.Viewer)
+        move { openCreatorPage(creator, closingViewer = true) }
+        assertStack(AppScreen.Home, AppScreen.Creator(creator))
     }
 
     @Test fun `a creator opened from any other Viewer keeps it underneath`() {
         go(AppScreen.Viewer)
-        move { openCreatorPage(closingViewer = false) }
-        assertStack(AppScreen.Home, AppScreen.Viewer, AppScreen.CreatorProfile)
+        move { openCreatorPage(creator, closingViewer = false) }
+        assertStack(AppScreen.Home, AppScreen.Viewer, AppScreen.Creator(creator))
     }
 
     @Test fun `closing the Viewers stops at the screen under the run`() {
-        go(AppScreen.Viewer, AppScreen.CreatorProfile, AppScreen.Viewer, AppScreen.Viewer)
+        go(AppScreen.Viewer, AppScreen.Creator(creator), AppScreen.Viewer, AppScreen.Viewer)
         move { closeViewers() }
-        assertStack(AppScreen.Home, AppScreen.Viewer, AppScreen.CreatorProfile)
+        assertStack(AppScreen.Home, AppScreen.Viewer, AppScreen.Creator(creator))
     }
 
     @Test fun `each Extensions page is a screen, and the one on top is not opened again`() {

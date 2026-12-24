@@ -5,6 +5,7 @@ import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.ui.statisticsUsageCategory
@@ -13,6 +14,7 @@ import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
+import com.theoriacodex.domain.model.SourceKey
 import java.time.Clock
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -278,7 +280,7 @@ class AppUsageTrackerTest {
         assertEquals(StatisticsUsageCategory.READING, statisticsUsageCategory(AppScreen.Viewer, "series", codices, reading))
         val watching = session(ViewerStreamSource.SERIES, ViewerSeries.Watching())
         assertEquals(StatisticsUsageCategory.ANIME, statisticsUsageCategory(AppScreen.Viewer, "series", codices, watching))
-        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.CreatorProfile, "library", codices))
+        assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.Creator(CreatorProfile(SourceKey.PIXIV, "artist", "1")), "library", codices))
         assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory(AppScreen.CodexDetail("codex"), "search", codices))
         assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory(AppScreen.LibrarySearch("profile"), "search", codices))
     }

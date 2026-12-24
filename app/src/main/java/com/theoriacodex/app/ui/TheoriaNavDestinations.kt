@@ -10,6 +10,7 @@ import com.theoriacodex.app.series.SeriesViewerChoices
 import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.ProvidePostActions
@@ -25,7 +26,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +55,6 @@ import com.theoriacodex.app.ui.components.creatorFeedFabContext
 import com.theoriacodex.app.ui.routes.BrowsingDestinationStateBoundary
 import com.theoriacodex.app.ui.routes.CodexDetailDestinationState
 import com.theoriacodex.app.ui.routes.CodexDetailDestinationStateBoundary
-import com.theoriacodex.app.ui.routes.CreatorProfileStateSaver
 import com.theoriacodex.app.ui.routes.CreatorRoute
 import com.theoriacodex.app.ui.routes.CreatorRouteCallbacks
 import com.theoriacodex.app.ui.routes.CreatorRouteConfig
@@ -108,7 +107,7 @@ internal fun TheoriaScreen(
     is AppScreen.CodexDetail -> CodexDetailEntry(shell, entry, screen.codexId)
     is AppScreen.LibrarySearch -> LibrarySearchDestination(shell, entry, screen.profileId)
     is AppScreen.BranchSearch -> SearchDestination(shell, shell.routes.searchFor(entry), remember(screen) { screen.openingAction() })
-    AppScreen.CreatorProfile -> CreatorDestination(shell, shell.routes.searchFor(entry))
+    is AppScreen.Creator -> CreatorDestination(shell, screen.creator, shell.routes.searchFor(entry))
     AppScreen.Viewer -> ViewerDestination(shell, entry)
     is AppScreen.Settings -> SettingsScreenDestination(shell, entry, screen.link)
     is AppScreen.BuiltInSite -> BuiltInSiteDestination(shell, entry, screen.source)
@@ -252,11 +251,9 @@ private fun CodexDetailContent(
 }
 
 @Composable
-private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
+private fun CreatorDestination(shell: TheoriaShell, creator: CreatorProfile, search: SearchScope) {
     val routes = shell.routes
-    val entryCreator by rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf(shell.pendingCreatorProfile) }
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
-        val creator = entryCreator ?: return@BrowsingDestinationStateBoundary
         val members = state.settings.creatorAliases.membersOf(creator)
         val creatorIdentity = if (members.size > 1) creatorGroupKey(members) else creator.profileId ?: creator.uploadsQuery ?: creator.displayName
         val fabContext = creatorFeedFabContext(members.first().source.id, creatorIdentity)

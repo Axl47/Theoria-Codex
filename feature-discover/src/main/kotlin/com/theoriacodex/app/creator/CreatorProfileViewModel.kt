@@ -113,9 +113,6 @@ class CreatorProfileViewModel(
         addCloseable("related-posts-diagnostics", java.io.Closeable {
             relatedDiagnostics.record("owner cleared", mutableState.value.relatedPosts)
         })
-        restoredCreator()?.let { creator ->
-            onAction(CreatorAction.OpenCreator(creator, members = restoredMembers() ?: listOf(creator), selected = restoredFeed()))
-        }
         ownerScope.launch { reconnections.collect { retryAfterReconnect() } }
     }
 
@@ -134,7 +131,7 @@ class CreatorProfileViewModel(
             merged -> action.copy(feeds = emptyList())
             action.feeds.isEmpty() -> action.copy(feeds = engine.accountFeeds(action.creator))
             else -> action
-        }
+        }.copy(selected = restoredFeed().takeIf { mutableState.value.creator == null })
         detailsJob?.cancel(CancellationException("Creator replaced"))
         supportedAtOpen = supportedKeys(opened.members)
         if (merged) clearSeenSnapshot() else snapshotSeen(opened.creator, opened.members)
@@ -174,7 +171,6 @@ class CreatorProfileViewModel(
             relatedPosts.clear("creator refresh, feed or capability changed")
         }
         mutableState.value = transition.state.copy(relatedPosts = mutableState.value.relatedPosts)
-        transition.state.creator?.let { persistCreator(it, transition.state.members) }
         savedStateHandle[KEY_FEED] = transition.state.selectedFeed.name
         transition.effect?.let(::handleEffect)
     }
@@ -254,17 +250,6 @@ class CreatorProfileViewModel(
         (error as? MergedPageFailure)?.failedMembers.orEmpty(),
     )
 
-    private fun persistCreator(creator: CreatorProfile, members: List<CreatorProfile>) {
-        savedStateHandle[KEY_CREATOR] = ArrayList(encodeCreatorNavigationIdentity(creator))
-        savedStateHandle[KEY_MEMBERS] = ArrayList(encodeCreatorGroupIdentity(members))
-    }
-
-    private fun restoredCreator(): CreatorProfile? =
-        savedStateHandle.get<List<String>>(KEY_CREATOR)?.let(::decodeCreatorNavigationIdentity)
-
-    private fun restoredMembers(): List<CreatorProfile>? =
-        savedStateHandle.get<List<String>>(KEY_MEMBERS)?.let(::decodeCreatorGroupIdentity)
-
     private fun restoredFeed(): AccountFeed? =
         savedStateHandle.get<String>(KEY_FEED)?.let { name -> AccountFeed.entries.firstOrNull { it.name == name } }
 
@@ -285,8 +270,6 @@ class CreatorProfileViewModel(
             }
         }
 
-        const val KEY_CREATOR = "creator_identity"
-        const val KEY_MEMBERS = "creator_members"
         const val KEY_FEED = "creator_feed"
     }
 }
