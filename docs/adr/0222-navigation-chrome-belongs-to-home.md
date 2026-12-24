@@ -45,4 +45,4 @@ wide windows the rail now starts below the status bar instead of under it.
 
 - `app/src/test/java/com/theoriacodex/app/ui/AdaptiveNavigationTest.kt`: `a screen leaving for Home keeps its size while Home already shows its bar (ADR 0222)`
 - `app/src/test/java/com/theoriacodex/app/ui/AdaptiveNavigationTest.kt`: `a screen leaving for Home keeps its size while Home already shows its rail (ADR 0222)`
-- Left to prose: that every bare `composable` destination applies `screenBottomInsets`; host tests run without system-bar insets, and a policy rule in `scripts/check_architecture.py` could require it for `composable(` calls in `TheoriaNavDestinations.kt`.
+- Left to prose: that every bare `composable` destination applies `screenBottomInsets`; host tests run without system-bar insets, and a policy rule in `scripts/check_architecture.py` could require it for `composable(` calls in `AppNavigation.kt`.
