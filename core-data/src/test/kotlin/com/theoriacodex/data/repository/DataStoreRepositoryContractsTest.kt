@@ -86,7 +86,7 @@ class DataStoreRepositoryContractsTest(
     }
 
     @Test
-    fun `ui restore preserves tab scroll and launch context`() = runTest {
+    fun `ui restore preserves tab, section and scroll`() = runTest {
         val repository = createUiRestoreRepository()
         repository.setLastTab("codex")
         repository.setLibrarySection("SAVED")

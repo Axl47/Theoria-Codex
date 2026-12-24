@@ -21,6 +21,8 @@ import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -295,7 +297,11 @@ class DataStoreRepositoriesTest {
             assertTrue(reopened.getFeedFabRestoreStates().getValue("search").animatedOnly)
             assertTrue(directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).isEmpty())
             assertFalse(file.readText().contains("settingsSectionExpansion"))
-            assertTrue(file.readText().contains("viewerLaunchContext"))
+            val context = DurableJson.parseToJsonElement(file.readText()).jsonObject.getValue("state").jsonObject.getValue("viewerLaunchContext").jsonObject
+            assertEquals(
+                listOf("SEARCH", "query", "2"),
+                listOf("streamSource", "queryHash", "startIndex").map { context.getValue(it).jsonPrimitive.content },
+            )
         }
     }
 

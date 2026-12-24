@@ -89,6 +89,7 @@ internal class BranchSearchRestorationViewModelTest : SearchViewModelTestFixture
             owner.startBranch(opening)
             advanceUntilIdle()
             owner.onAction(SearchAction.ScrollChanged(4, 12))
+            owner.onAction(SearchAction.OpenResult(owner.state.value.content.results.first().id, owner.state.value.content.results, 0))
             advanceUntilIdle()
 
             assertEquals(null, queries.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first())
