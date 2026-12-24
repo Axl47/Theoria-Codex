@@ -104,14 +104,14 @@ class ProfileBackupServiceTest {
     @Test fun `a follow's baseline posts survive a backup without raising its version, and an older backup restores none (ADR 0019, 0024)`() {
         val plain = backup()
         val follow = plain.settings.followedCreators.single()
-            .copy(seenPostIds = listOf("1", "2"), latestPostIds = listOf("3", "2", "1"), baselinePostIds = listOf("1"))
+            .copy(marks = NewPostMarks(listOf("1", "2"), listOf("3", "2", "1"), baselinePostIds = listOf("1")))
         val written = plain.copy(settings = plain.settings.copy(followedCreators = listOf(follow)))
 
         val restored = codec.decode(codec.encode(written)).settings.followedCreators.single()
-        assertEquals(listOf("1"), restored.baselinePostIds)
+        assertEquals(listOf("1"), restored.marks.baselinePostIds)
         assertEquals(follow.marks, restored.marks)
         assertEquals(encodedTree(plain)["version"], encodedTree(written)["version"])
-        assertEquals(emptyList<String>(), codec.decode(codec.encode(plain)).settings.followedCreators.single().baselinePostIds)
+        assertEquals(emptyList<String>(), codec.decode(codec.encode(plain)).settings.followedCreators.single().marks.baselinePostIds)
     }
 
     @Test fun `a chapter's place inside its page is backed up with its page without raising the version (ADR 0024, 0192)`() {

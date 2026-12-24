@@ -60,7 +60,7 @@ fun SavedSearchEntry.newestFirst() =
 
 suspend fun UiRestoreRepository.markSavedSearchPostsSeen(shown: Set<String>) {
     updateSavedSearchNewPosts { state ->
-        if (state.marks.values.none { marks -> marks.newPostIds.any { it in shown } }) state
+        if (state.marks.values.none { marks -> marks.unseenPostIds.any { it in shown } }) state
         else state.copy(marks = state.marks.mapValues { (_, marks) -> marks.seen { it in shown } })
     }
 }
