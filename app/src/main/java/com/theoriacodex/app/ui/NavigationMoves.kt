@@ -37,6 +37,11 @@ internal fun AppBackStack.openSettingsPage(link: SettingsLink) {
     if (shown != target && !(target.showsSites && shown.showsSites)) push(target)
 }
 
+internal fun AppBackStack.openSiteSetupPage() {
+    openSettingsPage(SettingsLink(SettingsPage.SITES))
+    if (current.screen != AppScreen.SiteForm) push(AppScreen.SiteForm)
+}
+
 internal fun AppBackStack.openSharedRepoPage(url: String) {
     val shared = AppScreen.Extensions(ExtensionsSubpage.REPOS, addRepo = url)
     if (current.screen is AppScreen.Extensions) replaceTop(shared) else push(shared)

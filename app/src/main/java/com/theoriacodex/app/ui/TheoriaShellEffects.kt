@@ -65,10 +65,7 @@ internal fun ShellOwnerHosts(shell: TheoriaShell) {
             shell.goToLibrary(LibrarySection.Codices)
         }
     }
-    CodexImportHost(owners.codexImports, snackbarHostState) { host ->
-        shell.container.customSites.requestSetup(host)
-        shell.openSites()
-    }
+    CodexImportHost(owners.codexImports, snackbarHostState) { host -> shell.openSiteSetup(host) }
 }
 
 @Composable
