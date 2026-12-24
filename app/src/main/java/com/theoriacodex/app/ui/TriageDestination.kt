@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import kotlinx.coroutines.sync.Mutex
 import com.theoriacodex.app.triage.leaveSkippedUnfiled
 import androidx.activity.ComponentActivity
@@ -15,10 +17,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NamedNavArgument
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.codex.LocalNewCodexOpener
 import com.theoriacodex.app.codex.LocalQuickSave
@@ -35,7 +33,6 @@ import com.theoriacodex.app.triage.TriageDeckViewModel
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
-import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageOpener
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
@@ -50,23 +47,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-
-internal val triageArguments: List<NamedNavArgument> = listOf(
-    navArgument("source") { type = NavType.StringType },
-    navArgument("feedKey") { type = NavType.StringType; defaultValue = "" },
-    navArgument("removes") { type = NavType.BoolType; defaultValue = false },
-    navArgument("alsoIn") { type = NavType.StringType; defaultValue = "" },
-)
-
-internal fun NavBackStackEntry.triageRequest(): TriageRequest {
-    val source = arguments?.getString("source")
-    val alsoIn = arguments?.getString("alsoIn").orEmpty().split(AppRoute.TRIAGE_ID_SEPARATOR).filter(String::isNotBlank)
-    return TriageRequest(
-        source = ViewerStreamSource.entries.firstOrNull { it.name == source } ?: ViewerStreamSource.SEARCH,
-        feedKey = arguments?.getString("feedKey").orEmpty(),
-        mode = if (arguments?.getBoolean("removes") == true) TriageMode.RemoveFromCodex(alsoIn.toSet()) else TriageMode.Browse,
-    )
-}
 
 internal class TriageHandOffViewModel : ViewModel() {
     private var handed: Pair<TriageRequest, TriageSeed>? = null
@@ -98,21 +78,21 @@ internal fun rememberTriageOpener(shell: TheoriaShell): TriageOpener {
 }
 
 private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: TriageSeed, handOff: TriageHandOffViewModel) {
-    val origin = navController.currentBackStackEntry
+    val origin = backStack.current
     val tab = navigation.homeTabRoute
     val (settled, settledSeed) = settledTriage(request, seed, handOff.unfiledMarksTurn)
-    if (navController.currentBackStackEntry !== origin || navigation.homeTabRoute != tab) return
+    if (backStack.current !== origin || navigation.homeTabRoute != tab) return
     handOff.hand(settled, settledSeed)
-    navController.navigate(AppRoute.triage(settled))
+    backStack.push(AppScreen.Triage(settled))
 }
 
 @Composable
-internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, search: SearchScope) {
+internal fun TriageDestination(shell: TheoriaShell, entry: BackStackEntry, request: TriageRequest, search: SearchScope) {
     val handOff = rememberTriageHandOff()
     val seed = viewModel<ClaimedTriageSeed>(key = "triage-seed") { ClaimedTriageSeed(handOff.seedFor(request)) }.seed
     val feed = remember(request, seed) { seed?.let { shell.triageFeed(request, it, search) } }
     if (seed == null || feed == null) {
-        LaunchedEffect(request) { shell.navController.popBackStack() }
+        LeaveWhenOnTop(shell, entry)
         Box(Modifier.fillMaxSize())
         return
     }
@@ -204,7 +184,7 @@ private fun TheoriaShell.triageCallbacks(
             pendingSave.request(listOf(post), searchQuery = query, onPick = save(post))
         },
         onNewCodex = { post -> newCodex.openNewCodex { codex -> save(post)(codex) } },
-        onClose = { navController.popBackStack() },
+        onClose = { backStack.pop() },
     )
 }
 

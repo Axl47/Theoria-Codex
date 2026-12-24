@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -8,7 +9,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.LibraryRead
 import com.theoriacodex.app.codex.codexLoad
@@ -39,16 +39,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.SideEffect
-import androidx.navigation.compose.currentBackStackEntryAsState
 import com.theoriacodex.app.codex.rememberLibraryPosts
 import com.theoriacodex.app.codex.rememberSortedCodexPosts
 import com.theoriacodex.app.ui.routes.rememberCodexContentFlows
 import com.theoriacodex.app.ui.routes.rememberRetained
 
 @Composable
-internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
-    BackHandler { shell.navController.popBackStack() }
-    val profileId = requireNotNull(entry.arguments?.getString("profileId"))
+internal fun LibrarySearchDestination(shell: TheoriaShell, entry: BackStackEntry, profileId: String) {
+    BackHandler { shell.backStack.backFrom(entry.id) }
     val settings = shell.data.settingsRepository
     val gate = viewModel(key = "library-access-$profileId") { LibraryAccessViewModel(profileId, settings.observeSettings()) }
     val access = gate.access.collectAsStateWithLifecycle().value ?: return
@@ -56,13 +54,12 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEn
 }
 
 @Composable
-internal fun LeaveWhenOnTop(shell: TheoriaShell, entry: NavBackStackEntry) {
-    val top by shell.navController.currentBackStackEntryAsState()
-    LaunchedEffect(top?.id) { if (shell.navController.currentBackStackEntry?.id == entry.id) shell.navController.popBackStack() }
+internal fun LeaveWhenOnTop(shell: TheoriaShell, entry: BackStackEntry) {
+    LaunchedEffect(shell.backStack.current.id) { if (shell.backStack.current.id == entry.id) shell.backStack.pop() }
 }
 
 @Composable
-private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, profileId: String, resolveDurations: Boolean) {
+private fun LibrarySearchContent(shell: TheoriaShell, entry: BackStackEntry, profileId: String, resolveDurations: Boolean) {
     val libraryId = libraryViewerId(profileId)
     val fabRestoreState = shell.feedFabRestoreRegistry.state(libraryId) ?: return
     val sortMode = librarySort(fabRestoreState)
@@ -83,7 +80,7 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
     CodexDetailScreen(
         codexId = libraryId,
         codexName = "Library",
-        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size.takeUnless { failed }, feedPosts != null, phraseSearch.notSearched) { shell.navController.popBackStack() } },
+        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size.takeUnless { failed }, feedPosts != null, phraseSearch.notSearched) { shell.backStack.pop() } },
         load = read.codexLoad(pending = posts == null),
         posts = posts.orEmpty(),
         sortMode = sortMode,
@@ -99,7 +96,7 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
             shell.transfers.showDownloads = true
         },
         onGoToSearch = { shell.showSearch() },
-        onBack = { shell.navController.popBackStack() },
+        onBack = { shell.backStack.pop() },
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(libraryId, updated) },
         onSearchSites = shell::searchFromCodex,

@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.testing.TestScreenHost
 import android.app.Application
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.layout.Box
@@ -18,10 +21,6 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
@@ -98,16 +97,17 @@ class NewPostMarkersTest {
                 SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = posts.map { it.id.markKey() }, checkedAtEpochMs = 1)))
             }
         }
-        lateinit var navigation: NavHostController
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "library") {
-                composable("library") { Text("library") }
-                composable("collection") { Collection(data) }
-                composable("viewer") { Text("viewer") }
+            if (show.value) TestScreenHost(navigation) {
+                when (it.screen) {
+                    AppScreen.Home -> Text("library")
+                    AppScreen.Viewer -> Text("viewer")
+                    else -> Collection(data)
+                }
             }
         }
-        compose.runOnIdle { navigation.navigate("collection") }
+        compose.runOnIdle { navigation.push(AppScreen.CreatorProfile) }
         awaitText("new: a, b, c, d, e, f")
         awaitLiveNewPosts(data, "c", "d", "e", "f")
 
@@ -115,17 +115,17 @@ class NewPostMarkersTest {
         awaitLiveNewPosts(data, "e", "f")
         compose.onNodeWithText("new: a, b, c, d, e, f").assertExists()
 
-        compose.runOnIdle { navigation.navigate("viewer") }
+        compose.runOnIdle { navigation.push(AppScreen.Viewer) }
         runBlocking {
             data.markViewedNewPost(posts[5], ViewerSession(posts, launchedFrom(FOLLOWED_CODEX_ID)))
             data.markViewedNewPost(posts[4], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID)))
         }
-        compose.runOnIdle { navigation.popBackStack() }
+        compose.runOnIdle { navigation.pop() }
         awaitText("new: a, b, c, d, f")
 
         compose.runOnIdle {
-            navigation.popBackStack()
-            navigation.navigate("collection")
+            navigation.pop()
+            navigation.push(AppScreen.CreatorProfile)
         }
         awaitText("new: none")
     }
@@ -157,10 +157,7 @@ class NewPostMarkersTest {
             }
         }
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data) }
         }
         awaitText("new: a")
 
@@ -182,10 +179,7 @@ class NewPostMarkersTest {
             }
         }
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data, cards, copies) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data, cards, copies) }
         }
         awaitText("new: a")
         awaitLiveNewPosts(data)
@@ -215,10 +209,7 @@ class NewPostMarkersTest {
             }
         }
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data, cards, copies.value) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data, cards, copies.value) }
         }
         awaitText("new: a")
         runBlocking { data.markViewedNewPost(posts[0], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID))) }

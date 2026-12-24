@@ -59,8 +59,8 @@ A Triage deck:
   gallery; a match hides a post, never deletes one. [0006](../adr/0006-post-identity-and-dedup.md)
 - Merging keeps accepted order: new IDs append, fresher payloads replace in place, and a new ID whose file the feed
   already shows from another site is left out. [0069](../adr/0069-feed-paging.md)
-- A picture hash comes from the card's own still preview within one shared listing wait; a late hash never reaches
-  the listing that missed it, so no card on screen collapses. [0111](../adr/0111-picture-hashing.md)
+- A picture hash comes from the card's own still preview within one shared listing wait, which skips galleries that
+  list several pages; a late hash never reaches the listing that missed it, so no card on screen collapses. [0111](../adr/0111-picture-hashing.md)
 - Copies across sites are grouped in memory from hashes learned this session, never by a gallery's picture, and
   never persisted; listed posts are bounded, library and history posts stay for the session. [0125](../adr/0125-file-mirror-index.md)
 - Automatic draining stops at a page bound; a saved place loads past it until the place is present or the source
@@ -206,8 +206,8 @@ A Triage deck:
 - Tag suggestions: one file, seeded from a bundled asset, bounded by a byte budget, with trending refresh times.
 - Date presets are stored as a number of days and picked dates as fixed dates; ranges stored before presets
   existed stay fixed.
-- Picture hashes of liked and saved posts are backfilled by a charging-only job; the copies index, listing-only
-  fields and Search history are not persisted.
+- Liked and saved posts get a missing picture hash at the save, or from a charging-only backfill; the copies index,
+  listing-only fields and Search history are not persisted.
 
 ## More decisions
 

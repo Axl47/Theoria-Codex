@@ -144,7 +144,7 @@ class MissingExtensionsScreenTest {
 
         compose.onNodeWithContentDescription("Salt Port settings").performClick()
         compose.waitForIdle()
-        assertEquals("/apk/pkg.salt", extensions.state.value.openId)
+        assertEquals(ExtensionsPage(extension = "/apk/pkg.salt"), opened)
     }
 
     @Test
@@ -176,9 +176,11 @@ class MissingExtensionsScreenTest {
         assertEquals(0, repository.otherCalls)
     }
 
+    private var opened: ExtensionsPage? = null
+
     private fun show(extensions: ExtensionsViewModel, missing: MissingSeriesViewModel) {
         val actions = MissingExtensionsActions({ missing }, { error("unused") }, onOpenSeries = {})
-        compose.setContent { MaterialTheme { ExtensionsScreen(extensions, onBack = {}, missing = actions) } }
+        compose.setContent { MaterialTheme { ExtensionsScreen(extensions, onBack = {}, onOpen = { opened = it }, missing = actions) } }
         compose.waitForIdle()
     }
 

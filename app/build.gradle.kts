@@ -391,6 +391,9 @@ android {
         listOf("test", "androidTest").forEach { name ->
             getByName(name).kotlin.directories.add("src/sharedTest/kotlin")
         }
+        listOf("test", "releaseAcceptance").forEach { name ->
+            getByName(name).kotlin.directories.add("src/releaseAcceptance/storedData")
+        }
         getByName("debug").kotlin.directories.add("src/fixtures/java")
         getByName("debug").res.directories.add("src/fixtures/res")
         getByName("benchmarkRelease").kotlin.directories.add("src/fixtures/java")
@@ -569,7 +572,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.vectordrawable.animated)
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)

@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
-import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.IncomingUriKind
 import com.theoriacodex.app.appshell.PendingIncomingUri
@@ -31,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -106,7 +104,7 @@ class DeliveryOrderingTest {
         }
 
         fun openLink(pending: PendingIncomingUri) {
-            scope.launch { shell.openLink(pending, awaitReady = {}) { navigated = it } }
+            scope.launch { shell.openLink(pending) { navigated = it } }
         }
 
         fun lookUpType(pending: PendingIncomingUri) {
@@ -259,15 +257,6 @@ class DeliveryOrderingTest {
         link.shell.accept("https://example.test/post/2")
         link.openLink(replaced)
         assertEquals(null, link.navigated)
-        val waiting = checkNotNull(link.appShell.state.value.pendingIncomingUri)
-        runBlocking {
-            link.shell.openLink(
-                waiting,
-                awaitReady = { link.shell.accept("https://example.test/post/3") },
-            ) { link.navigated = it }
-        }
-        assertEquals(null, link.navigated)
-        assertEquals("https://example.test/post/3", link.appShell.state.value.pendingIncomingUri?.value)
 
         val again = App()
         again.shell.accept(address)
@@ -324,7 +313,7 @@ class DeliveryOrderingTest {
             val pending = checkNotNull(app.appShell.state.value.pendingIncomingUri)
             val resolved = CompletableDeferred<Unit>()
             scope.launch {
-                app.shell.openLink(pending, awaitReady = {}) {
+                app.shell.openLink(pending) {
                     resolved.await()
                     app.navigated = it
                 }

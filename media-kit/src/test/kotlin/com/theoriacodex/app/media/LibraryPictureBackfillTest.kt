@@ -13,6 +13,8 @@ import com.theoriacodex.domain.vision.PredictedTag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +53,36 @@ class LibraryPictureBackfillTest {
         library.now = PREVIEW_RETRY_MS
         backfill.drain()
         assertEquals(2, asked)
+    }
+
+    @Test fun `a post saved without a hash gets it at once, and a cover that fails is left for the backfill (ADR 0111)`() = runTest {
+        val library = FakeSignatures(listOf(post("gallery"), post("offline")))
+        val backfill = LibraryPictureBackfill(library) { post ->
+            if (post.id == id("offline")) PictureHashResult.Unavailable else PictureHashResult.Hashed(94)
+        }
+
+        backfill.hashSaved(post("gallery"))
+        backfill.hashSaved(post("offline"))
+
+        assertEquals(mapOf(id("gallery") to 94L), library.records)
+        assertTrue(library.failedAt.isEmpty())
+    }
+
+    @Test fun `saving many posts at once hashes them one at a time, leaving the load slots to listings (ADR 0111)`() = runTest {
+        val library = FakeSignatures(emptyList())
+        var loading = 0
+        var most = 0
+        val backfill = LibraryPictureBackfill(library) {
+            most = maxOf(most, ++loading)
+            delay(10)
+            loading--
+            PictureHashResult.Hashed(1)
+        }
+
+        List(5) { launch { backfill.hashSaved(post("$it")) } }.joinAll()
+
+        assertEquals(1, most)
+        assertEquals(5, library.records.size)
     }
 
     @Test fun `posts on a host that is holding requests off are left for a later run without a request (ADR 0111)`() = runTest {

@@ -58,7 +58,7 @@ private val Cue.isDialogue: Boolean
 private fun Cue.onBottomEdge(): Cue =
     if (lineType == Cue.LINE_TYPE_FRACTION) buildUpon().setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET).build() else this
 
-private const val SUBTITLE_RESTING_FRACTION = 0.1f
-private const val SUBTITLE_GAP_DP = 8f
+private const val SUBTITLE_RESTING_FRACTION = 0.04f
+private const val SUBTITLE_GAP_DP = 3f
 private const val PARSER_DEFAULT_CENTER = 0.5f
 private val PARSER_DEFAULT_MARGINS = listOf(0.05f, 0.08f)

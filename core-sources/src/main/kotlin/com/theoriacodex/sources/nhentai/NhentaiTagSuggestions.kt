@@ -8,15 +8,13 @@ import kotlinx.serialization.json.JsonObject
 
 internal fun collectNhentaiTagSuggestions(
     galleries: List<JsonObject>,
-    prefix: String?,
     limit: Int,
 ): List<TagSuggestion> {
     if (limit <= 0) return emptyList()
-    val normalizedPrefix = prefix?.trim()?.lowercase().orEmpty()
     val byName = linkedMapOf<String, TagSuggestion>()
 
     galleries.flatMap { gallery -> gallery.objects("tags") }
-        .mapNotNull { tag -> parseNhentaiSuggestion(tag, normalizedPrefix) }
+        .mapNotNull { tag -> parseNhentaiSuggestion(tag) }
         .forEach { candidate ->
             val key = candidate.text.lowercase()
             val existing = byName[key]
@@ -33,9 +31,9 @@ internal fun collectNhentaiTagSuggestions(
         .take(limit)
 }
 
-private fun parseNhentaiSuggestion(tag: JsonObject, prefix: String): TagSuggestion? {
+private fun parseNhentaiSuggestion(tag: JsonObject): TagSuggestion? {
     val name = tag.get("name").asStringOrNull()?.trim().orEmpty()
-    if (name.isBlank() || (prefix.isNotBlank() && !name.lowercase().contains(prefix))) return null
+    if (name.isBlank()) return null
     return TagSuggestion(
         text = name,
         type = tag.get("type").asStringOrNull()?.trim()?.takeIf(String::isNotBlank),

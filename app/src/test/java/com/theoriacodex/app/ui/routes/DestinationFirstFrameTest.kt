@@ -1,14 +1,14 @@
 package com.theoriacodex.app.ui.routes
 
+import androidx.compose.runtime.snapshots.Snapshot
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.testing.TestScreenHost
 import android.app.Application
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.fixtures.JourneyAppContainer
@@ -71,6 +71,7 @@ class DestinationFirstFrameTest {
     private fun assertAppearsAtOnce(text: String, navigate: () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.runOnIdle(navigate)
+        Snapshot.sendApplyNotifications()
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
         compose.onNodeWithText(text).assertExists()
         compose.mainClock.autoAdvance = true
@@ -79,16 +80,14 @@ class DestinationFirstFrameTest {
 
     @Test fun `a new destination has shared browsing state on its first frames`() {
         val data = onlyFirstSettingsSubscriptionAnswers()
-        lateinit var navigation: NavHostController
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "home") {
-                composable("home") { BrowsingDestinationStateBoundary(data, graph.sources) { Text("home ready") } }
-                composable("viewer") { BrowsingDestinationStateBoundary(data, graph.sources) { Text("viewer ready") } }
+            if (show.value) TestScreenHost(navigation) { entry ->
+                BrowsingDestinationStateBoundary(data, graph.sources) { Text(if (entry.screen == AppScreen.Home) "home ready" else "viewer ready") }
             }
         }
         compose.waitUntilSettled(10_000) { compose.onAllNodes(hasTextReady("home ready")).fetchSemanticsNodes().isNotEmpty() }
-        assertAppearsAtOnce("viewer ready") { navigation.navigate("viewer") }
+        assertAppearsAtOnce("viewer ready") { navigation.push(AppScreen.Viewer) }
     }
 
     @Test fun `a Codex is loading rather than missing until it answers, and is kept after returning from the Viewer`() {
@@ -102,25 +101,22 @@ class DestinationFirstFrameTest {
             }
         }
         val data = graph.data.copy(codexRepository = codices)
-        lateinit var navigation: NavHostController
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "codex") {
-                composable("codex") {
-                    CodexDetailDestinationStateBoundary("kept", CodexSortMode.NEWEST_SAVED, data, graph.sources, graph.features, FeedFabRestoreState()) { state ->
-                        Text(if (state.loading) "still loading" else state.codex?.name ?: "codex missing")
-                    }
+            if (show.value) TestScreenHost(navigation) {
+                if (it.screen == AppScreen.Viewer) return@TestScreenHost Text("viewer")
+                CodexDetailDestinationStateBoundary("kept", CodexSortMode.NEWEST_SAVED, data, graph.sources, graph.features, FeedFabRestoreState()) { state ->
+                    Text(if (state.loading) "still loading" else state.codex?.name ?: "codex missing")
                 }
-                composable("viewer") { Text("viewer") }
             }
         }
         compose.waitUntilSettled(10_000) { compose.onAllNodes(hasTextReady("still loading")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("codex missing").assertDoesNotExist()
         release.complete(Unit)
         compose.waitUntilSettled(10_000) { compose.onAllNodes(hasTextReady("Kept Codex")).fetchSemanticsNodes().isNotEmpty() }
-        compose.runOnIdle { navigation.navigate("viewer") }
+        compose.runOnIdle { navigation.push(AppScreen.Viewer) }
         compose.waitForIdle()
-        assertAppearsAtOnce("Kept Codex") { navigation.popBackStack() }
+        assertAppearsAtOnce("Kept Codex") { navigation.pop() }
     }
 
     private fun hasTextReady(text: String) = androidx.compose.ui.test.hasText(text)

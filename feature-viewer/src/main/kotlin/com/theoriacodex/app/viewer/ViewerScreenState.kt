@@ -35,7 +35,6 @@ internal class ViewerScreenState(val activityClock: ViewerActivityClock = Viewer
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()
     val pendingMediaJumpByPost = mutableStateMapOf<PostId, Int>()
-    var touching by mutableStateOf(false)
     var channelDeadline by mutableStateOf<ViewerDeadline?>(null)
     val playingVideos = ViewerPlayingVideos()
     var timelineInteractionActive by mutableStateOf(false)

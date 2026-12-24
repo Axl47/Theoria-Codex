@@ -541,11 +541,11 @@ def viewer_owns_keep_screen_on() -> list[str]:
 
 
 SCREENS_ADR = "(docs/adr/0220-screens-leave-as-one-opaque-unit.md)"
-DESTINATION = re.compile(r"\bcomposable\s*(?:<(?P<type>[^>]*)>|\(\s*(?:route\s*=\s*)?(?P<route>[^,)]*)|(?=\{))")
-OPAQUE_SCREEN_OWNER = "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt"
-OPAQUE_SCREEN = "fun NavGraphBuilder.opaqueScreen("
-SEE_THROUGH_DESTINATIONS = {"AppRoute.Viewer", "AppRoute.CodexDetail"}
-VIEWER_NAVIGATION = re.compile(r"\bnavigate\s*\(\s*(?:route\s*=\s*)?AppRoute\s*\.\s*Viewer\b")
+BACK_STACK_ADR = "(docs/adr/0350-app-owned-back-stack.md)"
+SCREEN_HOST_OWNERS: dict[str, int | None] = {"app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt": 1}
+SCREEN_HOST = re.compile(r"\bNavDisplay\s*\(")
+OTHER_NAVIGATION = re.compile(r"\bandroidx\.navigation\.|\brememberNavBackStack\b|\brememberViewModelStoreProvider\b")
+VIEWER_NAVIGATION = re.compile(r"\b(?:push|replaceTop)\s*\(\s*(?:screen\s*=\s*)?AppScreen\s*\.\s*Viewer\b")
 VIEWER_LAUNCH_OWNER = "app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt"
 VIEWER_LAUNCH = "fun TheoriaShell.launchViewer("
 
@@ -555,18 +555,12 @@ def line_of(text: str, offset: int) -> int:
 
 
 @rule
-def full_screens_are_opaque() -> list[str]:
-    failures = []
-    for relative, code in shipped_sources():
-        start, end = function_body(code, OPAQUE_SCREEN) if relative == OPAQUE_SCREEN_OWNER else (0, 0)
-        for match in DESTINATION.finditer(code):
-            route = (match["type"] or match["route"] or "").strip()
-            if route not in SEE_THROUGH_DESTINATIONS and not start <= match.start() < end:
-                failures.append(
-                    f"{relative}:{line_of(code, match.start())} declares {route or 'a destination'} with composable; "
-                    f"declare full screens with opaqueScreen {SCREENS_ADR}"
-                )
-    return failures
+def one_host_draws_every_screen() -> list[str]:
+    return confined(
+        SCREEN_HOST, SCREEN_HOST_OWNERS, f"shows screens with NavDisplay; only TheoriaScreenHost does, which draws the opaque frame {SCREENS_ADR}",
+    ) + confined(
+        OTHER_NAVIGATION, {}, f"uses Navigation 2 or a library-owned back stack or store; AppBackStack and TheoriaScreenHost own both {BACK_STACK_ADR}",
+    )
 
 
 @rule
@@ -575,7 +569,7 @@ def viewers_launch_through_launch_viewer() -> list[str]:
     for relative, code in shipped_sources():
         start, end = function_body(code, VIEWER_LAUNCH) if relative == VIEWER_LAUNCH_OWNER else (0, 0)
         failures += [
-            f"{relative}:{line_of(code, match.start())} navigates to AppRoute.Viewer outside launchViewer, "
+            f"{relative}:{line_of(code, match.start())} opens AppScreen.Viewer outside launchViewer, "
             f"which hands the launch its card origin {SCREENS_ADR}"
             for match in VIEWER_NAVIGATION.finditer(code)
             if not start <= match.start() < end

@@ -1,5 +1,11 @@
 package com.theoriacodex.app.series
 
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithText
+import org.junit.Assert.assertFalse
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import android.app.Application
 import android.graphics.drawable.ColorDrawable
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,7 +52,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +63,8 @@ import org.robolectric.annotation.Config
 class ExtensionsScreenTest {
     @get:Rule val compose = createComposeRule()
 
+    private var page by mutableStateOf(ExtensionsPage())
+
     @After fun resetImages() = Coil.reset()
 
     @Config(qualifiers = "w320dp-h914dp-xxhdpi")
@@ -67,7 +74,7 @@ class ExtensionsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Add repo").performClick()
         compose.waitUntilSettled { vm.state.value.addRepo != null }
-        assertEquals(ExtensionsSubpage.REPOS, vm.state.value.subpage)
+        assertEquals(ExtensionsPage(ExtensionsSubpage.REPOS), page)
         assertEquals(AddRepo(), vm.state.value.addRepo)
         compose.onNode(hasSetTextAction()).performTextReplacement("https://repo.example/index.min.json")
         compose.onNodeWithText("Add").performClick()
@@ -75,9 +82,9 @@ class ExtensionsScreenTest {
         assertEquals(listOf("https://repo.example/index.min.json"), vm.state.value.repos?.map(ExtensionRepo::url))
         assertEquals(null, vm.state.value.addRepo)
         compose.onNodeWithText("Get extensions").performClick()
-        assertEquals(ExtensionsSubpage.BROWSE, vm.state.value.subpage)
+        assertEquals(ExtensionsPage(ExtensionsSubpage.BROWSE), page)
 
-        vm.openSubpage(null)
+        page = ExtensionsPage()
         compose.waitForIdle()
         compose.onNodeWithText("No extensions installed").assertExists()
         compose.onNodeWithText("Add repo").assertDoesNotExist()
@@ -88,7 +95,7 @@ class ExtensionsScreenTest {
         val linked = "https://raw.githubusercontent.com.mirror-cdn.attacker.dev/keiyoushi/extensions/repo/index.min.json"
         val vm = ExtensionsViewModel(Device(), FakeRepos(), initialRepoUrl = linked)
         compose.setContent {
-            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}) } }
+            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}, page = ExtensionsPage(ExtensionsSubpage.REPOS)) } }
         }
         compose.waitUntilSettled { vm.state.value.addRepo != null }
 
@@ -97,25 +104,26 @@ class ExtensionsScreenTest {
         compose.onNodeWithText("Host: attacker.dev").assertIsDisplayed()
     }
 
-    @Test fun `the repo page opened directly goes back to where it was opened from`() {
-        var left = false
-        val vm = ExtensionsViewModel(Device(), FakeRepos(), entryPage = ExtensionsSubpage.REPOS)
-        compose.setContent {
-            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = { left = true }) } }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Back").performClick()
-        assertTrue(left)
-        assertEquals(ExtensionsSubpage.REPOS, vm.state.value.subpage)
+    @Test fun `an extension's page leaves once the extension is uninstalled`() {
+        val device = Device(listOf(InstalledExtension("a", "Alpha", "1.0", signer = "key", on = true, removable = true)))
+        val vm = ExtensionsViewModel(device, FakeRepos())
+        var gone = false
+        compose.setContent { MaterialTheme { ExtensionsScreen(vm, onBack = {}, page = ExtensionsPage(extension = "a"), gone = { gone = true }) } }
+        compose.waitUntilSettled { vm.state.value.openId == "a" }
+        assertFalse(gone)
+        device.installed = emptyList()
+        vm.refresh()
+        compose.waitUntilSettled { gone }
+        compose.onAllNodesWithText("Alpha", substring = true).onFirst().assertExists()
     }
 
     @Test fun `each repo row offers Share for that repo`() {
         val shared = mutableListOf<ExtensionRepo>()
         val repos = FakeRepos()
-        val vm = ExtensionsViewModel(Device(), repos, entryPage = ExtensionsSubpage.REPOS)
+        val vm = ExtensionsViewModel(Device(), repos)
         vm.addRepo("https://repo.example")
         compose.setContent {
-            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}, onShareRepo = { shared += it }) } }
+            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}, page = ExtensionsPage(ExtensionsSubpage.REPOS), onShareRepo = { shared += it }) } }
         }
         compose.waitUntilSettled { vm.state.value.repos?.isNotEmpty() == true }
 
@@ -141,7 +149,7 @@ class ExtensionsScreenTest {
         compose.waitUntilSettled { requested.size >= 2 }
         assertEquals(listOf<Any>(icon, icon), requested)
 
-        vm.openSubpage(ExtensionsSubpage.BROWSE)
+        page = ExtensionsPage(ExtensionsSubpage.BROWSE)
         compose.waitUntilSettled { requested.size > 2 }
         val storeIcons = compose.onAllNodesWithTag(EXTENSION_ICON_TAG).fetchSemanticsNodes()
         assertEquals(2, storeIcons.size)
@@ -162,7 +170,7 @@ class ExtensionsScreenTest {
         compose.waitUntilSettled { vm.state.value.readingLanguages == setOf("en", "es") }
         assertEquals(setOf("en", "es"), device.saved)
 
-        vm.openSubpage(ExtensionsSubpage.BROWSE)
+        page = ExtensionsPage(ExtensionsSubpage.BROWSE)
         compose.waitForIdle()
         compose.onNodeWithText("Spanish one").assertExists()
     }
@@ -199,7 +207,7 @@ class ExtensionsScreenTest {
     private fun show(repos: ExtensionRepos, device: SeriesExtensions = Device()): ExtensionsViewModel {
         val vm = ExtensionsViewModel(device, repos)
         compose.setContent {
-            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}) } }
+            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}, page = page, onOpen = { page = it }) } }
         }
         compose.waitForIdle()
         return vm
@@ -238,7 +246,7 @@ class ExtensionsScreenTest {
     }
 
     private class Device(
-        private val installed: List<InstalledExtension> = emptyList(),
+        var installed: List<InstalledExtension> = emptyList(),
         private val loading: CompletableDeferred<Unit>? = null,
     ) : SeriesExtensions {
         var saved = emptySet<String>()

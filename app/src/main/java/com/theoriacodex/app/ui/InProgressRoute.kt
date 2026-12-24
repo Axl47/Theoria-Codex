@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +56,6 @@ internal fun rememberInProgress(shell: TheoriaShell): RecentsInProgress {
 private fun TheoriaShell.resume(item: InProgressItem) {
     when (item) {
         is InProgressItem.Gallery -> openRecentSection(listOf(item.entry), 0, item.entry.section)
-        is InProgressItem.Chapter -> navController.navigate(AppRoute.series(item.resumable.series.id, item.resumable.entry.entry.address))
+        is InProgressItem.Chapter -> backStack.push(AppScreen.Series(item.resumable.series.id, item.resumable.entry.entry.address))
     }
 }
