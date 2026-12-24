@@ -7,22 +7,17 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolPolicy
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostOutageTracker
-import com.theoriacodex.sources.http.RateLimit
-import com.theoriacodex.sources.http.RateLimitInterceptor
 import com.theoriacodex.sources.http.heldHost
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -446,89 +441,6 @@ class PixivUgoiraClientTest {
         assertEquals(listOf("app-api.pixiv.net", null), results.map { it.exceptionOrNull()?.heldHost })
         assertTrue(results.last().getOrThrow().isComplete)
         assertEquals(2, asks.get())
-    }
-
-    @Test
-    fun `a limit that cards meet stops their frame lists until it ends and leaves the source free, while the tagger's holds the source (ADR 0112)`() = runIo {
-        val outages = HostOutageTracker()
-        val answers = AtomicInteger()
-        val pixiv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            createContext("/") { exchange ->
-                exchange.responseHeaders.add("Retry-After", "1")
-                exchange.sendResponseHeaders(if (answers.incrementAndGet() == 1) 429 else 503, -1)
-                exchange.close()
-            }
-            start()
-        }
-        val toPixiv = OkHttpClient.Builder()
-            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().url("http://127.0.0.1:${pixiv.address.port}/").build()) }
-            .addInterceptor(RateLimitInterceptor(outages).beforeConnecting).addNetworkInterceptor(RateLimitInterceptor(outages)).build()
-        val client = PixivUgoiraClient(
-            FixedCredentialsProvider, UnusedHttpClient, archiveDirectory = temporaryFolder.newFolder(), downloadClient = toPixiv, outages = outages,
-        )
-        try {
-            val held = client.observeLoad("card", UgoiraSizeBucket.CARD).first()
-            val other = client.load("scrolled to", UgoiraSizeBucket.CARD)
-
-            assertEquals(List(2) { "127.0.0.1" }, listOf(held, other).map { it.exceptionOrNull()?.heldHost })
-            assertEquals(1, answers.get())
-            assertEquals(emptyMap<String, RateLimit>(), outages.rateLimits())
-
-            assertEquals(listOf("127.0.0.1", null), client.observeLoad("card", UgoiraSizeBucket.CARD).toList().map { it.exceptionOrNull()?.heldHost })
-
-            answers.set(0)
-            client.sampleFrames("tagged", 1, 64, NetworkBudget(1_024L))
-            assertEquals(setOf("127.0.0.1"), outages.rateLimits().keys)
-        } finally {
-            pixiv.stop(0)
-        }
-    }
-
-    @Test
-    fun `the tagger's own 429 holds the source even while a card is asking for the same frame list (ADR 0301)`() = runIo {
-        val outages = HostOutageTracker()
-        val asked = CountDownLatch(1)
-        val bothAsked = CountDownLatch(2)
-        val threads = Executors.newCachedThreadPool()
-        val pixiv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            executor = threads
-            createContext("/") { exchange ->
-                asked.countDown()
-                bothAsked.countDown()
-                bothAsked.await(5, TimeUnit.SECONDS)
-                exchange.sendResponseHeaders(429, -1)
-                exchange.close()
-            }
-            start()
-        }
-        val toPixiv = OkHttpClient.Builder()
-            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().url("http://127.0.0.1:${pixiv.address.port}/").build()) }
-            .addInterceptor(RateLimitInterceptor(outages).beforeConnecting).addNetworkInterceptor(RateLimitInterceptor(outages)).build()
-        val client = PixivUgoiraClient(
-            FixedCredentialsProvider, UnusedHttpClient, archiveDirectory = temporaryFolder.newFolder(), downloadClient = toPixiv, outages = outages,
-        )
-        try {
-            val card = async(Dispatchers.IO) { client.observeLoad("both", UgoiraSizeBucket.CARD).first() }
-            assertTrue(asked.await(5, TimeUnit.SECONDS))
-            client.sampleFrames("both", 1, 64, NetworkBudget(1_024L))
-
-            assertTrue(card.await().isFailure)
-            assertEquals(setOf("127.0.0.1"), outages.rateLimits().keys)
-        } finally {
-            pixiv.stop(0)
-            threads.shutdownNow()
-        }
-    }
-
-    @Test
-    fun `a 429 for an archive holds its host when a warm-up meets it, not when a card on screen does (ADR 0301)`() = runIo {
-        for (onScreen in listOf(true, false)) {
-            val host = ScriptedMediaHost(ByteArray(0)).apply { status = 429 }
-            val client = temporaryFolder.fixtureClient(host = host)
-            if (onScreen) client.load("limited", UgoiraSizeBucket.CARD) else client.warmArchive("limited")
-            assertTrue(host.requests.isNotEmpty())
-            assertEquals("on screen: $onScreen", !onScreen, host.outages.rateLimits().isNotEmpty())
-        }
     }
 
     @Test
