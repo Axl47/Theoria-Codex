@@ -20,6 +20,8 @@
 - Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
 - Tags on Iwara and rule34.paheal.net no longer show a small number that looked like a post count but was only how often the tag appeared on one page.
 - When a source is slow or fails to answer, a post's tag counts load the next time you open its tags instead of staying blank for a minute.
+- On Hitomi, the rule34video sites and Safebooru-style sites, a post with many tags shows the tag counts that arrived in time instead of none.
+- When Similar has found some posts and its next search is slow, it shows those posts after 12 seconds instead of failing.
 
 ## [2.4.0] - 2026-12-24
 
