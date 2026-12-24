@@ -33,6 +33,7 @@ import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.OfflineAwareCacheRepository
 import com.theoriacodex.app.media.OfflineMediaCoordinator
 import com.theoriacodex.app.media.downloadablePages
+import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.media.validateOfflineMediaFile
 import com.theoriacodex.app.recommend.ForYouCoordinator
 import com.theoriacodex.app.recommend.shareTagAffinityInputs
@@ -40,6 +41,7 @@ import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.sourceauth.InMemoryPixivPkceSessionStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.app.statistics.AppUsageTracker
@@ -71,6 +73,7 @@ import com.theoriacodex.data.repository.ProfileBackupService
 import com.theoriacodex.data.repository.ProfileDeletionService
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.OfflinePendingJobStore
 import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
@@ -148,6 +151,8 @@ class JourneyAppContainer(
                 validateOfflineMediaFile(output)
             }
         },
+        pendingStore = OfflinePendingJobStore(storageDirectory.resolve("offline-jobs.json")),
+        stillWanted = content::stillWantedOffline,
     )
     private val seriesStack = episodeVideo?.let { FixtureSeriesStack(database, offline.store, ownerScope, storageDirectory, it) }
     override val series: SeriesDependencies? = seriesStack?.dependencies
@@ -179,12 +184,13 @@ class JourneyAppContainer(
         updaterEnabled,
     )
     private val tagAffinity = shareTagAffinityInputs(ownerScope, settings, content, content, data.savedSearches, statistics)
+    private val tagCounts = TagCountCoordinator(registry, tags)
     override val features = FeatureDependencies(
         search = SearchCoordinator(registry, data.queryRepository, settings, restore, data.recentsRepository,
-            statisticsRepository = statistics, tagSuggestionStore = tags),
-        forYou = ForYouCoordinator(registry, statistics, tagAffinity::forProfile, tagSuggestionStore = tags),
+            statisticsRepository = statistics, tagCounts = tagCounts, tagSuggestionStore = tags),
+        forYou = ForYouCoordinator(registry, statistics, tagAffinity::forProfile, tagCounts = tagCounts, tagSuggestionStore = tags),
         tagAffinity = tagAffinity,
-        relatedPosts = RelatedPostsLoader(registry),
+        relatedPosts = RelatedPostsLoader(registry, tagCounts),
         comments = CommentsLoader(registry),
         creatorProfile = CreatorProfileCoordinator(registry),
         mediaDurationCoordinator = MediaDurationCoordinator(
@@ -226,6 +232,7 @@ class JourneyAppContainer(
             override fun save(host: String, userAgent: String) = Unit
         },
         clearsChallenge = { _, _ -> true },
+        retryRateLimit = {},
         runBuiltInSearch = { true },
     )
     suspend fun awaitReady() {
@@ -236,6 +243,7 @@ class JourneyAppContainer(
         usageTracker.followActiveProfile(settings.observeSettings().map { it.activeProfileId }, ownerScope)
         workflows.profileBackup.recoverPendingRestore()
         workflows.profileDeletion.recoverPendingDeletion()
+        offline.recoverPendingJobs()
         settings.setEnabledSources(registry.availableSources())
         settings.updateSettings { it.copy(contentFilters = it.contentFilters.copy(resolveUnknownAnimatedDurations = false)) }
         seriesStack?.seed()

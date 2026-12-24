@@ -1,5 +1,18 @@
 package com.theoriacodex.app.related
 
+import com.theoriacodex.domain.model.MediaFilter
+import com.theoriacodex.domain.adapter.AnimatedSearchTerm
+import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.TagKind
+import com.theoriacodex.domain.adapter.TagCount
+import com.theoriacodex.app.source.PostResolutionFlights
+import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import java.util.Collections
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
 import com.theoriacodex.app.search.RecordingTagStore
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.domain.testing.FakeRegistry
@@ -60,7 +73,8 @@ class RareTagSearchTest {
         }
 
         assertEquals(listOf("both", "dress", "eyes"), loader(adapter).load(seed).map { it.id.sourcePostId })
-        assertEquals(listOf(listOf("rare_dress", "red_eyes"), listOf("rare_dress"), listOf("red_eyes")), adapter.searches)
+        assertEquals(listOf("rare_dress", "red_eyes"), adapter.searches.first())
+        assertEquals(setOf(listOf("rare_dress"), listOf("red_eyes")), adapter.searches.drop(1).toSet())
     }
 
     @Test
@@ -68,7 +82,64 @@ class RareTagSearchTest {
         val adapter = SearchingAdapter(counts, SearchTermLimit(maxTerms = 1)) { emptyList() }
 
         assertEquals(emptyList<Post>(), loader(adapter).load(seed))
-        assertEquals(listOf(listOf("rare_dress"), listOf("red_eyes")), adapter.searches)
+        assertEquals(setOf(listOf("rare_dress"), listOf("red_eyes")), adapter.searches.toSet())
+    }
+
+    @Test
+    fun `the two single tag searches run side by side (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts) { tags ->
+            if (tags.size == 1) delay(5_000)
+            tags.filter { tags.size == 1 }.map { post(it) }
+        }
+
+        assertEquals(listOf("rare_dress", "red_eyes"), search(adapter).posts(adapter, seed).map { it.id.sourcePostId })
+        assertEquals(5_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `posts already found are kept when another search never answers (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts) { tags ->
+            if (tags == listOf("rare_dress")) awaitCancellation()
+            listOf(post(tags.joinToString("+")))
+        }
+
+        assertEquals(listOf("rare_dress+red_eyes", "red_eyes"), search(adapter).posts(adapter, seed).map { it.id.sourcePostId })
+        assertTrue(testScheduler.currentTime < DEFAULT_RELATED_POSTS_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `Similar that found nothing in time says it timed out (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts) { awaitCancellation() }
+
+        val failure = runCatching { search(adapter).posts(adapter, seed) }.exceptionOrNull()
+
+        assertEquals(SourceFailureReason.TIMED_OUT, (failure as SourceAdapterException).reason)
+    }
+
+    @Test
+    fun `tags the source files under artists or upkeep are never searched (ADR 0344)`() = runTest {
+        val plain = SearchingAdapter(counts + ("wlop" to 12) + ("check_commentary" to 20)) { (1..6).map { post("r$it") } }
+        val adapter = object : SourceAdapter by plain, TypedTagCountLookupSourceAdapter {
+            private val kinds = mapOf("wlop" to TagKind.ARTIST, "check_commentary" to TagKind.META)
+            override suspend fun fetchTagCounts(tags: List<String>) = plain.fetchTagCounts(tags)
+            override suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit) =
+                onCounts(plain.fetchTagCounts(tags).mapValues { (tag, count) -> TagCount(count, kinds[tag] ?: TagKind.GENERAL) })
+        }
+        val registry = FakeRegistry(listOf(adapter))
+        val store = RecordingTagStore().apply { put(SourceKey.DANBOORU, listOf(TagSuggestion("wlop", "tag", 12))) }
+
+        RelatedPostsLoader(registry, TagCountCoordinator(registry, store)).load(post("seed", "wlop", "check_commentary", "red_eyes", "rare_dress"))
+
+        assertEquals(listOf(listOf("rare_dress", "red_eyes")), plain.searches)
+    }
+
+    @Test
+    fun `an animated only search asks the source for animated posts (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts, animatedTerm = AnimatedSearchTerm(SearchTerm("animated"))) { (1..6).map { post("r$it") } }
+
+        search(adapter).posts(adapter, seed, MediaFilter.ANIMATED)
+
+        assertEquals(listOf(listOf("rare_dress", "red_eyes", "animated")), adapter.searches)
     }
 
     @Test
@@ -146,7 +217,7 @@ class RareTagSearchTest {
         val pictures = object : PictureTags by PictureTags.None {
             override val library = MutableStateFlow(PredictedTagIndex(baseRates = mapOf("1girl" to 0.4, "red eyes" to 0.1, "rare dress" to 0.01)))
         }
-        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, store, { _, tag -> tag }), pictures = pictures)
+        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, store), pictures = pictures)
 
         loader.load(post("plain", "1girl", "red_eyes", "rare_dress"))
 
@@ -163,7 +234,7 @@ class RareTagSearchTest {
                 listOf(FacetedTagSuggestion("hakurei_reimu", SearchFacet.CHARACTER, count = 40))
         }
         val registry = FakeRegistry(listOf(faceted))
-        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }))
+        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore()))
 
         loader.load(typed(SourceKey.HITOMI))
 
@@ -206,9 +277,15 @@ class RareTagSearchTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { loader(failing).load(seed) } }
     }
 
+    private fun TestScope.search(adapter: SearchingAdapter): RareTagSearch {
+        val registry = FakeRegistry(listOf(adapter))
+        val tagCounts = TagCountCoordinator(registry, RecordingTagStore(), dispatcher = StandardTestDispatcher(testScheduler))
+        return RareTagSearch(registry, tagCounts, PictureTags.None, PostResolutionFlights())
+    }
+
     private fun loader(adapter: SearchingAdapter, pictures: PictureTags = PictureTags.None): RelatedPostsLoader {
         val registry = FakeRegistry(listOf(adapter))
-        return RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }), pictures = pictures)
+        return RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore()), pictures = pictures)
     }
 
     private fun post(id: String, vararg tags: String, source: SourceKey = SourceKey.DANBOORU) =
@@ -218,14 +295,15 @@ class RareTagSearchTest {
         private val counts: Map<String, Int>,
         termLimit: SearchTermLimit? = null,
         private val resolved: Post? = null,
+        animatedTerm: AnimatedSearchTerm? = null,
         private val resolveFails: Boolean = false,
         override val sourceKey: SourceKey = SourceKey.DANBOORU,
-        private val results: (List<String>) -> List<Post>,
+        private val results: suspend (List<String>) -> List<Post>,
     ) : SourceAdapter, TagCountLookupSourceAdapter {
-        val searches = mutableListOf<List<String>>()
+        val searches: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
         val counted = mutableListOf<String>()
-        val facets = mutableListOf<List<SearchFacet>>()
-        val sorts = mutableListOf<SortMode>()
+        val facets: MutableList<List<SearchFacet>> = Collections.synchronizedList(mutableListOf())
+        val sorts: MutableList<SortMode> = Collections.synchronizedList(mutableListOf())
         override val capabilities = SourceCapabilities(
             supportsSortNewest = true,
             supportsSortPopular = false,
@@ -235,6 +313,7 @@ class RareTagSearchTest {
             mediaLinksExpire = false,
             listingOmitsPages = false,
             searchTermLimit = termLimit,
+            animatedTerm = animatedTerm,
         )
 
         override suspend fun search(query: Query, pageToken: String?): Page<Post> {

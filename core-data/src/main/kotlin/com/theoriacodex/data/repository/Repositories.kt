@@ -512,6 +512,7 @@ data class AppSettings(
     val recommendationProfiles: List<RecommendationProfile> = defaultRecommendationProfiles(),
     val activeProfileId: String = defaultRecommendationProfiles().first().profileId,
     val forYouBlacklistByProfile: Map<String, List<ForYouBlacklistEntry>> = emptyMap(),
+    val hiddenCreatorsByProfile: Map<String, List<CreatorProfile>> = emptyMap(),
     val favoriteTagsByProfile: Map<String, List<FavoriteTagEntry>> = emptyMap(),
 )
 
@@ -525,6 +526,8 @@ interface SettingsRepository {
     suspend fun removeRecommendationProfile(profileId: String): Boolean
     suspend fun addForYouBlacklistEntry(profileId: String, source: SourceKey, tags: List<String>): Boolean
     suspend fun removeForYouBlacklistEntry(profileId: String, source: SourceKey, tags: List<String>): Boolean
+    suspend fun hideCreators(profileId: String, creators: List<CreatorProfile>): Boolean
+    suspend fun unhideCreators(profileId: String, creators: List<CreatorProfile>): Boolean
     suspend fun addFavoriteTag(profileId: String, source: SourceKey, tags: List<String>, name: String? = null): Boolean
     suspend fun removeFavoriteTag(profileId: String, source: SourceKey, tags: List<String>): Boolean
     suspend fun renameFavoriteTag(profileId: String, source: SourceKey, tags: List<String>, name: String?): Boolean

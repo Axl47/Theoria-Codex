@@ -5,6 +5,7 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -30,11 +31,14 @@ private const val SERIES_SHELVES_VERSION = 8
 
 private const val SMART_CODICES_VERSION = 9
 
-private const val PROFILE_BACKUP_VERSION = 9
+private const val HIDDEN_CREATORS_VERSION = 10
+
+private const val PROFILE_BACKUP_VERSION = 10
 
 private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), serializer<ProfileStatisticsStoreRecord>())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
+    settings.hiddenCreatorsByProfile.isNotEmpty() -> HIDDEN_CREATORS_VERSION
     library.codices.any { it.smartRule != null } -> SMART_CODICES_VERSION
     library.holdsShelfData() -> SERIES_SHELVES_VERSION
     settings.creatorAliases.isNotEmpty() -> CREATOR_ALIASES_VERSION
@@ -247,6 +251,12 @@ class ProfileBackupCodec {
             require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }
         }
         val settings = record.toDomain()
+        if ("hiddenCreatorsByProfile" in root) {
+            require(version >= HIDDEN_CREATORS_VERSION) { "Invalid backup field: hiddenCreatorsByProfile" }
+            require(record.hiddenCreatorsByProfile == settings.hiddenCreatorsByProfile.mapValues { (_, creators) -> creators.toCreatorRecords() }) {
+                "Backup contains invalid or duplicate hidden creators"
+            }
+        }
         require(settings.recommendationProfiles.size == profiles.size) { "Backup contains duplicate profiles" }
         require(root.backupString("activeProfileId") in settings.recommendationProfiles.map { it.profileId })
         require(root.backupObjects("followedCreators", MAX_FOLLOWED_CREATORS).size == settings.followedCreators.size) {
@@ -257,6 +267,9 @@ class ProfileBackupCodec {
 
     private fun portableSettings(settings: AppSettings): AppSettings = settings.copy(
         followedCreators = settings.followedCreators.map { it.copy(creator = portableBackupCreator(it.creator)) },
+        hiddenCreatorsByProfile = settings.hiddenCreatorsByProfile.mapValues { (_, creators) ->
+            creators.map(::portableBackupCreator).distinctBy(CreatorProfile::identityKey)
+        },
         creatorAliases = settings.creatorAliases.map { group -> group.map(::portableBackupCreator) },
     )
 }

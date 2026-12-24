@@ -63,6 +63,11 @@ class DataStoreFormatTest {
                     ),
                 ),
             ),
+            golden("settings-hidden-creators.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(
+                    hiddenCreatorsByProfile = mapOf("profile-main" to listOf(CreatorProfileStorageRecord("PIXIV", "Artist", "3", "https://www.pixiv.net/users/3", "3"))),
+                ),
+            ),
             golden("settings-follow-time.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", followedAtEpochMs = 11L))),
             ),

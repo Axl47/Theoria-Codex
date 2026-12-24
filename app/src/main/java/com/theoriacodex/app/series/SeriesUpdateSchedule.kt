@@ -7,6 +7,7 @@ import com.theoriacodex.app.AppJob
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.ExtensionRepos
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.flow.Flow
@@ -27,11 +28,13 @@ internal fun anyExtensionsToRefresh(repos: ExtensionRepos, changed: Flow<*>): Fl
     changed.map { runCatchingPreservingCancellation { repos.tracksUpdates() }.getOrDefault(true) }.distinctUntilChanged()
 
 internal suspend fun keepSeriesUpdatesScheduled(context: Context, anyFollowed: Flow<Boolean>, settings: Flow<AppSettings>) {
-    combine(anyFollowed, settings) { followed, current ->
-        current.seriesUpdateInterval.hours.takeIf { followed } to current.checkUpdatesOnWifiOnly
-    }
-        .distinctUntilChanged()
-        .collect { (hours, wifiOnly) -> scheduleSeriesUpdates(context, hours, wifiOnly) }
+    runCatchingPreservingCancellation {
+        combine(anyFollowed, settings) { followed, current ->
+            current.seriesUpdateInterval.hours.takeIf { followed } to current.checkUpdatesOnWifiOnly
+        }
+            .distinctUntilChanged()
+            .collect { (hours, wifiOnly) -> scheduleSeriesUpdates(context, hours, wifiOnly) }
+    }.onFailure { Diagnostics.report("checks", "The update check stopped following what there is to check", it) }
 }
 
 internal fun scheduleSeriesUpdates(context: Context, intervalHours: Int?, wifiOnly: Boolean) {

@@ -2,6 +2,7 @@ package com.theoriacodex.data.checks
 
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import kotlin.random.Random
@@ -37,7 +38,7 @@ class UnitAlertsOracleTest {
             var other = Member()
             val credits = mutableListOf<Long>()
             fun blank(profile: CreatorProfile, membership: String) =
-                FollowedCreator(profile, membership).copy(seenPostIds = listOf("seed"), latestPostIds = listOf("seed"))
+                FollowedCreator(profile, membership, NewPostMarks(listOf("seed"), listOf("seed")))
             var headFollow = blank(profile, "m")
             var otherFollow = blank(alternate, "n")
             var now = 1_000L
@@ -70,8 +71,8 @@ class UnitAlertsOracleTest {
                     0, 1 -> {
                         val fresh = List(random.nextInt(1, 4)) { "p${counter++}" }
                         alertsUnchanged(label) {
-                            if (pickOther) otherFollow = otherFollow.withMarks(otherFollow.marks.checked(fresh.reversed() + otherFollow.latestPostIds, now))
-                            else headFollow = headFollow.withMarks(headFollow.marks.checked(fresh.reversed() + headFollow.latestPostIds, now))
+                            if (pickOther) otherFollow = otherFollow.copy(marks = otherFollow.marks.checked(fresh.reversed() + otherFollow.marks.latestPostIds, now))
+                            else headFollow = headFollow.copy(marks = headFollow.marks.checked(fresh.reversed() + headFollow.marks.latestPostIds, now))
                         }
                         if (!target.hasEvidence) target.comeback = false
                         (target.lastArrival ?: target.baselineAt)?.let { if (now - it >= 60 * day) target.comeback = true }
@@ -83,15 +84,15 @@ class UnitAlertsOracleTest {
                     2 -> {
                         val read = target.arrived.filter { it !in target.seen }.filter { random.nextBoolean() }.toSet()
                         alertsUnchanged(label) {
-                            if (pickOther) otherFollow = otherFollow.withMarks(otherFollow.marks.seen { it in read })
-                            else headFollow = headFollow.withMarks(headFollow.marks.seen { it in read })
+                            if (pickOther) otherFollow = otherFollow.copy(marks = otherFollow.marks.seen { it in read })
+                            else headFollow = headFollow.copy(marks = headFollow.marks.seen { it in read })
                         }
                         if (read.isNotEmpty()) { target.seen += read; credits.clear() }
                     }
                     6 -> {
                         alertsUnchanged(label) {
-                            if (pickOther) otherFollow = otherFollow.withMarks(otherFollow.marks.checked(otherFollow.latestPostIds, now))
-                            else headFollow = headFollow.withMarks(headFollow.marks.checked(headFollow.latestPostIds, now))
+                            if (pickOther) otherFollow = otherFollow.copy(marks = otherFollow.marks.checked(otherFollow.marks.latestPostIds, now))
+                            else headFollow = headFollow.copy(marks = headFollow.marks.checked(headFollow.marks.latestPostIds, now))
                         }
                         target.baselineAt = target.baselineAt ?: now
                     }
@@ -112,8 +113,8 @@ class UnitAlertsOracleTest {
                             post = { units -> posted += units; if (mode == 0) emptySet() else units.mapTo(HashSet()) { it.id } },
                             consume = { units ->
                                 units.single()
-                                headFollow = headFollow.withMarks(headFollow.marks.announced(headFollow.unannouncedPostIds.toSet()))
-                                otherFollow = otherFollow.withMarks(otherFollow.marks.announced(otherFollow.unannouncedPostIds.toSet()))
+                                headFollow = headFollow.copy(marks = headFollow.marks.announced(headFollow.marks.unannouncedPostIds.toSet()))
+                                otherFollow = otherFollow.copy(marks = otherFollow.marks.announced(otherFollow.marks.unannouncedPostIds.toSet()))
                             },
                         )
                         val hasEvidence = members().any { it.hasEvidence }
@@ -137,8 +138,8 @@ class UnitAlertsOracleTest {
                         }
                         val alert = store.observeUnitAlerts().first().getValue("creator:m")
                         assertEquals("$label pending", credits.size, alert.pending)
-                        assertEquals("$label evidence", head.hasEvidence, headFollow.unannounced)
-                        if (grouped()) assertEquals("$label linked evidence", other.hasEvidence, otherFollow.unannounced)
+                        assertEquals("$label evidence", head.hasEvidence, headFollow.marks.unannounced)
+                        if (grouped()) assertEquals("$label linked evidence", other.hasEvidence, otherFollow.marks.unannounced)
                     }
                 }
                 assertEquals("$label unread", members().sumOf { it.unread }, units().single { it.id.value == "creator:m" }.unread)
