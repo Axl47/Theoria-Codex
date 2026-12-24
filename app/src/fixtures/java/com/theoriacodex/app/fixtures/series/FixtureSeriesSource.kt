@@ -18,7 +18,7 @@ internal class FixtureSeriesSource(
     override val name: String,
     private val series: Series,
     private val entries: () -> List<SeriesEntry>,
-    private val mediaOf: (SeriesEntry) -> EntryMedia,
+    private val mediaOf: suspend (SeriesEntry) -> EntryMedia,
 ) : SeriesSource {
     override val language = "en"
 
@@ -46,6 +46,7 @@ internal fun fixtureMangaSource() = FixtureSeriesSource(
 internal fun fixtureAnimeSource(episodeUrl: String, subtitlesUrl: String) = FixtureSeriesSource(
     FixtureSeries.ANIME_SOURCE, "Fixture Anime", FixtureSeries.anime, { if (FixtureSeries.animeInSeasons) FixtureSeries.seasonEpisodes else listOf(FixtureSeries.episode) },
 ) {
+    FixtureSeries.episodeLookup?.await()
     if (FixtureSeries.animeSourceDown) throw IOException("The fixture anime source is down")
     EntryMedia.Streams(listOf(MediaStream(episodeUrl, "Fixture", mime = "video/mp4", subtitles = listOf(MediaTrack(subtitlesUrl, "English")))))
 }

@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -136,12 +135,6 @@ class EpisodeSubtitlesJourneyTest : SeriesJourneyFixture() {
     }
 
     private fun showControls() = mediaAction("Show controls")
-
-    private fun mediaAction(label: String) {
-        val media = compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).fetchSemanticsNode()
-        val action = media.config.getOrNull(SemanticsActions.CustomActions).orEmpty().firstOrNull { it.label == label } ?: return
-        compose.runOnUiThread { action.action() }
-    }
 
     private fun awaitTuning(size: String, delay: String) {
         val inPanel = hasAnyAncestor(hasTestTag("viewer-subtitle-tuning"))

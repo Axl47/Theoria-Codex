@@ -29,9 +29,12 @@ import com.theoriacodex.app.ui.launchViewer
 import com.theoriacodex.app.ui.openExtensionsPage
 import com.theoriacodex.app.ui.openSettings
 import com.theoriacodex.app.ui.replaceSeriesPage
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
+import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -189,7 +192,13 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: BackStackEntry, s
     }
     val onPage = { shell.backStack.current.id == entry.id }
     val openScope = rememberCoroutineScope()
-    val opener = remember(openScope) { EntryOpener(openScope) }
+    val opener = remember(openScope) {
+        EntryOpener(openScope) { error ->
+            val entry = id.source.seriesKind.words.one
+            Diagnostics.report("series", "${id.source.id} $entry failed to open: ${failureKinds(error)}")
+            shell.toast("Couldn't open this $entry")
+        }
+    }
     val openEntry: (String) -> Unit = { address -> opener.open { shell.openEntry(id, address, onPage) } }
     OpenLinkedEntry(entry, screen.entry, openEntry)
     val sharedFocus = remember(screen) { screen.sharedFocus }?.takeUnless { entry.marks.sharedFocusUsed }
@@ -210,7 +219,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: BackStackEntry, s
             opener.dismissShared()
             entry.marks = entry.marks.copy(sharedFocusUsed = true)
         },
-        onOpenSharedEntry = { address, focus -> opener.openShared { shell.openSharedEntry(id, address, focus, onPage) } },
+        onOpenSharedEntry = { address, focus -> opener.openShared { shell.openSharedEntry(id, address, focus, onPage) } ?: SharedEntryOpened.NOT_OPENED },
         onShareSeries = { shell.shareSeries(viewModel.share()) },
         onShareEntry = { shared -> shell.shareSeries(viewModel.share(shared.entry)) },
         missingExtension = remember(series) { shell.missingExtensionHost(series) },
@@ -262,7 +271,7 @@ private fun TheoriaShell.missingExtensionHost(series: SeriesDependencies) = Miss
 private fun SeriesPageViewModel.share(entry: SeriesEntry? = null): SeriesShare? =
     state.value.let { page -> page.stored?.series?.let { seriesShare(it, page.webUrl, entry) } }
 
-internal class EntryOpener(private val scope: CoroutineScope) {
+internal class EntryOpener(private val scope: CoroutineScope, private val onFailure: (Throwable) -> Unit) {
     private var job: Job? = null
     private var sharedOpen = false
 
@@ -270,16 +279,16 @@ internal class EntryOpener(private val scope: CoroutineScope) {
         start(shared = false, block)
     }
 
-    suspend fun <T> openShared(block: suspend () -> T): T = start(shared = true, block).await()
+    suspend fun <T : Any> openShared(block: suspend () -> T): T? = start(shared = true, block).await()
 
     fun dismissShared() {
         if (sharedOpen) job?.cancel()
     }
 
-    private fun <T> start(shared: Boolean, block: suspend () -> T): Deferred<T> {
+    private fun <T : Any> start(shared: Boolean, block: suspend () -> T): Deferred<T?> {
         job?.cancel()
         sharedOpen = shared
-        return scope.async { block() }.also { job = it }
+        return scope.async { runCatchingPreservingCancellation { block() }.onFailure(onFailure).getOrNull() }.also { job = it }
     }
 }
 

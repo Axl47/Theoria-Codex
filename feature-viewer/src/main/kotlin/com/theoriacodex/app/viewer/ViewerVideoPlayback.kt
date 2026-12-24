@@ -150,6 +150,7 @@ internal fun viewerVideoListener(
         override fun onRenderedFirstFrame() {
             if (state.player !== player) return
             firstFrame.recordOnce(MediaTraceSections.VIEWER_FIRST_FRAME)
+            state.updateProgress()
             state.hasRenderedFirstFrame = true
             events().onReady()
         }
