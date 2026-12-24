@@ -33,8 +33,8 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
   and separate audio. A download several users share is unmarked as soon as one of them is not a retry. Any other
   request for a picture, GIF or video records every 429: a card the user scrolls to, a prefetch, the Viewer, and the
   picture tagger, which pauses on the hold. The address alone cannot decide this, since the tagger asks for the same
-  files as the cards. A Pixiv archive loads through one download that several cards share, so none is recorded while
-  its card or page is on screen.
+  files as the cards. A Pixiv archive loads through one download that several cards share, so none is recorded when
+  a card or page on screen asked for it.
 - A card does not wait for the hold to end. Most refusals seen in feeds are bursts, such as a media host that takes six
   downloads at once, which pass in seconds, while a hold without a named time is a ten-minute guess. One request a
   minute per visible card finds out soon after the host answers.
