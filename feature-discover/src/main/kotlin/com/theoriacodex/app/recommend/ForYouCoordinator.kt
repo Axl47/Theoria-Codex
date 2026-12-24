@@ -4,6 +4,7 @@ import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.feed.nextPage
 import com.theoriacodex.app.post.FileMirrorIndex
 import com.theoriacodex.app.search.NoOpTagSuggestionStore
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.app.source.inPresentationOrder
@@ -28,6 +29,7 @@ class ForYouCoordinator(
     private val registry: SourceAdapterRegistry,
     private val statisticsRepository: StatisticsRepository,
     tagAffinity: suspend (profileId: String) -> TagAffinityInputs,
+    tagCounts: TagCountCoordinator,
     tagSuggestionStore: TagSuggestionStore = NoOpTagSuggestionStore,
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val postResolutions: PostResolutionFlights = PostResolutionFlights(),
@@ -38,7 +40,7 @@ class ForYouCoordinator(
     clock: () -> Long = System::currentTimeMillis,
 ) : ForYouRouteEngine {
     private val pendingCodexSeed = MutableStateFlow<CodexLaneSeed?>(null)
-    private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagAffinity, computationDispatcher, random, clock)
+    private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagCounts, tagAffinity, computationDispatcher, random, clock)
 
     override fun availableSources(settings: AppSettings): List<SourceKey> =
         settings.runtime.enabledSources.intersect(registry.availableSources()).inPresentationOrder()

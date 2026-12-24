@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import kotlin.math.abs
 import com.theoriacodex.domain.tags.normalizeFavoriteTagForStorage
@@ -35,6 +36,11 @@ internal object RepositoryPolicies {
             }
             .toMap()
             .filterValues { entries -> entries.isNotEmpty() }
+        val normalizedHiddenCreators = settings.hiddenCreatorsByProfile
+            .mapKeys { (profileId, _) -> normalizeProfileId(profileId) }
+            .filterKeys(profileIds::contains)
+            .mapValues { (_, creators) -> creators.filter { it.displayName.isNotBlank() }.distinctBy(CreatorProfile::identityKey) }
+            .filterValues { creators -> creators.isNotEmpty() }
         val normalizedFavoriteTags = settings.favoriteTagsByProfile
             .mapNotNull { (profileId, entries) ->
                 val normalizedProfileId = normalizeProfileId(profileId)
@@ -58,6 +64,7 @@ internal object RepositoryPolicies {
             recommendationProfiles = normalizedProfiles,
             activeProfileId = activeProfileId,
             forYouBlacklistByProfile = normalizedBlacklist,
+            hiddenCreatorsByProfile = normalizedHiddenCreators,
             favoriteTagsByProfile = normalizedFavoriteTags,
             providerHealth = normalizedProviderHealth,
         )
@@ -170,6 +177,7 @@ internal object RepositoryPolicies {
                 current.activeProfileId
             },
             forYouBlacklistByProfile = current.forYouBlacklistByProfile - normalizedProfileId,
+            hiddenCreatorsByProfile = current.hiddenCreatorsByProfile - normalizedProfileId,
             favoriteTagsByProfile = current.favoriteTagsByProfile - normalizedProfileId,
         )
         return Result(normalizeSettings(updated), true)
@@ -222,6 +230,26 @@ internal object RepositoryPolicies {
             state = normalizeSettings(current.copy(forYouBlacklistByProfile = updatedByProfile)),
             value = true,
         )
+    }
+
+    fun hideCreators(settings: AppSettings, profileId: String, creators: List<CreatorProfile>): Result<AppSettings, Boolean> =
+        changeHiddenCreators(settings, profileId) { it + creators }
+
+    fun unhideCreators(settings: AppSettings, profileId: String, creators: List<CreatorProfile>): Result<AppSettings, Boolean> {
+        val keys = creators.mapTo(mutableSetOf(), CreatorProfile::identityKey)
+        return changeHiddenCreators(settings, profileId) { hidden -> hidden.filterNot { it.identityKey() in keys } }
+    }
+
+    private fun changeHiddenCreators(
+        settings: AppSettings,
+        profileId: String,
+        change: (List<CreatorProfile>) -> List<CreatorProfile>,
+    ): Result<AppSettings, Boolean> {
+        val current = normalizeSettings(settings)
+        val id = normalizeProfileId(profileId)
+        val hidden = current.hiddenCreatorsByProfile
+        val updated = normalizeSettings(current.copy(hiddenCreatorsByProfile = hidden + (id to change(hidden[id].orEmpty()))))
+        return Result(updated, updated.hiddenCreatorsByProfile != hidden)
     }
 
     fun addFavoriteTag(

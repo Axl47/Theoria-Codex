@@ -65,13 +65,13 @@ internal fun viewerDockActions(
             if (expanded) controls.markInteraction()
         },
         moreItems = viewerMoreItems(onChooseCodex = if (collectable) { { onAction(ViewerAction.Save) } } else null, pictureInPicture, moreExtras),
-        overview = if (frame.uiState.overview.available) {
+        overview = if (frame.uiState.overviewAvailable) {
             ViewerOverviewToggle(frame.mediaOverviewVisible) {
                 controls.setOverviewVisible(!frame.mediaOverviewVisible)
                 controls.markInteraction()
             }
         } else null,
-        playbackSettings = if (frame.uiState.controls.playback.available) {
+        playbackSettings = if (frame.uiState.playbackAvailable) {
             { ViewerPlaybackSettings(frame, controls, quality, qualityHeight, series is ViewerSeries.Watching, onAction) }
         } else null,
     )

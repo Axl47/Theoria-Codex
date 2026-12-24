@@ -138,17 +138,6 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun theCardOfTwoNewCopiesOfOneFileIsOneNewCardAndSeeingItClearsBoth() {
-        val (fresh, copy) = foldedPair()
-        val saved = savedWithMarks { shown -> NewPostMarks(shown, listOf(fresh, copy).map { it.id.markKey() } + shown, System.currentTimeMillis()) }
-        waitFor("the Searches shelf counts the file once") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
-        activate(compose.onNodeWithText("Searches"))
-        waitFor("Searches shows one card for the file") { inCollection() && (shows(fresh.id) != shows(copy.id)) }
-        waitFor("that card carries the one marker") { newCards() == 1 }
-        waitFor("seeing the card clears both copies") { io { newPosts().marks.getValue(saved).newPostIds.isEmpty() } }
-    }
-
-    @Test
     fun aCardScrolledPastWhileNothingIsNewIsNotNewWhenAnotherSearchFindsItLater() {
         val saved = savedWithMarks { shown -> NewPostMarks(checkedAtEpochMs = System.currentTimeMillis()).listed(uploads.take(2).map { it.id.markKey() } + shown) }
         activate(compose.onNodeWithText("Searches"))

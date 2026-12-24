@@ -77,7 +77,7 @@ internal class FixtureSeriesStack(
     }
 
     private fun writeSubtitles(file: File): File = file.apply {
-        writeText("WEBVTT\n\n00:01.000 --> 00:05.000\nFirst fixture cue\n\n00:10.000 --> 00:15.000\nSecond fixture cue\n")
+        writeText("WEBVTT\n\n00:00.000 --> 00:30.000 line:0\nFixture sign\n\n00:00.000 --> 00:30.000\nFixture dialogue\n")
     }
 
     private fun writeSolidPng(file: File, color: Int): String {

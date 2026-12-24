@@ -48,4 +48,4 @@ internal fun BoxScope.ViewerSlideshowControl(
 }
 
 internal val ViewerFrame.offersSlideshow: Boolean
-    get() = uiState.controls.slideshow || !uiState.controls.playback.available
+    get() = uiState.controls.slideshow || !uiState.playbackAvailable

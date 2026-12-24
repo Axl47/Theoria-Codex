@@ -2,7 +2,9 @@ package com.theoriacodex.sources.custom
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.TagCount
+import com.theoriacodex.domain.adapter.TagKind
+import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -79,7 +81,7 @@ class FamilyAdapterTest {
     }
 
     @Test
-    fun `an XML-only tag list switches suggestions and counts to autocomplete once (ADR 0040, 0042)`() = runTest {
+    fun `an XML-only tag list switches suggestions to autocomplete and counts to one tag at a time (ADR 0040, 0042)`() = runTest {
         val profile = profile(ProtocolFamily.GELBOORU_02)
         val adapter = GelbooruFamily.createAdapter(profile, SourceKey.of(profile), SiteRequestContext(http))
         val safebooruTagList = FixtureSiteTransport.resource("safebooru/tag_list_ignores_json.xml").decodeToString()
@@ -93,14 +95,25 @@ class FamilyAdapterTest {
             body = safebooruTagList,
         )
         http.enqueueGet(url = "https://booru.example/autocomplete.php", query = mapOf("q" to "sky"), body = autocomplete)
+        http.enqueueGet(
+            url = "https://booru.example/index.php",
+            query = mapOf("page" to "dapi", "json" to "1", "s" to "tag", "q" to "index", "name" to "wlop", "limit" to "1"),
+            body = """<?xml version="1.0" encoding="UTF-8"?><tags type="array"><tag type="1" count="27" name="wlop" ambiguous="false" id="1"/></tags>""",
+        )
+        http.enqueueGet(
+            url = "https://booru.example/index.php",
+            query = mapOf("page" to "dapi", "json" to "1", "s" to "tag", "q" to "index", "name" to "sky", "limit" to "1"),
+            body = """<?xml version="1.0" encoding="UTF-8"?><tag type="array"/>""",
+        )
         http.enqueueGet(url = "https://booru.example/autocomplete.php", query = mapOf("q" to "sky"), body = autocomplete)
 
         val suggestions = adapter.autocompleteTags("sky", limit = 10)
-        val counts = (adapter as TagCountLookupSourceAdapter).fetchTagCounts(listOf("sky"))
+        val counts = mutableMapOf<String, TagCount>()
+        listOf("wlop", "sky").forEach { tag -> (adapter as TypedTagCountLookupSourceAdapter).fetchTagCountsWithKinds(listOf(tag)) { counts += it } }
         val trending = adapter.trendingTags(limit = 10)
 
         assertEquals(listOf("sky", "skyline"), suggestions.map { it.text })
-        assertEquals(mapOf("sky" to 355_769), counts)
+        assertEquals(mapOf("wlop" to TagCount(27, TagKind.ARTIST), "sky" to TagCount(355_769)), counts)
         assertEquals(emptyList<Any>(), trending)
         http.assertExhausted()
     }
