@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.core.view.allViews
+import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -16,6 +17,10 @@ import androidx.media3.ui.PlayerView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.FrameStepper
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.ui.backstack.AppBackStackOwner
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BACK_STACK_KEY
+import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.viewer.BenchMediaServer
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -25,6 +30,7 @@ import java.io.IOException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(UnstableApi::class)
@@ -87,6 +93,24 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
             playing
         }
         assertEveryCardAdvances()
+    }
+
+    @Test
+    fun cardsPlayOnWhileAnotherScreenSlidesOverThem_adr_0350() {
+        showEveryCardPlaying()
+        compose.mainClock.autoAdvance = false
+        scenario.onActivity { ViewModelProvider(it)[BACK_STACK_KEY, AppBackStackOwner::class.java].stack.push(AppScreen.Settings()) }
+        compose.mainClock.advanceTimeBy(TheoriaMotion.SCREEN_MS / 3L)
+        SystemClock.sleep(SHOT_GAP_MS)
+        compose.mainClock.advanceTimeByFrame()
+
+        val slid = compose.onNodeWithTag(cardTag(0)).fetchSemanticsNode().positionInWindow.x
+        assertTrue("the feed is part of the way out: $slid", slid < 0f)
+        scenario.onActivity { activity ->
+            val playing = activity.window.decorView.allViews.filterIsInstance<PlayerView>().map { it.player?.isPlaying }.toList()
+            assertEquals("video cards still playing", listOf(true, true), playing)
+        }
+        assertEquals("cards back on their poster", emptyList<Card>(), cardsOnTheirPoster())
     }
 
     private fun injectedDecoderError() = ExoPlaybackException.createForRenderer(

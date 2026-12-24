@@ -16,7 +16,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.theoriacodex.app.appshell.AppShellViewModel
-import com.theoriacodex.app.imagelookup.IncomingImages
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -63,7 +62,7 @@ class SharedPayloadSavedStateDeviceTest {
         instrumentation.runOnMainSync { open.forEach(Activity::finish) }
         await("MainActivity finishes") { open.isEmpty() }
         application.unregisterActivityLifecycleCallbacks(callbacks)
-        IncomingImages.drop()
+        LatestDelivery.waiting.value?.let(LatestDelivery::take)
     }
 
     @Test
@@ -108,7 +107,7 @@ class SharedPayloadSavedStateDeviceTest {
         instrumentation.runOnMainSync {
             val activity = open.single()
             val intent = activity.intent
-            done = intent.action == Intent.ACTION_SEND && !intent.hasExtra(Intent.EXTRA_TEXT) &&
+            done = intent.action == Intent.ACTION_SEND && !intent.hasExtra(Intent.EXTRA_TEXT) && LatestDelivery.waiting.value == null &&
                 ViewModelProvider(activity)[AppShellViewModel::class.java].state.value.pendingIncomingUri == null
         }
         return done

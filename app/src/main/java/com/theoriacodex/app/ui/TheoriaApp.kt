@@ -3,7 +3,6 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.imagelookup.ImageLookupHost
 import com.theoriacodex.data.repository.unitNewCount
-import android.net.Uri
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -104,12 +103,10 @@ internal fun TheoriaAppContent(
     appContainer: TheoriaAppContainer,
     viewerSessionOwner: ViewerSessionRetentionViewModel,
     appShellOwner: AppShellViewModel,
-    incomingUri: Uri? = null,
-    onIncomingUriConsumed: (Uri) -> Unit = {},
 ) {
     val undo = viewModel(key = "undo-slot") { UndoSlotOwner() }.slot
     ProvideUndoSlot(undo) {
-        TheoriaAppShellContent(appContainer, viewerSessionOwner, appShellOwner, incomingUri, onIncomingUriConsumed)
+        TheoriaAppShellContent(appContainer, viewerSessionOwner, appShellOwner)
     }
 }
 
@@ -147,8 +144,6 @@ private fun TheoriaAppShellContent(
     appContainer: TheoriaAppContainer,
     viewerSessionOwner: ViewerSessionRetentionViewModel,
     appShellOwner: AppShellViewModel,
-    incomingUri: Uri?,
-    onIncomingUriConsumed: (Uri) -> Unit,
 ) {
     val shell = rememberTheoriaShell(appContainer, viewerSessionOwner, appShellOwner)
     ShellOwnerHosts(shell)
@@ -164,7 +159,7 @@ private fun TheoriaAppShellContent(
         }
     }
     ShellStartupEffects(shell)
-    ShellIncomingUriEffects(shell, appShellState, incomingUri, onIncomingUriConsumed)
+    ShellIncomingUriEffects(shell, appShellState)
     val screen = shell.backStack.current.screen
     (shell.appContext as? TheoriaApplication)?.let { app ->
         if (screen == AppScreen.Viewer) DisposableEffect(app) {

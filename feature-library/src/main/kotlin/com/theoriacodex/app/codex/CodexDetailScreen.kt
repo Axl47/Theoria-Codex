@@ -2,6 +2,7 @@ package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.ui.components.FeedGrid
 import com.theoriacodex.app.ui.components.SeenPostsEffect
+import com.theoriacodex.app.ui.components.SeenPostsReport
 import com.theoriacodex.app.ui.components.FeedRelatedPostsShelf
 import com.theoriacodex.app.ui.components.FeedPostCard
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
@@ -148,7 +149,7 @@ fun CodexDetailScreen(
     tagSheetRequested: Boolean = false,
     onTagSheetRequestHandled: () -> Unit = {},
     liveOwner: LiveCodexFeedOwner? = null,
-    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)? = null,
+    onNewPostsSeen: SeenPostsReport? = null,
     covered: () -> Boolean = { false },
     predictedTags: StateFlow<PredictedTagIndex> = PictureTags.None.library,
     usageSorts: Boolean = true,
@@ -306,7 +307,7 @@ private fun CodexDetailBody(
     onAddPostsToAnotherCodex: (List<Post>) -> Unit,
     onRemovePosts: ((List<Post>) -> Unit)?,
     liveOwner: LiveCodexFeedOwner?,
-    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
+    onNewPostsSeen: SeenPostsReport?,
     unreadPostIds: Set<PostId>,
     copies: Map<PostId, Set<PostId>>,
     readFailed: Boolean,
@@ -344,7 +345,7 @@ private fun CodexDetailBody(
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )
         }
-        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it, codexId, copies, covered) }
+        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it, copies, covered) }
         if (liveOwner == null) {
             grid()
         } else {

@@ -1,6 +1,8 @@
 package com.theoriacodex.domain.series
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
@@ -14,6 +16,14 @@ class ChapterGapsTest {
         assertEquals(emptyList<IntRange>(), missingChapters(null, 4f))
         assertEquals(emptyList<IntRange>(), missingChapters(9f, 4f))
         assertEquals(emptyList<IntRange>(), missingChapters(1f, 20_240_101f))
+    }
+
+    @Test fun `full-width digits number a volume or a chapter like plain ones (ADR 0312)`() {
+        fun numberedByVolume(name: String) = SeriesEntry("/3", name, 3f).numberedByVolume
+        assertTrue(numberedByVolume("Vol.３"))
+        assertTrue(numberedByVolume("Ｖｏｌ．３　第１２話"))
+        assertFalse(numberedByVolume("Vol.３ 第3話"))
+        assertFalse(numberedByVolume("Vol.3 第３話"))
     }
 
     @Test fun `every named chapter lies inside the gap, is unlisted, and none is left out`() {

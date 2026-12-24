@@ -37,7 +37,7 @@ internal class FixtureSeriesSource(
 }
 
 internal fun fixtureMangaSource() = FixtureSeriesSource(
-    FixtureSeries.MANGA_SOURCE, "Fixture Manga", FixtureSeries.manga, { FixtureSeries.chapters.map { it.entry } },
+    FixtureSeries.MANGA_SOURCE, "Fixture Manga", FixtureSeries.manga, { FixtureSeries.chapters.map { it.entry } + FixtureSeries.extraChapters },
 ) { entry ->
     val chapter = FixtureSeries.chapters.first { it.address == entry.address }
     EntryMedia.Pages(List(chapter.pages) { page -> ImageRef(FixtureSeries.pageUrl(chapter, page), localPath = null, mime = "image/png") })

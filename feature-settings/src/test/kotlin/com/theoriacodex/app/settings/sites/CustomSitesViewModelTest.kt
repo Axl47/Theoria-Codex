@@ -443,7 +443,7 @@ class CustomSitesViewModelTest {
         assertNull(owner.add.linkAfterSetup)
     }
 
-    @Test fun `a shared site opens prefilled without contacting it until Check, and cannot interrupt a save (ADR 0243)`() = runTest {
+    @Test fun `a shared site opens prefilled without contacting it until Check, and waits for a save to finish (ADR 0243)`() = runTest {
         controller.onProbe = { supported() }
         val saving = CompletableDeferred<CustomSiteMutation>()
         controller.onAdd = { saving.await() }
@@ -462,11 +462,13 @@ class CustomSitesViewModelTest {
         controller.requestSetup("https://other.example", probe = false)
         runCurrent()
         assertEquals("https://safebooru.org", owner.add.address)
-        assertNull(controller.setupRequest.value)
         saving.complete(CustomSiteMutation.Success)
+        launch { controller.requestSetup("https://latest.example", probe = false) }
         runCurrent()
         assertEquals(1, controller.drafts.size)
-        assertNull(owner.state.value.form)
+        assertEquals("https://latest.example", owner.add.address)
+        assertEquals(AddStage.Address(), owner.add.stage)
+        assertNull(controller.setupRequest.value)
     }
 
     @Test fun `a shared site reaches the shown Sites page, not an older one hidden lower in the back stack (ADR 0243)`() = runTest {

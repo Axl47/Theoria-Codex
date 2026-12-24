@@ -8,7 +8,7 @@ import com.theoriacodex.app.statistics.ProfileOverallStatistics
 import com.theoriacodex.app.statistics.ProfileStatistics
 import com.theoriacodex.app.statistics.StatisticsProjection
 import com.theoriacodex.app.statistics.StatisticsSummary
-import com.theoriacodex.app.statistics.saturatingPlus
+import com.theoriacodex.data.repository.saturatingAdd
 import com.theoriacodex.app.statistics.withLiveUsage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -121,12 +121,12 @@ private data class OwnedProfileContent(
 )
 
 private fun ProfileOverallStatistics.withLiveUsage(usage: UsageDurationDelta) = copy(
-    totalForegroundMs = totalForegroundMs.saturatingPlus(usage.totalMs),
-    browsingMs = browsingMs.saturatingPlus(usage.browsingMs),
-    watchingMs = watchingMs.saturatingPlus(usage.watchingMs),
-    codexMs = codexMs.saturatingPlus(usage.codexMs),
-    readingMs = readingMs.saturatingPlus(usage.readingMs),
-    animeMs = animeMs.saturatingPlus(usage.animeMs),
+    totalForegroundMs = totalForegroundMs.saturatingAdd(usage.totalMs),
+    browsingMs = browsingMs.saturatingAdd(usage.browsingMs),
+    watchingMs = watchingMs.saturatingAdd(usage.watchingMs),
+    codexMs = codexMs.saturatingAdd(usage.codexMs),
+    readingMs = readingMs.saturatingAdd(usage.readingMs),
+    animeMs = animeMs.saturatingAdd(usage.animeMs),
 )
 
 private data class SettingsStatisticsContent(

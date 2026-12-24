@@ -565,7 +565,7 @@ internal class CellStatisticsRepository(
     }
 }
 
-internal fun Long.saturatingAdd(delta: Long): Long {
+fun Long.saturatingAdd(delta: Long): Long {
     val normalizedDelta = delta.coerceAtLeast(0L)
     return if (this > Long.MAX_VALUE - normalizedDelta) Long.MAX_VALUE else this + normalizedDelta
 }

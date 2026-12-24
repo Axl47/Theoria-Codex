@@ -48,7 +48,7 @@ On the owner's Samsung S24+ (Android 17, `com.theoriacodex.debug`, slow-host loo
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `AbandoningHttpDataSource`, `ResponseHandoff`, `RelayedTransfers`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/IdleCompletingHttpDataSource.kt`: `IdleCompletingHttpDataSourceFactory`, `IdleChunkSession`, `IDLE_CHUNK_DRAIN_DELAY_MS`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`: `BoundedLockCache`, `FEED_INITIAL_CACHE_CHUNK_BYTES`, `FEED_MAX_CACHE_CHUNK_BYTES`, `headerValue`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`: `BoundedLockCache`, `FEED_INITIAL_CACHE_CHUNK_BYTES`, `FEED_MAX_CACHE_CHUNK_BYTES`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoMediaSources.kt`: `StreamMediaSourceFactory`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `FEED_PREVIEW_TARGET_BUFFER_BYTES`, `FEED_PREVIEW_REBUFFER_MS`, `FeedPreviewLoadControl`, `onViewerStreamAcquired`, `bind`, `playbackDataSourceFactory`, `videoCacheDataSourceFactory`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/FeedPlaybackLoad.kt`: `FeedPlaybackLoad`
