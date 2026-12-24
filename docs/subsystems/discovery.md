@@ -69,7 +69,7 @@ compare and describe saved pictures.
   [0088](../adr/0088-training-tags.md)
 - Affinity inputs are built once per profile; kept posts are weighed again only when the Library or the predictions
   change, and watching a post only attaches new counts. A profile switch drops the previous profile's reads, only
-  predictions on kept posts count, and a post whose save date has not arrived waits alone.
+  predictions on kept posts count, and a liked post counts its Like row's tags as well as its stored copy's.
   [0085](../adr/0085-shared-tag-affinity-inputs.md)
 - Saved searches are shared by every profile, so one counts as a profile's interest only for tags that profile searched
   or kept. [0297](../adr/0297-saved-search-interest-needs-the-profiles-own-signal.md)

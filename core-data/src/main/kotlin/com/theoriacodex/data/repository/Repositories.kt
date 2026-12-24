@@ -45,10 +45,6 @@ interface CodexRepository {
         combine(codexIds.sorted().map { observeCodexPosts(it, CodexSortMode.NEWEST_SAVED) }) { lists ->
             lists.flatMap { it }.distinctBy(Post::id)
         }
-    fun observeLibrarySaveDates(codexIds: Set<String>): Flow<Map<PostId, Long>> = if (codexIds.isEmpty()) flowOf(emptyMap()) else
-        combine(codexIds.sorted().map(::observeCodexItems)) { lists ->
-            lists.flatMap { it }.groupBy(CodexItem::postId).mapValues { (_, items) -> items.maxOf(CodexItem::savedAtEpochMs) }
-        }
     fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = if (scope.codexIds.isEmpty()) flowOf(LibrarySnapshot.Empty) else
         combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds)) { items, posts ->
             LibrarySnapshot.of(items, emptyMap(), posts)
