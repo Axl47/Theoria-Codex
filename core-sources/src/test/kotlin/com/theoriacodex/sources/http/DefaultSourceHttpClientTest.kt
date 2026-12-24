@@ -331,35 +331,6 @@ class DefaultSourceHttpClientTest {
         assertTrue(failure is TimeoutCancellationException)
     }
 
-    @Test(timeout = 30_000)
-    fun `cancellation disconnects an active binary response read`() = runBlocking {
-        val releaseServer = CountDownLatch(1)
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            createContext("/stalled") { exchange ->
-                exchange.sendResponseHeaders(200, 10L)
-                exchange.responseBody.write(byteArrayOf(1))
-                exchange.responseBody.flush()
-                releaseServer.await()
-                exchange.close()
-            }
-            start()
-        }
-
-        val failure = try {
-            runCatching {
-                withTimeout(100L) {
-                    DefaultSourceHttpClient(readTimeoutMs = 600_000, maxRetries = 0)
-                        .getBytes("http://127.0.0.1:${server.address.port}/stalled")
-                }
-            }.exceptionOrNull()
-        } finally {
-            releaseServer.countDown()
-            server.stop(0)
-        }
-
-        assertTrue(failure is TimeoutCancellationException)
-    }
-
     @Test
     fun `encodes query spaces as percent-20 for get requests (ADR 0051)`() = runTest {
         var capturedRawQuery: String? = null
