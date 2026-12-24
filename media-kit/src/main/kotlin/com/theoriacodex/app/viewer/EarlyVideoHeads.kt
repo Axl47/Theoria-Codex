@@ -9,6 +9,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
+import com.theoriacodex.sources.http.header
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.locks.ReentrantLock
@@ -52,7 +53,7 @@ internal class InFlightVideoHead(
     val mediaProtocol: MediaProtocol? get() = transport?.mediaProtocol
     val openedConnection: Boolean get() = transport?.openedConnection != false
     val responseStatus: Int? get() = status.takeIf { it > 0 }
-    val responseContentType: String? get() = headers.headerValue("Content-Type")
+    val responseContentType: String? get() = headers.header("Content-Type")
     val responseHeaders: Map<String, List<String>> get() = headers
     val uri: Uri? get() = finalUri
     val isAdopted: Boolean get() = lock.withLock { state == State.ADOPTED }
