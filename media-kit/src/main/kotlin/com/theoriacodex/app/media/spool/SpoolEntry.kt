@@ -7,6 +7,8 @@ import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.validateOfflineMediaFile
+import com.theoriacodex.app.viewer.LONGEST_BURST_RETRY_MS
+import com.theoriacodex.sources.http.retryAfterMs
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -34,6 +36,7 @@ internal class SpoolRequest(
     val url: String,
     val headers: Map<String, String>,
     val usage: NetworkUsage.Stack = NetworkUsage.Stack.DOWNLOAD,
+    val recordsRateLimits: Boolean = true,
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest(
@@ -57,6 +60,7 @@ internal class SpoolLease internal constructor(
     private val consumer: AdmissionConsumer?,
     internal val hold: suspend () -> Unit,
     val origin: SpoolOrigin,
+    internal val recordsRateLimits: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
     init {
@@ -109,7 +113,9 @@ internal class SpoolLease internal constructor(
 internal class SpoolRestartedException : IOException("The file changed while it was read; start again from its new transfer")
 
 internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : IOException(message, cause) {
-    class Http(val code: Int) : SpoolFailure("The media host answered HTTP $code")
+    class Http(val code: Int, val headers: Map<String, List<String>> = emptyMap()) : SpoolFailure("The media host answered HTTP $code") {
+        val outlastsPause: Boolean get() = (headers.retryAfterMs(System.currentTimeMillis()) ?: 0L) > LONGEST_BURST_RETRY_MS
+    }
 
     class TooLarge(maxBytes: Long) : SpoolFailure("Media exceeds its $maxBytes-byte limit")
 
@@ -150,6 +156,8 @@ internal class SpoolEntry(
     var lastUsed = 0L
 
     private val rejectedTransfer = AtomicLong()
+
+    val recordsRateLimits: Boolean get() = leases.value.let { current -> current.isEmpty() || current.any(SpoolLease::recordsRateLimits) }
 
     val rejection: Long? get() = rejectedTransfer.get().takeIf { it > 0 }
 

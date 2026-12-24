@@ -24,7 +24,7 @@ class RateLimitInterceptor(
         if (standing) outages.ensureNotRateLimited(chain.request().url.toString())
         val response = chain.proceed(chain.request())
         val answered = response.request
-        if (response.code != HTTP_TOO_MANY_REQUESTS || answered.tag(NotRecorded::class.java) != null) return response
+        if (response.code != HTTP_TOO_MANY_REQUESTS || answered.tag(UnrecordedRateLimits::class.java) != null) return response
         val url = answered.url.toString()
         outages.recordResponse(url, response.code, response.headers.toMultimap())
         if (!standing) return response
@@ -32,14 +32,17 @@ class RateLimitInterceptor(
         throw HostUnavailableException(HostOutageTracker.hostKey(url).orEmpty(), HostOutageKind.RATE_LIMITED)
     }
 
-    private object NotRecorded
+    object UnrecordedRateLimits
 
     private object StandsDown
 
     companion object {
         private const val HTTP_TOO_MANY_REQUESTS = 429
 
-        fun Request.Builder.withoutRateLimitRecording(): Request.Builder = tag(NotRecorded::class.java, NotRecorded)
+        fun Request.Builder.withoutRateLimitRecording(): Request.Builder = tag(UnrecordedRateLimits::class.java, UnrecordedRateLimits)
+
+        fun Call.Factory.withoutRateLimitRecording(): Call.Factory =
+            Call.Factory { request -> newCall(request.newBuilder().withoutRateLimitRecording().build()) }
 
         fun Request.Builder.standingDownWhileHeld(): Request.Builder = tag(StandsDown::class.java, StandsDown)
 

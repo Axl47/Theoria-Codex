@@ -37,9 +37,9 @@ a count lookup (one request per tag on sources without a batch tag list, bounded
 keeps the counts that arrived), and
 for a post without tags one post read and possibly a tagger look. An artist that a source lists as a plain tag is
 recognised only where its count answer gives a kind: Danbooru and Gelbooru sites. `RelatedPostsLoading.within` limits
-Similar to a media kind: For You in Animated mode searches with the source's animated term where the term budget allows,
-and the shared search drops the stills either way. A Similar trail still searches every kind and hides stills on the
-phone.
+Similar to a media kind: For You in Animated mode, and a Similar trail opened from a Viewer showing only animated
+posts, search with the source's animated term where the term budget allows, and the shared search drops the stills
+either way.
 
 Because every registered source now supports Similar, its Similar chip runs the online search first even when the
 Library model is ready (Similar in Library stays on hold and in More), and a like in Search, Codex, Recents or Library
@@ -69,3 +69,4 @@ opens a related shelf on these sources too.
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `a short Similar list is topped up from the creator (ADR 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `the creator top-up skips a copy of the Similar card (ADR 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouStillsTest.kt`: `Animated only makes the shelf and the similar posts a like asks for search animated posts (ADR 0344)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/TrailSpecsTest.kt`: `Similar from a feed showing only animated posts searches animated posts (ADR 0344)`

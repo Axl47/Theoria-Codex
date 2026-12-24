@@ -484,7 +484,8 @@ private fun rememberSearchCardImageModel(
 ): ImageRequest? {
     val context = LocalContext.current
     val url = candidate?.location
-    return remember(context, url, source, decodeSize) {
+    val isRetry = progress.loads > 0
+    return remember(context, url, source, decodeSize, isRetry) {
         url?.let {
             buildFeedImageRequest(
                 context = context,
@@ -495,6 +496,7 @@ private fun rememberSearchCardImageModel(
                     candidate.activation == MediaDeliveryActivation.ANIMATION_UPGRADE
                 },
                 progressiveGif = ProgressiveGif.FEED_CARD.takeIf { isGifMediaRef(candidate.ref) },
+                isCardRetry = isRetry,
             )
         }
     }
@@ -539,9 +541,9 @@ private fun SearchCardImageUpgradeEffect(
             return@LaunchedEffect
         }
         if (upgradesToAnimation) gate.awaitStart()
-        retryingFeedCard {
+        retryingFeedCard { isRetry ->
             val errors = pendingUpgrades.map { nextIndex ->
-                tryImageUpgrade(context, plan, nextIndex, progress, decodeSize, post, upgradesToAnimation, resolution, recoverPostMedia)
+                tryImageUpgrade(context, plan, nextIndex, progress, decodeSize, post, upgradesToAnimation, resolution, recoverPostMedia, isRetry)
                     ?: return@retryingFeedCard emptyList()
             }
             errors.takeIf { upgradesToAnimation }.orEmpty()
@@ -559,11 +561,19 @@ private suspend fun tryImageUpgrade(
     upgradesToAnimation: Boolean,
     resolution: SearchCardResolution,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
+    isRetry: Boolean,
 ): Throwable? {
     val candidate = plan.candidates[nextIndex]
     val result = runCatchingPreservingCancellation {
         context.imageLoader.execute(
-            buildFeedImageRequest(context = context, url = candidate.location, sourceKey = post.id.source, decodeSize = decodeSize, progressiveGif = ProgressiveGif.FEED_CARD.takeIf { isGifMediaRef(candidate.ref) })
+            buildFeedImageRequest(
+                context = context,
+                url = candidate.location,
+                sourceKey = post.id.source,
+                decodeSize = decodeSize,
+                progressiveGif = ProgressiveGif.FEED_CARD.takeIf { isGifMediaRef(candidate.ref) },
+                isCardRetry = isRetry,
+            ),
         )
     }.getOrElse { return it }
     if (result !is ErrorResult) {
@@ -633,6 +643,7 @@ private fun SearchCardMedia(
             resolvedPlayback = videoPlayback,
             autoplayProbe = autoplayProbe,
             cardActivation = videoActivation,
+            isRetry = videoFailure.failures > 0,
             previewModel = imageModel,
             modifier = Modifier.fillMaxSize(),
             onPlaybackError = { error ->
@@ -660,9 +671,14 @@ private fun SearchCardMedia(
                 },
             )
         }
-        else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(text = "No preview", style = MaterialTheme.typography.bodySmall)
-        }
+        else -> MissingPreview()
+    }
+}
+
+@Composable
+private fun MissingPreview() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text = "No preview", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -689,7 +705,8 @@ private fun rememberCardVideoFailure(
 private class CardVideoFailure {
     var failed by mutableStateOf(false)
         private set
-    private var failures = 0
+    var failures = 0
+        private set
     private var retryDelayMs: Long? = null
 
     fun record(error: Throwable?) {

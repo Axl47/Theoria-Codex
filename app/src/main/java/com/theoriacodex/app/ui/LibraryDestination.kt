@@ -12,14 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import com.theoriacodex.app.checks.InboxButton
-import com.theoriacodex.app.checks.InboxRequests
 import com.theoriacodex.app.checks.InboxSheet
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -102,15 +97,8 @@ internal fun LibraryDestination(shell: TheoriaShell) {
 
 @Composable
 private fun SavedLibraryDestination(shell: TheoriaShell, header: LibrarySectionHeader) {
-    var inboxOpen by rememberSaveable { mutableStateOf(false) }
-    val requested by InboxRequests.requested.collectAsStateWithLifecycle()
-    LaunchedEffect(requested) {
-        if (requested) {
-            inboxOpen = true
-            InboxRequests.requested.value = false
-        }
-    }
-    if (inboxOpen) InboxSheet(shell) { inboxOpen = false }
+    val overlays = shell.overlays
+    if (overlays.showInbox) InboxSheet(shell) { overlays.showInbox = false }
     SavedCodexRoute(
         data = shell.data,
         sources = shell.sources,
@@ -122,7 +110,7 @@ private fun SavedLibraryDestination(shell: TheoriaShell, header: LibrarySectionH
         onMoreLike = shell::moreLikeCodex,
         resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
         onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
-        header = { Box(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { header { InboxButton { inboxOpen = true } } } },
+        header = { Box(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { header { InboxButton { overlays.showInbox = true } } } },
     )
 }
 

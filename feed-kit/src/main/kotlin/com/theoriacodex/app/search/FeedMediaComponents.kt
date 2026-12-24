@@ -71,6 +71,7 @@ internal fun SearchVideoPreview(
     resolvedPlayback: VideoPlaybackRequest? = null,
     autoplayProbe: FeedAutoplayProbe? = null,
     cardActivation: FeedVideoActivation? = null,
+    isRetry: Boolean = false,
     previewModel: Any? = null,
     onPlaybackError: (PlaybackException?) -> Unit = {},
     onDurationKnown: (Long) -> Unit = {},
@@ -112,6 +113,7 @@ internal fun SearchVideoPreview(
         gate = gate,
         autoplayProbe = autoplayProbe,
         leaseHandle = leaseHandle,
+        isRetry = isRetry,
         onPlaybackError = onPlaybackError,
         onDurationKnown = onDurationKnown,
     )
@@ -193,6 +195,7 @@ private fun rememberFeedPreviewPlayerState(
     gate: FeedCardGate,
     autoplayProbe: FeedAutoplayProbe?,
     leaseHandle: FeedVideoLeaseHandle,
+    isRetry: Boolean,
     onPlaybackError: (PlaybackException?) -> Unit,
     onDurationKnown: (Long) -> Unit,
 ): FeedPreviewPlayerState {
@@ -214,6 +217,7 @@ private fun rememberFeedPreviewPlayerState(
                 headers = playback.headers,
                 paced = gate.pacesPlayerStart,
                 mime = playback.mime,
+                isCardRetry = isRetry,
             )
         }
         val player = lease.player
@@ -482,6 +486,7 @@ fun buildFeedImageRequest(
     decodeSize: FeedPreviewDecodeSize,
     placeholderMemoryCacheKey: MemoryCache.Key? = null,
     progressiveGif: ProgressiveGif? = null,
+    isCardRetry: Boolean = false,
 ): ImageRequest {
     return MediaRequestFactory.imageRequest(
         context = context,
@@ -492,6 +497,7 @@ fun buildFeedImageRequest(
         targetWidthPx = decodeSize.widthPx,
         targetHeightPx = decodeSize.heightPx,
         progressiveGif = progressiveGif,
+        isCardRetry = isCardRetry,
     ).newBuilder().placeholderMemoryCacheKey(placeholderMemoryCacheKey).build()
 }
 

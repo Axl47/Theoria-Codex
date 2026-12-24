@@ -54,7 +54,8 @@ internal class MediaSpool(
         .readTimeout(stallMs, TimeUnit.MILLISECONDS)
         .addNetworkInterceptor { chain ->
             chain.proceed(chain.request()).let { response ->
-                if (response.code == HTTP_UNAVAILABLE) response.newBuilder().removeHeader(RETRY_AFTER).build() else response
+                val resentByOkHttp = response.code == HTTP_UNAVAILABLE && response.header(RETRY_AFTER)?.toIntOrNull() == 0
+                if (resentByOkHttp) response.newBuilder().removeHeader(RETRY_AFTER).build() else response
             }
         }
         .build()
@@ -324,7 +325,7 @@ internal class MediaSpool(
             starts -> SpoolOrigin.STARTED
             else -> SpoolOrigin.JOINED
         }
-        val lease = SpoolLease(entry, waiter.consumer, waiter.hold, origin, ::discard)
+        val lease = SpoolLease(entry, waiter.consumer, waiter.hold, origin, waiter.request.recordsRateLimits, ::discard)
         entry.update(SpoolState::attach)
         entry.leases.update { it + lease }
         waiter.attached.set(lease)
