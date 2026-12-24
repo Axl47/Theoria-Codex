@@ -16,6 +16,7 @@ internal data class SavedSearchDraft(val query: Query, val sourceScope: SearchSo
 internal interface SearchPersistence : AutoCloseable {
     val savedScroll: SearchScrollState?
     val savedDraft: SavedSearchDraft?
+    var inboxOpenedSearches: Set<String>
     val awaitsOpeningAction: Boolean get() = false
 
     suspend fun initialize(): SearchInitialization
@@ -50,6 +51,7 @@ internal class HomeSearchPersistence(
     private val durableScroll = coordinator.scrollPersistence(scrollDispatcher, scrollDelayMs)
 
     override val savedScroll: SearchScrollState? get() = session.savedScroll
+    override var inboxOpenedSearches: Set<String> by session::inboxOpenedSearches
     override val savedDraft: SavedSearchDraft? get() = session.savedDraft()?.let { SavedSearchDraft(it) }
 
     override suspend fun initialize(): SearchInitialization = coordinator.initializeRoute()
@@ -94,6 +96,7 @@ internal class BranchSearchPersistence(
     private val session = SearchSessionStore(savedStateHandle)
 
     override val savedScroll: SearchScrollState? get() = session.savedScroll
+    override var inboxOpenedSearches: Set<String> by session::inboxOpenedSearches
 
     override val savedDraft: SavedSearchDraft?
         get() = session.savedDraft()?.let { SavedSearchDraft(it, savedScope(DRAFT_SOURCES)) }

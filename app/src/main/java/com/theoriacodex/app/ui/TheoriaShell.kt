@@ -695,7 +695,7 @@ internal class TheoriaShell(
         openSearch(entry.search, play = true, scope = search)
     }
 
-    private fun RecentSearchEntry.replayScope(): SearchSourceScope = when (kind) {
+    fun RecentSearchEntry.replayScope(): SearchSourceScope = when (kind) {
         RecentSearchKind.MULTI_SEARCH -> SearchSourceScope.fromSources(sources)
         RecentSearchKind.SOURCE,
         RecentSearchKind.UNIFIED,

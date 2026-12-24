@@ -163,6 +163,7 @@ class SearchViewModel internal constructor(
 
             is SearchAction.ApplyHistoricalQuery -> runAfterRestoration {
                 applyHistoricalQuery(action.query, action.sourceScope, action.play)
+                action.fromInbox?.let(::rememberInboxOpened)
             }
 
             is SearchAction.PlayResults -> publishReduction(SearchStateReducer.play(mutableState.value, action))
@@ -362,6 +363,12 @@ class SearchViewModel internal constructor(
         if (play) mutableState.value = mutableState.value.let { it.copy(playRequestId = it.execution.activeRequestId) }
     }
 
+    private fun rememberInboxOpened(savedSearchId: String) {
+        val opened = mutableState.value.inboxOpenedSearches + savedSearchId
+        persistence.inboxOpenedSearches = opened
+        mutableState.value = mutableState.value.copy(inboxOpenedSearches = opened)
+    }
+
     private fun startTitleSearch(input: String) {
         liveSearch.cancel()
         draftStaged = false
@@ -530,6 +537,7 @@ class SearchViewModel internal constructor(
                     initialization.sourceScope,
                 )
                 mutableState.value = SearchStateReducer.restore(initialization, appliedHash)
+                    .copy(inboxOpenedSearches = persistence.inboxOpenedSearches)
                 val environmentChanged = latestEnvironmentSettings?.let { settings ->
                     reconcileEnvironment(settings, scheduleRetry = false)
                 } == true
