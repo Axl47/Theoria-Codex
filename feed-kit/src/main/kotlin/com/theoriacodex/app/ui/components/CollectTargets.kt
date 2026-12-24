@@ -122,22 +122,11 @@ fun <T> CollectTargets(
     LaunchedEffect(armed?.key) { if (armed != null) haptics.performHapticFeedback(TheoriaHaptics.Threshold) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
-        val columns: @Composable (Modifier, Alignment.Vertical, List<List<CollectTarget<T>>>, Modifier) -> Unit = { placement, alignment, shown, width ->
-            Row(placement, Arrangement.spacedBy(TARGET_GAP), alignment) {
-                shown.forEach { column ->
-                    Column(width, Arrangement.spacedBy(TARGET_GAP), Alignment.CenterHorizontally) {
-                        column.forEach { target -> CollectTargetBubble(target, target.key == armed?.key, state) }
-                    }
-                }
-            }
-        }
         when (layout) {
             is CollectTargetsLayout.EdgeColumn -> {
                 val fromEdge = targets.inColumns(maxHeight, targetHeight())
-                columns(
-                    Modifier.align(if (layout.atEnd) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 12.dp),
-                    Alignment.CenterVertically, if (layout.atEnd) fromEdge.asReversed() else fromEdge, Modifier,
-                )
+                val (edge, columns) = if (layout.atEnd) Alignment.CenterEnd to fromEdge.asReversed() else Alignment.CenterStart to fromEdge
+                CollectTargetColumns(columns, armed?.key, state, Modifier.align(edge).padding(horizontal = 12.dp))
             }
             is CollectTargetsLayout.EdgeRow -> {
                 val labelWidth = minOf(LABEL_WIDTH, (maxWidth - TARGET_GAP * (targets.size - 1)) / targets.size.coerceAtLeast(1))
@@ -154,7 +143,25 @@ fun <T> CollectTargets(
                 val top = WindowInsets.safeDrawing.getTop(LocalDensity.current)
                 val room = with(LocalDensity.current) { (anchor.y - top).toDp() } - RISING_GAP
                 val fromAnchor = targets.inColumns(room, targetHeight()).map { it.asReversed() }
-                columns(Modifier.risingFrom(anchor), Alignment.Bottom, fromAnchor.asReversed(), Modifier.width(LABEL_WIDTH))
+                CollectTargetColumns(fromAnchor.asReversed(), armed?.key, state, Modifier.risingFrom(anchor), Alignment.Bottom, Modifier.width(LABEL_WIDTH))
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> CollectTargetColumns(
+    columns: List<List<CollectTarget<T>>>,
+    armedKey: String?,
+    state: CollectTargetsState<T>,
+    modifier: Modifier = Modifier,
+    alignment: Alignment.Vertical = Alignment.CenterVertically,
+    columnModifier: Modifier = Modifier,
+) {
+    Row(modifier, Arrangement.spacedBy(TARGET_GAP), alignment) {
+        columns.forEach { column ->
+            Column(columnModifier, Arrangement.spacedBy(TARGET_GAP), Alignment.CenterHorizontally) {
+                column.forEach { target -> CollectTargetBubble(target, target.key == armedKey, state) }
             }
         }
     }

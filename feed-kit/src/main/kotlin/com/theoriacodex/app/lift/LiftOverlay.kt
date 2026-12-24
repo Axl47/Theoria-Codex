@@ -24,7 +24,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,6 +41,7 @@ import com.theoriacodex.app.ui.components.CollectTargets
 import com.theoriacodex.app.ui.components.CollectTargetsLayout
 import com.theoriacodex.app.ui.components.CollectTargetsState
 import com.theoriacodex.app.ui.components.rememberCollectTargetsState
+import com.theoriacodex.app.ui.components.windowIsSideways
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.ui.navigation.LocalTrailOpener
 import com.theoriacodex.app.ui.navigation.TrailOpener
@@ -164,6 +164,9 @@ private fun LiftStage(session: LiftSession, lift: LiftedPost, settling: LiftPhas
 }
 
 @Composable
+private fun Modifier.aboveCardSideways(): Modifier = zIndex(if (windowIsSideways()) 1f else 0f)
+
+@Composable
 private fun LiftTargetEdges(
     session: LiftSession,
     targets: LiftTargets,
@@ -184,9 +187,7 @@ private fun LiftTargetEdges(
         targets.quick.map { if (similarPending && it.payload == LiftAction.Similar) it.copy(visual = CollectTargetVisual.Busy) else it }
     }
     val slide = with(LocalDensity.current) { TARGET_SLIDE.toPx() }
-    val window = LocalWindowInfo.current.containerSize
-    val aboveCard = Modifier.zIndex(if (window.width > window.height) 1f else 0f)
-    Box(aboveCard.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).graphicsLayer { alpha = appear.value }) {
+    Box(Modifier.aboveCardSideways().fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).graphicsLayer { alpha = appear.value }) {
         CollectTargets(
             quick, pointer, CollectTargetsLayout.EdgeColumn(atEnd = false),
             Modifier.graphicsLayer { translationX = -slide * (1f - appear.value) }, quickState,

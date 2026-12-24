@@ -70,8 +70,7 @@ fun TheoriaBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val locals = callerLocals()
-    val window = LocalWindowInfo.current.containerSize
-    val belowStatusBar = if (window.width > window.height) Modifier.statusBarsPadding() else Modifier
+    val belowStatusBar = if (windowIsSideways()) Modifier.statusBarsPadding() else Modifier
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = belowStatusBar.then(modifier),
@@ -82,6 +81,9 @@ fun TheoriaBottomSheet(
         CompositionLocalProvider(*locals) { content() }
     }
 }
+
+@Composable
+fun windowIsSideways(): Boolean = LocalWindowInfo.current.containerSize.let { it.width > it.height }
 
 @Composable
 private fun callerLocals(): Array<ProvidedValue<*>> = arrayOf(
