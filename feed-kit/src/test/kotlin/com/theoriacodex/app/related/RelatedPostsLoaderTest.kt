@@ -1,5 +1,7 @@
 package com.theoriacodex.app.related
 
+import com.theoriacodex.app.search.NoOpTagSuggestionStore
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapter
@@ -22,12 +24,16 @@ import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class RelatedPostsLoaderTest {
+    private fun loader(adapter: SourceAdapter) = FakeRegistry(adapter).let { registry ->
+        RelatedPostsLoader(registry, TagCountCoordinator(registry, NoOpTagSuggestionStore))
+    }
+
     @Test
     fun `Pixiv candidates survive existing feed matches before the six card shelf limit`() = runTest {
         val seed = testPost(sourcePostId = "seed")
         val alreadyVisible = (0..5).map { testPost(sourcePostId = "existing-$it") }
         val fresh = (0..7).map { testPost(sourcePostId = "fresh-$it") }
-        val loader = RelatedPostsLoader(FakeRegistry(FakeRelatedAdapter(alreadyVisible + fresh)))
+        val loader = loader(FakeRelatedAdapter(alreadyVisible + fresh))
         val loading = RelatedPostsUiState.Idle.begin(seed, 0, 1)
         val loaded = loading.complete(loading.request, loader.load(seed), alreadyVisible.mapTo(mutableSetOf(), Post::id))
         assertEquals(fresh.take(6), loaded.loadedPosts)
@@ -45,7 +51,7 @@ class RelatedPostsLoaderTest {
                 cancelled.complete(Unit)
             }
         }
-        val job = launch { RelatedPostsLoader(FakeRegistry(adapter)).load(testPost(sourcePostId = "seed")) }
+        val job = launch { loader(adapter).load(testPost(sourcePostId = "seed")) }
         assertSame(Dispatchers.Default, started.await())
         job.cancel()
         cancelled.await()
@@ -63,7 +69,7 @@ class RelatedPostsLoaderTest {
             repeat(40) { index -> add(testPost(sourcePostId = "item-$index")) }
         }
         val adapter = FakeRelatedAdapter(candidates)
-        val loader = RelatedPostsLoader(FakeRegistry(adapter))
+        val loader = loader(adapter)
 
         val posts = loader.load(seed)
 

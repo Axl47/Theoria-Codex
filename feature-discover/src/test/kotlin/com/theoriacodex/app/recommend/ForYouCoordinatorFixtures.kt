@@ -1,6 +1,7 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.search.NoOpTagSuggestionStore
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.data.repository.InMemoryLikesRepository
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
@@ -24,6 +25,7 @@ internal fun testForYouCoordinator(
     tagAffinity = { profile ->
         tagAffinity.copy(liked = likesRepository.observeLikes(profile).first().map { LikedTagDocument(it.postId.source, it.tags) })
     },
+    tagCounts = TagCountCoordinator(registry, tagSuggestionStore),
     tagSuggestionStore = tagSuggestionStore,
     computationDispatcher = Dispatchers.Unconfined,
     random = { null },

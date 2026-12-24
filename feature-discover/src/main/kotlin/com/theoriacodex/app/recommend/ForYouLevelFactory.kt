@@ -1,5 +1,6 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.app.triage.HideRules
 import com.theoriacodex.app.triage.TriageDecisionEvent
 import com.theoriacodex.app.triage.TriageDeck
 import com.theoriacodex.app.triage.TriageFeed
@@ -9,7 +10,6 @@ import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
-import com.theoriacodex.domain.model.SourceKey
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +24,7 @@ import kotlinx.coroutines.job
 
 internal class ForYouLevelFactory(
     private val wiring: ForYouDeckWiring,
-    private val hiddenTokens: StateFlow<Map<SourceKey, Set<String>>>,
+    private val hideRules: StateFlow<HideRules>,
     private val parent: CoroutineContext,
     private val onResolved: () -> Unit,
 ) {
@@ -43,13 +43,13 @@ internal class ForYouLevelFactory(
         val fuller = combine(source.snapshots, resolved) { snapshot, fuller ->
             if (fuller.isEmpty()) snapshot else snapshot.copy(posts = snapshot.posts.map { fuller[it.id] ?: it })
         }
-        val feed = combine(fuller, hiddenTokens, wiring.pictures.library) { snapshot, hidden, _ ->
+        val feed = combine(fuller, hideRules, wiring.pictures.library) { snapshot, hidden, _ ->
             snapshot.copy(posts = snapshot.posts.filterNot { it.hiddenBy(hidden, wiring.pictures) })
         }.stateIn(scope, SharingStarted.Eagerly, LOADING_FEED)
-        val shared = paging(feed, source)
+        val shared = paging(feed, source, fork)
         val deck = TriageDeck(
-            scope, paging(fuller, source), wiring.actions, wiring.quickSave, query, fromForYou = true, wiring.writeScope,
-            pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hiddenTokens, pictures = wiring.pictures, lead = lead,
+            scope, paging(fuller, source, fork), wiring.actions, wiring.quickSave, query, fromForYou = true, wiring.writeScope,
+            pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hideRules, pictures = wiring.pictures, lead = lead,
         )
         return ForYouLevel(id, label, fork, query, deck, feed, shared, scope, { resolved.value }) { post ->
             resolved.update { it + (post.id to post) }
@@ -57,8 +57,9 @@ internal class ForYouLevelFactory(
         }
     }
 
-    private fun paging(snapshots: Flow<TriageFeedSnapshot>, source: TriageFeed) = object : TriageFeed {
+    private fun paging(snapshots: Flow<TriageFeedSnapshot>, source: TriageFeed, fork: TrailRequest?) = object : TriageFeed {
         override val snapshots = snapshots
+        override val ofCreator = fork is TrailRequest.Creator
         override fun loadNextPage() = source.loadNextPage()
         override fun retryPage() = source.retryPage()
     }

@@ -40,6 +40,7 @@ fun testSearchCoordinator(
         uiRestoreRepository = uiRestoreRepository,
         recentsRepository = recentsRepository,
         statisticsRepository = statisticsRepository,
+        tagCounts = TagCountCoordinator(registry, tagSuggestionStore, clock, computationDispatcher),
         tagSuggestionStore = tagSuggestionStore,
         firstPageStore = firstPageStore,
         clock = clock,

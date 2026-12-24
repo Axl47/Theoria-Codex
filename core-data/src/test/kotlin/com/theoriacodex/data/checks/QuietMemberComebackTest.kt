@@ -5,6 +5,7 @@ import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.followMembers
 import com.theoriacodex.data.repository.linkCreators
@@ -49,7 +50,7 @@ class QuietMemberComebackTest {
                 at,
                 live = { units() },
                 post = { units -> posted += units; units.mapTo(HashSet()) { it.id } },
-                consume = { follows.markAnnounced(settings.observeSettings().first().followedCreators.associate { it.membershipId to it.unannouncedPostIds.toSet() }) },
+                consume = { follows.markAnnounced(settings.observeSettings().first().followedCreators.associate { it.membershipId to it.marks.unannouncedPostIds.toSet() }) },
             )
             return posted
         }
@@ -110,14 +111,14 @@ class QuietMemberComebackTest {
         assertTrue(later.units().single().comeback)
     }
 
-    private suspend fun Fixture.baselines() = settings.observeSettings().first().followedCreators.associate { it.membershipId to it.baselineAtEpochMs }
+    private suspend fun Fixture.baselines() = settings.observeSettings().first().followedCreators.associate { it.membershipId to it.marks.baselineAtEpochMs }
 
     @Test fun `a linked quiet member from before the update, in a Skipped group, notifies as a comeback on its first post after sixty days of its stored check (ADR 0250, 0251)`() = runTest {
         val f = Fixture()
         f.follows.followMembers(listOf(loud))
         f.settings.updateSettings {
             it.copy(
-                followedCreators = it.followedCreators + FollowedCreator(quiet, "m", listOf("q0"), listOf("q0"), checkedAtEpochMs = day),
+                followedCreators = it.followedCreators + FollowedCreator(quiet, "m", NewPostMarks(listOf("q0"), listOf("q0"), day)),
                 creatorAliases = listOf(listOf(loud, quiet)),
             )
         }
@@ -140,7 +141,7 @@ class QuietMemberComebackTest {
 
     @Test fun `the first check of an ordinary follow from before the update notifies nothing falsely and later additions count from it (ADR 0250)`() = runTest {
         val f = Fixture()
-        f.settings.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(quiet, "m", listOf("q0"), listOf("q0"), checkedAtEpochMs = 99 * day))) }
+        f.settings.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(quiet, "m", NewPostMarks(listOf("q0"), listOf("q0"), 99 * day)))) }
         f.alerts.sync(f.units(), 0L)
 
         f.check(100 * day, mapOf(quiet to listOf(post(quiet.source, "q0"))))

@@ -218,7 +218,7 @@ private fun BoxScope.ViewerEpisodeCenterOverlay(
     ) {
         ViewerEpisodeCenterControls(
             isPlaying = frame.uiState.controls.playback.playing,
-            hideCenterPlayback = !frame.uiState.controls.playback.available || screen.activeTracks.loading || frame.uiState.mediaError != null,
+            hideCenterPlayback = !frame.uiState.playbackAvailable || screen.activeTracks.loading || frame.uiState.mediaError != null,
             onTogglePlayback = { controls.markInteraction(); onAction(ViewerAction.TogglePlayback) },
             onPrevious = previousPostOpener(navigation.currentIndex, frame, swipe, config)?.let { prev -> { controls.markInteraction(); prev() } },
             onNext = nextPostOpener(navigation.currentIndex, frame, swipe, config)?.let { next -> { controls.markInteraction(); next() } },

@@ -95,7 +95,7 @@ class LiveShelfLaunchJourneyTest : AppJourneyFixture() {
         val now = System.currentTimeMillis()
         io {
             container.data.settingsRepository.updateSettings { current ->
-                current.copy(followedCreators = follows.map { it.copy(checkedAtEpochMs = now, attemptedAtEpochMs = now) })
+                current.copy(followedCreators = follows.map { it.copy(marks = it.marks.copy(checkedAtEpochMs = now), attemptedAtEpochMs = now) })
             }
         }
     }

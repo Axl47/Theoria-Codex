@@ -57,7 +57,7 @@ class CreatorFollowsViewModelTest {
             advanceUntilIdle()
             assertFalse(owner.refreshing.value)
             assertEquals(1, owner.errors.value.size)
-            assertEquals(1, repository.observe().first().first().newPostCount)
+            assertEquals(1, repository.observe().first().first().marks.newPostCount)
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
@@ -73,7 +73,7 @@ class CreatorFollowsViewModelTest {
                 override suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
                     settings.updateSettings { current ->
                         transform(current).also { next ->
-                            val checked = { s: AppSettings -> s.followedCreators.count { it.checkedAtEpochMs != null } }
+                            val checked = { s: AppSettings -> s.followedCreators.count { it.marks.checkedAtEpochMs != null } }
                             if (checked(next) != checked(current)) events += "write"
                         }
                     }
@@ -90,7 +90,7 @@ class CreatorFollowsViewModelTest {
             owner.refresh()
             advanceUntilIdle()
             assertEquals(listOf(25, 25, 10).flatMap { List(it) { "check" } + "write" }, events)
-            assertTrue(repository.observe().first().all { it.checkedAtEpochMs != null })
+            assertTrue(repository.observe().first().all { it.marks.checkedAtEpochMs != null })
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
@@ -153,7 +153,7 @@ class CreatorFollowsViewModelTest {
             assertTrue(owner.refreshing.value)
             advanceUntilIdle()
             assertFalse(owner.refreshing.value)
-            assertTrue(repository.observe().first().single().checkedAtEpochMs != null)
+            assertTrue(repository.observe().first().single().marks.checkedAtEpochMs != null)
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
@@ -181,10 +181,10 @@ class CreatorFollowsViewModelTest {
             assertFalse(owner.refreshing.value)
             assertTrue(owner.errors.value.isEmpty())
             val follows = repository.observe().first().associateBy { it.creator.profileId }
-            assertEquals(0L, follows.getValue("1").checkedAtEpochMs)
-            assertEquals(listOf("new-1"), follows.getValue("1").latestPostIds)
-            assertEquals(null, follows.getValue("2").checkedAtEpochMs)
-            assertEquals(emptyList<String>(), follows.getValue("2").latestPostIds)
+            assertEquals(0L, follows.getValue("1").marks.checkedAtEpochMs)
+            assertEquals(listOf("new-1"), follows.getValue("1").marks.latestPostIds)
+            assertEquals(null, follows.getValue("2").marks.checkedAtEpochMs)
+            assertEquals(emptyList<String>(), follows.getValue("2").marks.latestPostIds)
             assertEquals(listOf("1", "2", "3"), asked.sortedBy { it })
 
             owner.refreshIfStale(60 * 60 * 1000L)
