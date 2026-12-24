@@ -268,7 +268,7 @@ class VideoPlaybackInfrastructure(
         val renderers = SideLoadedSubtitleRenderersFactory(appContext)
             .setEnableDecoderFallback(true)
         return ExoPlayer.Builder(appContext, renderers)
-            .setTrackSelector(SubtitleReloadingTrackSelector(appContext))
+            .setTrackSelector(PlaybackTrackSelector(appContext))
             .setLoadControl(VideoLoadControlFactory.create(profile))
             .setUsePlatformDiagnostics(profile.usesPlatformDiagnostics)
     }

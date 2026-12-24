@@ -16,6 +16,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.ui.PlayerView
+import com.theoriacodex.app.media.MediaNetworkOwner
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
@@ -24,6 +25,7 @@ import com.theoriacodex.domain.model.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -34,6 +36,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
@@ -51,8 +54,14 @@ import org.robolectric.annotation.Config
 class ViewerEpisodeScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    class PlayerApplication : Application(), VideoPlaybackInfrastructureOwner {
+    open class PlayerApplication : Application(), VideoPlaybackInfrastructureOwner {
         override val videoPlaybackInfrastructure by lazy { VideoPlaybackInfrastructure(this) }
+    }
+
+    class MeteredPlayerApplication : PlayerApplication(), MediaNetworkOwner {
+        val metered = MutableStateFlow(false)
+        override val mediaNetworkMetered get() = metered.value
+        override val mediaNetworkMeteredChanges: Flow<Boolean> get() = metered
     }
 
     @Test fun `an episode rolls on into the next in the same player, which buffered it, without pausing or seeking, and each keeps its own progress (ADR 0228)`() {
@@ -82,6 +91,52 @@ class ViewerEpisodeScreenTest {
         assertTrue(first.player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
         assertTrue(progress.toString(), ("one" to ViewerPlaybackProgress(2_000, 2_000)) in progress)
         assertTrue(progress.toString(), progress.filter { it.first == "one" }.all { it.second.durationMs == 2_000L })
+    }
+
+    @Test fun `an episode with a chosen subtitle and audio language rolls on into the next with them, without pausing or seeking (ADR 0228, 0343)`() {
+        val episodes = listOf(dubbed("one", seconds = 2), dubbed("two", seconds = 3))
+        val owner = testViewerOwner()
+        val first = PlayerHistory(idleViewerPlayer())
+        owner.replaceSession(session("dubbed", episodes).copy(series = ViewerSeries.Watching()))
+        owner.onAction(ViewerAction.ChooseSubtitle(PlaybackTrackChoice.Subtitle.Labelled("Signs")))
+        owner.onAction(ViewerAction.ChooseAudio("English"))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
+        }
+
+        compose.waitUntilSettled(10_000) {
+            owner.state.value.currentPageIndex == 1 && "two.wav" in first.played &&
+                player()?.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav")
+        }
+
+        assertEquals(emptyList<String>(), first.stops - "paused at the end of two.wav")
+        assertSame(first.player, player())
+        val tracks = first.player.playbackTracks()
+        assertEquals("Signs", tracks.subtitles.single { it.selected }.label)
+        assertEquals("English", tracks.audio.single { it.selected }.label)
+    }
+
+    @Config(application = MeteredPlayerApplication::class)
+    @Test fun `a switch to a metered network while an episode plays still hands the next one over in the same player (ADR 0228)`() {
+        val episodes = listOf(episode("one", seconds = 3), episode("two", seconds = 2))
+        val owner = testViewerOwner()
+        val first = PlayerHistory(idleViewerPlayer())
+        owner.replaceSession(session("roaming", episodes).copy(series = ViewerSeries.Watching()))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
+        }
+        compose.waitUntilSettled(10_000) { "one.wav" in first.played && first.mostItems == 2 }
+
+        compose.runOnUiThread { (compose.activity.application as MeteredPlayerApplication).metered.value = true }
+        compose.waitUntilSettled(10_000) {
+            owner.state.value.currentPageIndex == 1 && player()?.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav")
+        }
+
+        assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
+        assertFalse("the next page started the player over instead of taking it on", first.startedOver)
+        assertSame(first.player, player())
     }
 
     @Test fun `an episode set to play once stops at its end and never plays the next (ADR 0228)`() {
@@ -226,6 +281,17 @@ class ViewerEpisodeScreenTest {
 
     private fun episode(name: String, seconds: Int): Post =
         post(name, SourceKey.HITOMI, listOf(ImageRef(url = null, localPath = null, mime = null, streams = listOf(MediaStream(wav(name, seconds).absolutePath, "Server A")))))
+
+    private fun dubbed(name: String, seconds: Int): Post {
+        val subtitles = File(compose.activity.cacheDir, "$name.vtt").apply { writeText("WEBVTT\n\n00:00.000 --> 00:05.000\n$name\n") }.absolutePath
+        val stream = MediaStream(
+            wav(name, seconds).absolutePath,
+            "Server A",
+            subtitles = listOf(MediaTrack(subtitles, "English"), MediaTrack(subtitles, "Signs")),
+            audioTracks = listOf(MediaTrack(wav("$name-ja", seconds).absolutePath, "Japanese"), MediaTrack(wav("$name-en", seconds).absolutePath, "English")),
+        )
+        return post(name, SourceKey.HITOMI, listOf(ImageRef(url = null, localPath = null, mime = null, streams = listOf(stream))))
+    }
 
     private fun wav(name: String, seconds: Int) = File(compose.activity.cacheDir, "$name.wav").apply { writeBytes(silence(seconds)) }
 }

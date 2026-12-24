@@ -6,8 +6,12 @@ import android.app.Application
 import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
 import androidx.media3.exoplayer.source.LoadEventInfo
@@ -16,6 +20,7 @@ import com.theoriacodex.domain.model.MediaTrack
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
+import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +47,10 @@ class ViewerEpisodeHandoffTest {
             "/16khz.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
             "/one-ja.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
             "/two-ja.wav" to FixtureRoute.Body(silence()),
+            "/two-en.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
+            "/subtitles/one.vtt" to FixtureRoute.Body(vtt("one")),
+            "/subtitles/one-short.vtt" to FixtureRoute.Body(vtt("one", endsAt = "00:00:01.000")),
+            "/subtitles/two.vtt" to FixtureRoute.Body(vtt("two")),
         ),
     )
     private val video = VideoPlaybackInfrastructure(application)
@@ -403,6 +412,135 @@ class ViewerEpisodeHandoffTest {
         }
     }
 
+    @Test fun `a chosen subtitle or audio language, or separate audio, is on the next episode from its first moment, so it rolls on with them (ADR 0228, 0343)`() {
+        val cases = mapOf(
+            PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Labelled("Signs"), locale = Locale.US) to Shown("Signs", "Japanese"),
+            PlaybackTrackChoice(locale = Locale.US) to Shown("English", "Japanese"),
+            PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Labelled("Gone"), locale = Locale.US) to Shown("English", "Japanese"),
+            PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Off, audioLabel = "English") to Shown(null, "English"),
+        )
+        cases.forEach { (choice, expected) ->
+            val reports = rollOn(choice) { }
+            assertTrue("$choice: $reports", reports.isNotEmpty() && reports.all { it == expected })
+        }
+    }
+
+    @Test fun `whenever the choice changes around a roll-on, the next episode ends on it, and never starts on another once it was set first (ADR 0228, 0343)`() {
+        val signs = PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Labelled("Signs"), locale = Locale.US)
+        val dubbedWithout = PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Off, audioLabel = "English")
+        RollOnMoment.entries.forEach { moment ->
+            listOf(signs to dubbedWithout, dubbedWithout to signs).forEach { (first, last) ->
+                val reports = rollOn(first) { at -> if (at == moment) chooseTracks(last) }
+                val case = "$first then $last at $moment: $reports"
+                assertEquals(case, last.shown(), reports.last())
+                if (moment != RollOnMoment.ROLLED_ON) assertTrue(case, reports.all { it == last.shown() })
+            }
+        }
+    }
+
+    @Test fun `a player given back forgets its track choice before another video takes it (ADR 0343)`() {
+        val lease = pool.acquire(one, loop = false)
+        lease.player.chooseTracks(PlaybackTrackChoice(audioLabel = "English"))
+        pool.recycle(lease)
+        val other = pool.acquire(episode("/three.wav"), loop = false)
+
+        assertSame(lease.player, other.player)
+        assertNull((other.player.trackSelector as PlaybackTrackSelector).choice)
+        pool.recycle(other)
+    }
+
+    @Test fun `a rolled-on episode shows its own subtitles from its start, and a subtitle delay never holds it back (ADR 0224, 0343)`() {
+        for ((subtitles, delayMs) in listOf("one.vtt" to 0L, "one-short.vtt" to 0L, "one-short.vtt" to -1_500L, "one.vtt" to 3_000L)) {
+            val first = episode("/one.wav").copy(subtitles = listOf(MediaTrack("${server.base}/subtitles/$subtitles", "English")))
+            val second = episode("/two.wav").copy(subtitles = listOf(MediaTrack("${server.base}/subtitles/two.vtt", "English")))
+            val lease = pool.acquire(first, loop = false)
+            val player = lease.player
+            player.chooseTracks(PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Labelled("English")))
+            player.setSubtitleDelay(delayMs)
+            var startedAtMs = C.TIME_UNSET
+            val cues = mutableListOf<String>()
+            player.addListener(object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) startedAtMs = player.currentPosition
+                }
+
+                override fun onCues(cueGroup: CueGroup) {
+                    if (startedAtMs != C.TIME_UNSET) cues += cueGroup.cues.joinToString { it.text.toString() }
+                }
+            })
+            pool.queueNext(lease, second, rollsOn = true)
+            until { "/two.wav" in server.paths() && player.playbackState == Player.STATE_READY }
+            player.play()
+            until { startedAtMs != C.TIME_UNSET && player.currentPosition >= ROLL_ON_SETTLE_MS }
+
+            val case = "$subtitles, delay $delayMs ms: started at $startedAtMs ms, cues $cues"
+            assertTrue(case, startedAtMs < ROLL_ON_SETTLE_MS)
+            val onScreen = player.currentCues.cues.joinToString { it.text.toString() }
+            assertEquals(case, if (delayMs <= 0L) "two" else "", onScreen)
+            assertTrue(case, cues.none { "one" in it })
+            pool.recycle(lease)
+        }
+    }
+
+    private enum class RollOnMoment { QUEUED, BUFFERED, ROLLED_ON }
+
+    private data class Shown(val subtitle: String?, val audio: String?)
+
+    private fun PlaybackTrackChoice.shown() = Shown(
+        subtitle = when (subtitle) {
+            PlaybackTrackChoice.Subtitle.Off -> null
+            PlaybackTrackChoice.Subtitle.Labelled("Signs") -> "Signs"
+            else -> "English"
+        },
+        audio = audioLabel ?: "Japanese",
+    )
+
+    private fun Player.shown() = playbackTracks().let { tracks ->
+        Shown(tracks.subtitles.firstOrNull { it.selected }?.label, tracks.audio.firstOrNull { it.selected }?.label)
+    }
+
+    private fun rollOn(choice: PlaybackTrackChoice, at: ExoPlayer.(RollOnMoment) -> Unit): List<Shown> {
+        val first = episode("/one.wav").copy(
+            subtitles = listOf(MediaTrack("${server.base}/subtitles/en.vtt", "English")),
+            audioTracks = listOf(MediaTrack("${server.base}/one-ja.wav", "Japanese")),
+        )
+        val second = episode("/two.wav").copy(
+            subtitles = listOf(MediaTrack("${server.base}/subtitles/en.vtt", "Signs"), MediaTrack("${server.base}/subtitles/en.vtt", "English")),
+            audioTracks = listOf(MediaTrack("${server.base}/two-ja.wav", "Japanese"), MediaTrack("${server.base}/two-en.wav", "English")),
+        )
+        server.requests.clear()
+        val lease = pool.acquire(first, loop = false)
+        val player = lease.player
+        player.chooseTracks(choice)
+        val reports = mutableListOf<Shown>()
+        var onSecond = false
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                onSecond = mediaItem?.localConfiguration?.uri.toString().endsWith("/two.wav")
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                if (onSecond && !tracks.isEmpty) reports += player.shown()
+            }
+        })
+        player.at(RollOnMoment.QUEUED)
+        pool.queueNext(lease, second, rollsOn = true)
+        until { "/two.wav" in server.paths() && player.playbackState == Player.STATE_READY }
+        player.at(RollOnMoment.BUFFERED)
+        player.play()
+        until { onSecond && reports.isNotEmpty() }
+        player.at(RollOnMoment.ROLLED_ON)
+
+        pool.recycle(lease)
+        val next = pool.acquire(second, loop = false)
+        until { next.player.currentPosition >= ROLL_ON_SETTLE_MS }
+
+        assertSame(lease, next)
+        reports += next.player.shown()
+        pool.recycle(next)
+        return reports
+    }
+
     private fun episode(path: String) = VideoPlaybackRequest("${server.base}$path", STREAM_FIXTURE_HEADERS, cache = false)
 
     private fun subtitled(path: String) =
@@ -437,6 +575,10 @@ class ViewerEpisodeHandoffTest {
         }
     }
 }
+
+private const val ROLL_ON_SETTLE_MS = 500L
+
+private fun vtt(text: String, endsAt: String = "00:00:10.000") = "WEBVTT\n\n00:00:00.000 --> $endsAt\n$text\n".toByteArray()
 
 private fun silence(sampleRate: Int = 8_000): ByteArray {
     val dataBytes = 2 * sampleRate * 2

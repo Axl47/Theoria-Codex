@@ -61,18 +61,6 @@ internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(rend
             clock.subtitleUs(startPositionUs), offsetUs, mediaPeriodId)
     }
 
-    override fun replaceStream(
-        formats: Array<out Format>,
-        stream: SampleStream,
-        startPositionUs: Long,
-        offsetUs: Long,
-        mediaPeriodId: MediaSource.MediaPeriodId,
-    ) {
-        streamOffsetUs = offsetUs
-        periodId = mediaPeriodId
-        super.replaceStream(formats, stream, clock.subtitleUs(startPositionUs), offsetUs, mediaPeriodId)
-    }
-
     override fun setTimeline(timeline: Timeline) {
         this.timeline = timeline
         super.setTimeline(timeline)
@@ -94,16 +82,22 @@ internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(rend
     override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long =
         super.getDurationToProgressUs(clock.subtitleUs(positionUs), elapsedRealtimeUs)
 
+    override fun isCurrentStreamFinal(): Boolean = true
+
+    override fun hasReadStreamToEnd(): Boolean = super.hasReadStreamToEnd() || playbackPassedStreamEnd(TEXT_READ_AHEAD_US)
+
     override fun isEnded(): Boolean = super.isEnded() || playbackPassedStreamEnd()
 
-    private fun playbackPassedStreamEnd(): Boolean {
+    private fun playbackPassedStreamEnd(marginUs: Long = 0L): Boolean {
         val id = periodId ?: return false
         val index = timeline.getIndexOfPeriod(id.periodUid)
         if (index == C.INDEX_UNSET || playbackPositionUs == C.TIME_UNSET) return false
         val durationUs = timeline.getPeriod(index, period).durationUs
-        return durationUs != C.TIME_UNSET && playbackPositionUs - streamOffsetUs >= durationUs
+        return durationUs != C.TIME_UNSET && playbackPositionUs - streamOffsetUs >= durationUs - marginUs
     }
 }
+
+private const val TEXT_READ_AHEAD_US = 1_000_000L
 
 internal fun ExoPlayer.delayedTextRenderer(): DelayedTextRenderer? =
     (0 until rendererCount).map(::getRenderer).filterIsInstance<DelayedTextRenderer>().firstOrNull()
@@ -114,11 +108,11 @@ fun ExoPlayer.setSubtitleDelay(delayMs: Long) {
     renderer.requestedDelayMs = delayMs
     createMessage(renderer).setType(MSG_SET_SUBTITLE_DELAY).setPayload(Util.msToUs(delayMs)).send()
     val loaded = playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING
-    val selector = trackSelector as? SubtitleReloadingTrackSelector ?: return
+    val selector = trackSelector as? PlaybackTrackSelector ?: return
     if (loaded && currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT)) createMessage { _, _ -> selector.reloadText() }.setLooper(playbackLooper).send()
 }
 
-internal class SubtitleReloadingTrackSelector private constructor(
+internal open class SubtitleReloadingTrackSelector private constructor(
     context: Context,
     private val selections: TextReloadingSelectionFactory,
 ) : DefaultTrackSelector(context, selections) {
