@@ -27,6 +27,7 @@
 - GIFs larger than 8 megapixels, up to 12, now have a timeline and can be sought in the Viewer.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 
+- An error while opening a chapter or episode shows a short message, and the app keeps working. Before, the app froze and even Back did nothing until you closed it.
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
 - Posts you add to a Codex kept offline are saved offline too, even when every earlier post in it failed. Before, they were skipped until one had been saved.
 ### Added
