@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- When filters hide the first posts of a search, opening the app shows the newest posts at the top. They used to go below the old ones as if you had scrolled.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
