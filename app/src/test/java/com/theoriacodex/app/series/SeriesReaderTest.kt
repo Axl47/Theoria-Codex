@@ -183,6 +183,19 @@ class SeriesReaderTest {
         choices.close()
     }
 
+    @Test fun `a listing that mixes volumes with chapters claims no gap beside a volume (ADR 0312)`() = runTest {
+        val names = listOf("Vol.1" to 1f, "Volume 2 - Extras 5" to 2f, "Vol. 3 Ch. 20" to 20f, "Ch. 21" to 21f, "Ch. 23 (Vol. 4)" to 23f, "🔒 Volume 5" to 5f, "Ch. 40" to 40f, "Vol. 42 Cap. 42" to 42f)
+        val entries = names.mapIndexed { index, (name, number) ->
+            StoredSeriesEntry(SeriesEntry("/e$index", name, number), sourceOrder = names.size - index, firstSeenAtEpochMs = 0)
+        }
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), { error("unused") }))
+
+        val chapters = checkNotNull(reader.session(id, "/e0")).series as ViewerSeries.Reading
+
+        val gaps = names.indices.associate { names[it].first to chapters.chapters.getValue(PostId(source, "/e$it")).missingBefore }.filterValues { it.isNotEmpty() }
+        assertEquals(mapOf("Ch. 23 (Vol. 4)" to listOf(22..22), "Vol. 42 Cap. 42" to listOf(41..41)), gaps)
+    }
+
     @Test fun `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`() = runTest {
         fun chapter(number: Int, order: Int, group: String = "a") = StoredSeriesEntry(
             SeriesEntry("/c$number$group", "Ch. $number", number = number.toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0,
