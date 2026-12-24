@@ -11,6 +11,10 @@
 - While chapters or episodes are queued for download, a ring beside the Series tab's Settings button fills as they finish. Tap it for Downloads, which lists the whole queue across series in the order it will download, and lets you cancel one or all.
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
+### Fixed
+
+- After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
