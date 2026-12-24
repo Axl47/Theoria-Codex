@@ -28,6 +28,7 @@ import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postStillImageCandidate
+import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
@@ -463,8 +464,7 @@ internal class DefaultTheoriaAppContainer(
         selectMedia = offlineAcquisition::selectMedia,
         acquire = offlineAcquisition::acquire,
         pendingStore = OfflinePendingJobStore(File(storageDirectory, "offline_jobs.json")),
-        ownerExists = { owner -> owner == com.theoriacodex.app.media.AUTOMATIC_OFFLINE_OWNER ||
-            owner.startsWith("codex:") && contentRepository.observeCodex(owner.removePrefix("codex:")).first() != null },
+        stillWanted = contentRepository::stillWantedOffline,
         awaitSources = sourceReadiness::await,
     )
     private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
