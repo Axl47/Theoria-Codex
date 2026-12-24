@@ -134,6 +134,7 @@ import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.sources.RealAdapterRegistry
 import com.theoriacodex.sources.custom.CustomSiteHttpClient
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitRetry
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.stillPreview
@@ -692,6 +693,7 @@ internal class DefaultTheoriaAppContainer(
         cookieBridge = cookieBridge,
         builtInAgents = builtInAgents,
         clearsChallenge = { url, userAgent -> siteHealthCheck.clearsChallenge(url, mapOf("User-Agent" to userAgent)) },
+        retryRateLimit = RateLimitRetry(hostOutages, httpClients.sources)::retry,
         runBuiltInSearch = { source ->
             sourceRegistry.adapterFor(source)?.let { adapter ->
                 adapter.search(Query.newest(adapter.sourceKey), null)
