@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.
+- The app asks to send notifications once if you follow or saved something before it could, and no longer asks while Check for updates is off.
+
 ### Fixed
 
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
