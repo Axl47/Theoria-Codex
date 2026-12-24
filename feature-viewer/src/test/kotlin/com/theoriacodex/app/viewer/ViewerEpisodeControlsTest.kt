@@ -338,7 +338,7 @@ class ViewerEpisodeControlsTest {
                     }
                     ViewerEpisodeControls(
                         playbackRate = closestViewerPlaybackRate(state.value.controls.playback.playbackRate),
-                        speedEnabled = state.value.controls.playback.available,
+                        speedEnabled = state.value.playbackAvailable,
                         rotationOffer = null,
                         showFillToggle = false,
                         fillScreen = state.value.controls.fillScreen,

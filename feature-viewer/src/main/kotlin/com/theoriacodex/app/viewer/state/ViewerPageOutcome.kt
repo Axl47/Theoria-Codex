@@ -66,7 +66,7 @@ private fun ViewerUiState.keepingLookupError(page: ViewerPageState): ViewerUiSta
 }
 
 private fun ViewerUiState.resumingAfterError(hadError: Boolean): ViewerUiState {
-    if (!hadError || !controls.playback.available || controls.playback.playing || controls.playback.pausedByUser) return this
+    if (!hadError || !playbackAvailable || controls.playback.playing || controls.playback.pausedByUser) return this
     return copy(controls = controls.copy(playback = controls.playback.copy(playing = true)))
 }
 
@@ -132,7 +132,7 @@ internal fun ViewerUiState.retryMedia(session: ViewerSessionIdentity): ViewerRed
         pages = updatedPages,
         mediaError = null,
         controls = controls.copy(
-            playback = controls.playback.copy(playing = controls.playback.available, pausedByUser = false),
+            playback = controls.playback.copy(playing = playbackAvailable, pausedByUser = false),
         ),
     ).resumeAdvance()
     if (page.resolution.status == ViewerResolutionStatus.FAILED && page.resolution.recoverable) {
