@@ -50,13 +50,18 @@ fun AppSettings.hideRules(): HideRules = HideRules(
     links = creatorAliases,
 )
 
-fun hideTargets(post: Post, affinity: TagAffinityInputs, hidden: HideRules, query: Query?, unfinished: List<Post> = emptyList()): List<HideTarget> {
+fun hideTargets(post: Post, affinity: TagAffinityInputs, hidden: HideRules, query: Query?, creatorFeed: List<Post> = emptyList()): List<HideTarget> {
     val creators = post.creditedCreators()
     val skipped = query?.let { it.includeTags + it.excludeTags }.orEmpty() + hidden.tags[post.id.source].orEmpty() +
         creators.map(CreatorProfile::displayName)
     return hideCandidates(post, affinity, skipped).map { HideTarget.Tag(post.id.source, it) } +
-        creators.filterNot(hidden::hides).map { HideTarget.Creator(it, hidden.links.membersOf(it)) }
-            .distinctBy(HideTarget.Creator::accounts).filterNot { it.madeAll(unfinished) }.take(CREATOR_CANDIDATE_LIMIT)
+        creators.filterNot { hidden.hides(it) || it.leads(query) }.map { HideTarget.Creator(it, hidden.links.membersOf(it)) }
+            .distinctBy(HideTarget.Creator::accounts).filterNot { it.madeAll(creatorFeed) }.take(CREATOR_CANDIDATE_LIMIT)
+}
+
+private fun CreatorProfile.leads(query: Query?): Boolean {
+    val asked = query?.includeTags.orEmpty().map(::normalizeMatchToken)
+    return listOfNotNull(displayName, uploadsQuery).any { normalizeMatchToken(it) in asked }
 }
 
 private fun HideTarget.Creator.madeAll(posts: List<Post>): Boolean {

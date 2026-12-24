@@ -22,6 +22,8 @@ data class TriageFeedSnapshot(
 interface TriageFeed {
     val snapshots: Flow<TriageFeedSnapshot>
 
+    val ofCreator: Boolean get() = false
+
     fun loadNextPage()
 
     fun retryPage()

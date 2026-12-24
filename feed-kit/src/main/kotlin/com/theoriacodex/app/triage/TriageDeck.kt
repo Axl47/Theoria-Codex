@@ -44,6 +44,8 @@ class TriageDeck(
 
     val removes: Boolean get() = removal != null
 
+    val ofCreator: Boolean get() = feed.ofCreator
+
     val hidden: Flow<HideRules> get() = actions.hidden
 
     private class Work(val decision: TriageDecision) {
