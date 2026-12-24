@@ -20,7 +20,7 @@ Every sheet must go through `TheoriaBottomSheet`, and every dialog through its w
 
 ## Applies to
 
-- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/Windows.kt`: `TheoriaBottomSheet`, `callerLocals`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/Windows.kt`: `TheoriaBottomSheet`, `callerLocals`, `windowIsSideways`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/CollectTargets.kt`: `CollectTargets`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/lift/LiftOverlay.kt`: `LiftTargetEdges`
 
