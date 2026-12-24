@@ -266,6 +266,21 @@ class RoomVisualSimilarityStorageTest {
         }
     }
 
+    @Test fun `only a saved post whose picture was never looked at asks for its hash, and an import asks for none (ADR 0111)`() = runTest {
+        val asked = mutableListOf<PostId>()
+        val library = RoomCodexLikesRepository(database, onSavedUnhashed = { asked += it.id })
+        val signatures = RoomVisualSignatureRepository(database)
+        val codex = library.createCodex("Saved")
+
+        library.addItems(codex.codexId, listOf(post("gallery"), post("listed").copy(pictureHash = 5L)))
+        assertEquals(listOf(id("gallery")), asked)
+
+        signatures.putHashes(mapOf(id("gallery") to null))
+        library.addItems(library.createCodex("Second").codexId, listOf(post("gallery"), post("listed")))
+        library.importCodex("import", "Imported", listOf(post("imported")))
+        assertEquals(listOf(id("gallery")), asked)
+    }
+
     @Test fun `vision rows follow their post when it is deleted (ADR 0017)`() = runTest {
         val library = RoomCodexLikesRepository(database)
         val signatures = RoomVisualSignatureRepository(database)
