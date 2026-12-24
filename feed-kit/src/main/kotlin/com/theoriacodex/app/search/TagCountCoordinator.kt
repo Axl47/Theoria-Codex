@@ -7,7 +7,9 @@ import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.sourceAutocompletePrefix
 import com.theoriacodex.domain.tags.sourceTagKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -19,13 +21,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 class TagCountCoordinator(
     private val registry: SourceAdapterRegistry,
     private val store: TagSuggestionStore,
-    private val prepareTag: (SourceKey, String) -> String,
     private val clock: () -> Long = System::currentTimeMillis,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val timeoutMs: Long = 4_000L,
 ) {
     private val sourceLocks = ConcurrentHashMap<SourceKey, Mutex>()
     private val missingUntil = LinkedHashMap<Pair<SourceKey, String>, Long>()
+    private val terms = SearchTermCountCoordinator(registry, clock, dispatcher, timeoutMs)
+
+    suspend fun fetchTerms(source: SourceKey, requested: List<SearchTerm>): Map<SearchTerm, Int?> = terms.fetch(source, requested)
 
     suspend fun fetch(source: SourceKey, tags: List<String>, withSeriesTypes: Boolean = false): Map<String, Int?> =
         withContext(dispatcher) {
@@ -34,13 +38,9 @@ class TagCountCoordinator(
             val adapter = registry.adapterFor(source) as? TagCountLookupSourceAdapter ?: return@withContext resolved
             val asksTypes = withSeriesTypes && adapter is TypedTagCountLookupSourceAdapter
             val unanswered = { tag: String -> resolved[tag] == null || asksTypes && store.namesSeries(source, tag) == null }
-            val completed = withTimeoutOrNull(timeoutMs) {
-                sourceLocks.computeIfAbsent(source) { Mutex() }.withLock {
-                    enrichCounts(source, requested, resolved, adapter, unanswered)
-                }
-                true
+            sourceLocks.computeIfAbsent(source) { Mutex() }.withLock {
+                withTimeoutOrNull(timeoutMs) { enrichCounts(source, requested, resolved, adapter, unanswered) }
             }
-            if (completed == null) markMissing(source, requested.filter(unanswered))
             resolved
         }
 
@@ -59,7 +59,7 @@ class TagCountCoordinator(
         }
         if (missing.isEmpty()) return
         runCatchingPreservingCancellation {
-            lookUp(adapter, missing.map { prepareTag(source, it) }) { counts ->
+            lookUp(adapter, missing.map { sourceAutocompletePrefix(source, it) }) { counts ->
                 val indexed = counts.mapKeys { sourceTagKey(source, it.key) }
                 if (counts.isNotEmpty()) store.put(source, counts.map { (tag, answer) ->
                     val namesSeries = answer.namesSeries ?: store.namesSeries(source, tag)
@@ -70,8 +70,7 @@ class TagCountCoordinator(
                     indexed[sourceTagKey(source, tag)]?.let { resolved[tag] = it.count }
                 }
             }
-        }
-        markMissing(source, missing.filter(unanswered))
+        }.onSuccess { markMissing(source, missing.filter(unanswered)) }
     }
 
     private suspend fun lookUp(adapter: TagCountLookupSourceAdapter, tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit) =
@@ -82,5 +81,4 @@ class TagCountCoordinator(
         tags.forEach { missingUntil[source to sourceTagKey(source, it)] = clock() + 60_000L }
         while (missingUntil.size > 2_000) missingUntil.remove(missingUntil.keys.first())
     }
-
 }

@@ -30,18 +30,14 @@ internal class SearchTermCountCoordinator(
         val requested = terms.distinct()
         val adapter = registry.adapterFor(source) as? FacetedSearchSourceAdapter
             ?: return@withContext requested.associateWith { null }
-        withTimeoutOrNull(timeoutMs) {
-            locks.computeIfAbsent(source) { Mutex() }.withLock {
+        locks.computeIfAbsent(source) { Mutex() }.withLock {
+            withTimeoutOrNull(timeoutMs) {
                 requested.mapConcurrent(concurrency = 2) { term ->
                     if (cached(source, term) == null) lookup(source, term, adapter)
                 }
             }
         }
-        requested.associateWith { term ->
-            val decision = cached(source, term)
-            if (decision == null) remember(source, term, null)
-            decision?.count
-        }
+        requested.associateWith { term -> cached(source, term)?.count }
     }
 
     private suspend fun lookup(source: SourceKey, term: SearchTerm, adapter: FacetedSearchSourceAdapter) {
@@ -52,7 +48,7 @@ internal class SearchTermCountCoordinator(
                     suggestion.facet == term.facet && suggestion.sourceNamespace == term.sourceNamespace &&
                         sourceTagsMatch(source, suggestion.text, term.value)
                 }?.count?.takeIf { it >= 0 }
-            }.getOrNull()
+            }.getOrElse { return }
         }
         remember(source, term, count)
     }

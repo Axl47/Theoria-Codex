@@ -19,6 +19,7 @@
 - Back inside a group of the source picker, such as R34 or Custom, returns to the list and keeps the sites ticked in Select several. It used to close the picker.
 - Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
 - Tags on Iwara and rule34.paheal.net no longer show a small number that looked like a post count but was only how often the tag appeared on one page.
+- When a source is slow or fails to answer, a post's tag counts load the next time you open its tags instead of staying blank for a minute.
 
 ## [2.4.0] - 2026-12-24
 

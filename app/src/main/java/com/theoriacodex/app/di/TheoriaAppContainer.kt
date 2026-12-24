@@ -42,7 +42,6 @@ import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.search.TagCountCoordinator
-import com.theoriacodex.domain.tags.sourceAutocompletePrefix
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -601,6 +600,8 @@ internal class DefaultTheoriaAppContainer(
         predicted = pictures.tagger.library,
     )
 
+    private val tagCounts = TagCountCoordinator(sourceRegistry, tagSuggestionStore)
+
     override val features = FeatureDependencies(
         search = SearchCoordinator(
             registry = sourceRegistry,
@@ -609,6 +610,7 @@ internal class DefaultTheoriaAppContainer(
             uiRestoreRepository = uiRestoreRepository,
             recentsRepository = recentsRepository,
             statisticsRepository = statisticsRepository,
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             firstPageStore = searchFirstPage,
             postResolutions = postResolutions,
@@ -620,6 +622,7 @@ internal class DefaultTheoriaAppContainer(
             tagAffinity = { profile ->
                 tagAffinity.forProfile(profile).let { if (pictures.tagger.ready.value) it else it.copy(pictures = PictureEvidence()) }
             },
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             postResolutions = postResolutions,
             fileMirrors = data.fileMirrors,
@@ -629,8 +632,8 @@ internal class DefaultTheoriaAppContainer(
         tagAffinity = tagAffinity,
         relatedPosts = RelatedPostsLoader(
             sourceRegistry,
+            tagCounts,
             data.fileMirrors,
-            TagCountCoordinator(sourceRegistry, tagSuggestionStore, ::sourceAutocompletePrefix),
             pictures.tagger,
             postResolutions,
         ),
