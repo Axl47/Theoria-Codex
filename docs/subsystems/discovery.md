@@ -98,8 +98,8 @@ compare and describe saved pictures.
 - A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; hiding or unhiding
   prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - A plan is installed only if it was computed from the current `PlanInputs`. [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- A lane snoozed for today (but not the rediscovery) is planned off until the local date changes; `laneOff` picks the dealing lanes,
-  dealt cards are never pulled, and a Mix left without awake lanes takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
+- A lane snoozed for today (but not the rediscovery) is planned off until the local date changes or Filters wakes it; `laneOff`
+  picks the dealing lanes, dealt cards are never pulled, and a Mix whose awake lanes ran dry takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
 - A post decided on any level, or a copy, is never dealt again this session, nor a liked or saved one. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - The Mix leaves out posts skipped in the last 30 days; trails still show them. [0209](../adr/0209-for-you-recent-skips.md)
 - Verdict writes run in order under one mutex, so an Undo never lands ahead of its swipe.

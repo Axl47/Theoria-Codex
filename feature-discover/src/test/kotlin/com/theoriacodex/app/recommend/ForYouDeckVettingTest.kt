@@ -65,6 +65,18 @@ class ForYouDeckVettingTest {
         assertFalse(owner.levels.value.last().feed.value.loadingMore)
     }
 
+    @Test fun `a Mix takes a fresh plan's lanes when a hidden tag catches the last picture it had (ADR 0347)`() {
+        val engine = FakeForYouEngine(listOf("a"), pages = 1, pageSize = 5)
+        val pictures = FakePictureTags(predicted = mapOf("a-0-4" to seen("x"))).apply { held = CompletableDeferred() }
+        val owner = ForYouDeckViewModel(engine, deckWiring(writeScope, pictures = pictures)).also { it.synchronize(deckEnvironment(hiding("x"))) }
+        engine.tags = listOf("a", "b")
+        pictures.release()
+
+        assertEquals(listOf("a-0-0", "a-0-1", "a-0-2", "a-0-3"), owner.ids)
+        assertEquals(listOf("a", "b"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+        assertTrue(owner.levels.value.last().feed.value.canLoadMore)
+    }
+
     @Test fun `nothing is dealt while its picture is being tagged (ADR 0135)`() {
         val pictures = FakePictureTags().apply { held = CompletableDeferred() }
         val owner = owner(pictures)

@@ -123,8 +123,8 @@ fun ForYouDeckScreen(
     }
     if (showFilters) {
         ForYouFilterSheet(
-            config, callbacks, lanes = if (onTrail) emptyList() else state.lanes, laneActions = { forYouLaneActions(it, owner) },
-            onFocusLane = owner::focusLane,
+            config, callbacks, mix = state.takeUnless { onTrail },
+            laneActions = { forYouLaneActions(it, owner) }, onFocusLane = owner::focusLane, onWakeLane = owner::wake,
             onReset = {
                 callbacks.onResetFilters()
                 owner.warmLanes()
