@@ -135,8 +135,9 @@ class FeedCardRecoveryTest {
         assertTrue("${origin.videoRequests.get()}", origin.videoRequests.get() > 10)
 
         origin.refusals = 0
-        settle(60_000L, LONG_STEP_MS)
+        val answeredAt = compose.mainClock.currentTime
         await { playerOrNull()?.playbackState == Player.STATE_READY }
+        assertTrue("${compose.mainClock.currentTime - answeredAt}", compose.mainClock.currentTime - answeredAt < 65_000L)
         assertFalse(origin.outages.isRateLimited(VIDEO))
     }
 

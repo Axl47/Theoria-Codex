@@ -23,18 +23,15 @@ class RateLimitInterceptor(
         val standing = standsDown(chain.call())
         if (standing) outages.ensureNotRateLimited(chain.request().url.toString())
         val response = chain.proceed(chain.request())
-        if (response.code != HTTP_TOO_MANY_REQUESTS) return response
         val answered = response.request
+        if (response.code != HTTP_TOO_MANY_REQUESTS || answered.tag(NotRecorded::class.java) != null) return response
         val url = answered.url.toString()
-        val headers = response.headers.toMultimap()
-        val recorded = answered.tag(NotRecorded::class.java) == null &&
-            (standing || outages.isFirstRefusal(chain.call().request().url.toString()))
-        if (recorded) outages.recordResponse(url, response.code, headers)
+        if (standing || outages.isFirstRefusal(chain.call().request().url.toString())) {
+            outages.recordResponse(url, response.code, response.headers.toMultimap())
+        }
         if (!standing) return response
         response.close()
-        throw HostUnavailableException(
-            HostOutageTracker.hostKey(url).orEmpty(), HostOutageKind.RATE_LIMITED, headers.retryAfterMs(System.currentTimeMillis()),
-        )
+        throw HostUnavailableException(HostOutageTracker.hostKey(url).orEmpty(), HostOutageKind.RATE_LIMITED)
     }
 
     private object NotRecorded

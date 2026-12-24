@@ -37,7 +37,7 @@ data class RateLimit(val untilEpochMs: Long, val coversSubdomains: Boolean)
 
 data class RefusedRequest(val url: String, val userAgent: String)
 
-class HostUnavailableException(val host: String, val kind: HostOutageKind, val retryAfterMs: Long? = null) : IOException(kind.userMessage)
+class HostUnavailableException(val host: String, val kind: HostOutageKind) : IOException(kind.userMessage)
 
 class HostOutageTracker(
     private val clock: () -> Long = System::currentTimeMillis,

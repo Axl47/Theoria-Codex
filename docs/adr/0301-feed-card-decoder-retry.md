@@ -22,8 +22,8 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
 - A visible card on its poster then asks again after 1, 2, 4 and up to 60 seconds, doubling, or later when the host
   names a time (`feedCardRetryDelayMs`). A rate limit that names no time waits 15, 30, then 60 seconds. One retry asks
   for each of the card's files again, so it waits as long as the longest of their waits. Every media path therefore
-  keeps the host's headers with its failure: `SpoolFailure.Http`, `MediaHttpException` and `HostUnavailableException`
-  carry them or the wait they name, as Coil's and Media3's errors do. It does so for errors
+  keeps the host's headers with its failure: `SpoolFailure.Http` and `MediaHttpException` carry them, as Coil's and
+  Media3's errors do. It does so for errors
   that can pass: decoder errors, network errors, 408, 429 and 5xx. A refusal such as 404, or a file that cannot be
   decoded, keeps the poster. A card off screen or behind the Viewer waits.
 - A retry never starts or prolongs a rate-limit hold ([0050](0050-source-host-outages-and-challenges.md)), which would
@@ -36,7 +36,7 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
   downloads at once, which pass in seconds, while a hold without a named time is a ten-minute guess. One request a
   minute per visible card finds out soon after the host answers.
 - Animated images and Pixiv animations follow the same rule. A Pixiv frame list is a source call, so it sends nothing
-  during a hold and has its own retry afterwards, which does not record a hold either
+  during a hold; one refused for a card holds the other frame lists only, never the source
   ([0112](0112-pixiv-ugoira-playback.md)).
 - The card owns the pending retry. It runs only while the card's playback is active, so a card behind the Viewer or
   in the background takes no decoder for it, and a recycled lease drops it.

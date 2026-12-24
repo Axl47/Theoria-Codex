@@ -589,13 +589,13 @@ class PixivUgoiraSpoolTest {
         }.build()
         val coordinator = PixivTokenCoordinator(FixedCredentialsProvider, PixivAuthApi(UnusedHttpClient))
 
-        PixivUgoiraTransport(answering, coordinator).fetchMetadata("1", SECRET_TOKEN)
+        PixivUgoiraTransport(answering, coordinator).fetchMetadata("1", SECRET_TOKEN, shown = true)
 
         assertEquals("Bearer $SECRET_TOKEN", seen.single().header("Authorization"))
     }
 
     @Test
-    fun `the frame list's first 429 holds Pixiv and ends the request, and a held host is refused before connecting (ADR 0112)`() = spoolTest {
+    fun `the tagger's first 429 for a frame list holds Pixiv and ends the request, and a held host is refused before connecting (ADR 0112)`() = spoolTest {
         val outages = HostOutageTracker()
         var sent = 0
         val answering = OkHttpClient.Builder().addInterceptor(RateLimitInterceptor(outages).beforeConnecting).addInterceptor(RateLimitInterceptor(outages)).addInterceptor { chain ->
@@ -604,7 +604,7 @@ class PixivUgoiraSpoolTest {
         }.build()
         val transport = PixivUgoiraTransport(answering, PixivTokenCoordinator(FixedCredentialsProvider, PixivAuthApi(UnusedHttpClient)))
 
-        val failures = List(2) { runCatching { transport.fetchMetadata("1", SECRET_TOKEN) }.exceptionOrNull() }
+        val failures = List(2) { runCatching { transport.fetchMetadata("1", SECRET_TOKEN, shown = false) }.exceptionOrNull() }
 
         assertTrue(failures.all { it?.isRateLimitHold == true })
         assertTrue(outages.isRateLimited("https://app-api.pixiv.net/"))
