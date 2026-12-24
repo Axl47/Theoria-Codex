@@ -118,7 +118,7 @@ internal class HostScreens(val host: NavigationTestHost) {
                 val list = rememberLazyListState()
                 lists[id] = list
                 Box(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize(), list) { items(200) { BasicText("${shown.kind} $it", Modifier.height(60.dp)) } }
+                    LazyColumn(Modifier.fillMaxSize().testTag("list-$id"), list) { items(200) { BasicText("${shown.kind} $it", Modifier.height(60.dp)) } }
                     if (shown.kind == Kind.HOME) Box(
                         Modifier.align(Alignment.TopStart).size(100.dp)
                             .codexMorph("codex", rememberCodexMorph(shared)).background(Color.Red).testTag("tile"),

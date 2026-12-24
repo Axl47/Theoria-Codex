@@ -36,7 +36,7 @@ internal fun SettingsScreenDestination(shell: TheoriaShell, entry: BackStackEntr
             diagnostics = shell.diagnosticsEntry,
             series = shell.container.series?.let { series ->
                 val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
-                SettingsSeriesEntry({ shell.openExtensions() }, alerts)
+                SettingsSeriesEntry({ shell.backStack.onTop(entry) { shell.openExtensions() } }, alerts)
             },
             statsActions = remember(shell) {
                 StatsActions(
@@ -56,7 +56,7 @@ internal fun SettingsScreenDestination(shell: TheoriaShell, entry: BackStackEntr
             appLock = { AppLockRow() },
             onClose = { shell.backStack.onTop(entry) { pop() } },
             onOpen = { page -> shell.backStack.onTop(entry) { shell.openSettings(page) } },
-            onCompareStats = shell.compareStats,
+            onCompareStats = { shell.backStack.onTop(entry) { shell.compareStats() } },
             comparedStats = compared,
         ),
     )

@@ -39,15 +39,19 @@ internal class StatsComparisons : ViewModel() {
     private var reading: Job? = null
     private var chosen: StatsShareFile? = null
 
-    fun read(askedFrom: String, read: suspend () -> StatsShareFile?) {
+    fun dropPending() {
         reading?.cancel()
         mutableAnswer.value = null
+    }
+
+    fun read(askedFrom: String, read: suspend () -> StatsShareFile?) {
+        dropPending()
         reading = viewModelScope.launch { mutableAnswer.value = Answer(askedFrom, read()) }
     }
 
-    fun open(answer: Answer, stack: AppBackStack, onUnreadable: () -> Unit, onEnter: () -> Unit) {
+    fun open(answer: Answer, place: String, stack: AppBackStack, onUnreadable: () -> Unit, onEnter: () -> Unit) {
         mutableAnswer.value = null
-        if (stack.current.id != answer.askedFrom) return
+        if (place != answer.askedFrom) return
         if (answer.file == null) return onUnreadable()
         chosen = answer.file
         onEnter()
@@ -60,13 +64,14 @@ internal class StatsComparisons : ViewModel() {
 internal class ChosenStats(val file: StatsShareFile?) : ViewModel()
 
 @Composable
-internal fun rememberStatsFilePicker(context: Context, comparisons: StatsComparisons, stack: AppBackStack): () -> Unit {
+internal fun rememberStatsFilePicker(context: Context, comparisons: StatsComparisons, place: () -> String): () -> Unit {
     var askedFrom by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) comparisons.read(askedFrom) { readStatsFile(context, uri) }
     }
     return {
-        askedFrom = stack.current.id
+        comparisons.dropPending()
+        askedFrom = place()
         picker.launch(STATS_FILE_TYPES)
     }
 }
@@ -75,7 +80,7 @@ internal fun rememberStatsFilePicker(context: Context, comparisons: StatsCompari
 internal fun StatsComparisonEffect(shell: TheoriaShell) {
     LaunchedEffect(shell) {
         shell.statsComparisons.answer.filterNotNull().collect { answer ->
-            shell.statsComparisons.open(answer, shell.backStack, { shell.toast("That isn't a Theoria stats file") }, shell::enterSettings)
+            shell.statsComparisons.open(answer, shell.navigation.place, shell.backStack, { shell.toast("That isn't a Theoria stats file") }, shell::enterSettings)
         }
     }
 }

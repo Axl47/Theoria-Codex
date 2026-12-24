@@ -42,9 +42,11 @@ The host also lets a covered screen run until the transition over it ends, so tw
   opened from. Pages of one visit (Sites with its built-in sites and form, or an unbroken run of Extensions pages)
   share the ViewModel store of the entry that started it (`visitStart`, `rememberVisitOwner`): a half-typed form, an
   Undo and a loaded list survive moving between them and end with the visit. A shared repo link starts its own visit.
-  A feature module never sees the list; its pages ask to open or close through callbacks, which count only while
-  the page is on top (`onTop`), so a second tap during a transition does nothing. Shared notices and questions show on
-  the page on top alone.
+  A feature module never sees the list; its pages ask to open or close through callbacks. Shared notices and questions
+  show on the page on top alone.
+- A screen that is not on top takes no touches (`touchedOnlyOnTop`), so a second tap during a transition does nothing.
+  Sheets and dialogs draw in windows of their own, so the callbacks of Settings, Sites and Extensions also check that
+  their page is on top (`onTop`).
 - `ScreenFrame` draws the background, the bottom inset, the Viewer's return hold and the Codex morph around every
   screen, so a new screen cannot leave any of them out.
 
@@ -71,6 +73,7 @@ The entry's lifecycle must be created on the main thread, so building or decodin
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `going back and locking in one frame still releases the closed screen (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a Viewer replaced in place shows the new post (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a covered Viewer stops at once, and Home wakes only while a gesture previews it (ADR 0350)`
+- `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a screen on its way out takes no touches (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `Home never leaves, and every closed screen not yet released is released once (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `reusing the top keeps its id and marks but is a new entry, and only the same kind is reused (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `a screen belongs to the nearest Search under it, and a trail is the unbroken run of Viewers (ADR 0350)`

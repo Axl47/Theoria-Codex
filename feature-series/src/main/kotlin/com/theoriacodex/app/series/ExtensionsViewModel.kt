@@ -119,7 +119,7 @@ class ExtensionsViewModel(
     }
 
     fun open(id: String?) {
-        mutableState.update { it.copy(openId = id, settings = null) }
+        mutableState.update { it.copy(openId = id, settings = it.settings.takeIf { _ -> id == it.openId }) }
         if (id != null) viewModelScope.launch { showSettings(id) { extensions.settings(id) } }
     }
 

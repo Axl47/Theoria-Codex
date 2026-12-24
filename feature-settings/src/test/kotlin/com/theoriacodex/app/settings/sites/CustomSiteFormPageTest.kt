@@ -1,6 +1,8 @@
 package com.theoriacodex.app.settings.sites
 
 import com.theoriacodex.app.ui.undo.DEFAULT_UNDO_DURATION
+import com.theoriacodex.app.customsites.CustomSiteMutation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -45,5 +47,21 @@ class CustomSiteFormPageTest {
         assertNotNull(owner.state.value.form)
         owner.formPageGone("second")
         assertNull(owner.state.value.form)
+    }
+
+    @Test fun `a save that finishes after its form closed leaves the site's next form alone`() = runTest {
+        controller.sites.value = listOf(site())
+        val saved = CompletableDeferred<CustomSiteMutation>()
+        controller.onUpdate = { _, _ -> saved.await() }
+        val owner = owner()
+        owner.onAction(CustomSitesAction.StartEdit("custom_safebooru_org"))
+        owner.onAction(CustomSitesAction.SetClearCredentials(true))
+        owner.onAction(CustomSitesAction.SaveEdit)
+        runCurrent()
+        owner.onAction(CustomSitesAction.CloseForm)
+        owner.onAction(CustomSitesAction.StartEdit("custom_safebooru_org"))
+        saved.complete(CustomSiteMutation.Success)
+        runCurrent()
+        assertNotNull(owner.state.value.form)
     }
 }

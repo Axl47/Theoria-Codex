@@ -63,6 +63,7 @@ class CustomSitesViewModel(
     val formOpenings: Flow<Unit> = openings.receiveAsFlow()
 
     private var formPage: String? = null
+    private var formsOpened = 0
 
     private var formJob: Job? = null
 
@@ -211,6 +212,7 @@ class CustomSitesViewModel(
         controller.setSetupHost(null)
         formJob?.cancel()
         formPage = null
+        formsOpened++
         mutableState.update { it.copy(form = form, notice = null) }
         openings.trySend(Unit)
     }
@@ -406,12 +408,13 @@ class CustomSitesViewModel(
         }
         val edit = CustomSiteEdit(credentials = credentials.value)
         updateEdit { copy(saving = true, message = null) }
+        val opened = formsOpened
         scope.launch {
             val result = runCatchingPreservingCancellation { controller.update(form.sourceId, edit) }.getOrNull()
             mutableState.update { current ->
                 val editing = current.form as? SiteForm.Edit
                 when {
-                    editing == null || editing.sourceId != form.sourceId -> current
+                    editing == null || opened != formsOpened -> current
                     result == CustomSiteMutation.Success -> current.copy(form = null)
                     else -> current.copy(
                         form = editing.copy(saving = false, message = result?.let(::mutationMessage) ?: UNEXPECTED_FAILURE_MESSAGE),

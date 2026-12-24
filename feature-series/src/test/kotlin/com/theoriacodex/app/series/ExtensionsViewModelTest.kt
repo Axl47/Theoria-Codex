@@ -271,6 +271,9 @@ class ExtensionsViewModelTest {
         val viewModel = ExtensionsViewModel(device, FakeExtensionRepos())
         viewModel.open("/a.apk")
         advanceUntilIdle()
+        viewModel.open("/a.apk")
+        assertEquals("Reopening the same page keeps its settings while they load", device.stored, viewModel.state.value.settings)
+        advanceUntilIdle()
         val committedLate = listOf(ExtensionSourceSettings("7", "Source", "en", listOf(before.copy(on = true))))
         device.beforeWrite = {
             device.stored = committedLate

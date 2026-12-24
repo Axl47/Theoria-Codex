@@ -26,6 +26,7 @@ class StatsComparisonsTest {
     private val stack by lazy { AppBackStack() }
     private val comparisons = StatsComparisons()
     private val shown = mutableListOf<String>()
+    private var tab = "search"
 
     @Before fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -33,7 +34,7 @@ class StatsComparisonsTest {
 
     @Test fun `a readable file opens Compare over the page that asked, once`() {
         stack.push(AppScreen.Settings(SettingsPage.STATS))
-        comparisons.read(stack.current.id) { file(2025) }
+        comparisons.read(place()) { file(2025) }
         open()
         assertEquals(listOf("entered"), shown)
         assertEquals(AppScreen.Settings(SettingsPage.STATS_COMPARE), stack.current.screen)
@@ -43,7 +44,7 @@ class StatsComparisonsTest {
     }
 
     @Test fun `an unreadable file says so and moves nothing`() {
-        comparisons.read(stack.current.id) { null }
+        comparisons.read(place()) { null }
         open()
         assertEquals(listOf("unreadable"), shown)
         assertEquals(AppScreen.Home, stack.current.screen)
@@ -52,7 +53,7 @@ class StatsComparisonsTest {
     @Test fun `a file read after leaving the page that asked opens nothing`() {
         stack.push(AppScreen.Settings(SettingsPage.STATS))
         val slow = CompletableDeferred<StatsShareFile?>()
-        comparisons.read(stack.current.id) { slow.await() }
+        comparisons.read(place()) { slow.await() }
         stack.pop()
         slow.complete(file(2025))
         open()
@@ -63,14 +64,33 @@ class StatsComparisonsTest {
 
     @Test fun `a newer pick replaces one still being read`() {
         val slow = CompletableDeferred<StatsShareFile?>()
-        comparisons.read(stack.current.id) { slow.await() }
-        comparisons.read(stack.current.id) { file(2026) }
+        comparisons.read(place()) { slow.await() }
+        comparisons.read(place()) { file(2026) }
         slow.complete(file(2025))
         open()
         assertEquals(file(2026), comparisons.takeChosen())
     }
 
+    @Test fun `asking again drops the file still being read, before the new one is picked`() {
+        val slow = CompletableDeferred<StatsShareFile?>()
+        comparisons.read(place()) { slow.await() }
+        comparisons.dropPending()
+        slow.complete(file(2025))
+        assertNull(comparisons.answer.value)
+    }
+
+    @Test fun `a file asked for on one Home tab opens nothing over another`() {
+        val slow = CompletableDeferred<StatsShareFile?>()
+        comparisons.read(place()) { slow.await() }
+        tab = "library"
+        slow.complete(file(2025))
+        open()
+        assertEquals(AppScreen.Home, stack.current.screen)
+    }
+
+    private fun place() = placeOf(stack.current, tab)
+
     private fun file(year: Int) = StatsShareFile(year = year)
 
-    private fun open() = comparisons.open(checkNotNull(comparisons.answer.value), stack, { shown += "unreadable" }, { shown += "entered" })
+    private fun open() = comparisons.open(checkNotNull(comparisons.answer.value), place(), stack, { shown += "unreadable" }, { shown += "entered" })
 }

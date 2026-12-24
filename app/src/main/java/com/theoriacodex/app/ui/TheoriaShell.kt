@@ -151,6 +151,8 @@ internal class HomeNavigation(
 ) {
     var homeTabRoute by homeTabRoute
 
+    val place: String get() = placeOf(backStack.current, homeTabRoute)
+
     fun showTab(destination: TopLevelDestination) {
         homeTabRoute = destination.route
         if (backStack.current.screen == AppScreen.Home) scope.launch { pagerState.scrollToRoute(destination.route) }
@@ -739,10 +741,10 @@ internal fun rememberTheoriaShell(
         if (uri != null) ShellDeliveries(appShellOwner, owners.codexImports).openPicked(uri.toString())
     }
     val statsComparisons = viewModel { StatsComparisons() }
-    val compareStats = rememberStatsFilePicker(appContext, statsComparisons, backStack)
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val likeTargets = owners.postMutations.likeTargets.collectAsStateWithLifecycle()
     val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
+    val compareStats = rememberStatsFilePicker(appContext, statsComparisons) { placeOf(backStack.current, homeTabRoute.value) }
     val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
     val routes = viewModel<RouteOwners>()
