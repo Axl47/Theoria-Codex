@@ -405,7 +405,7 @@ private fun ViewerVideoPlaceholder(poster: (@Composable () -> Unit)?, resumeFram
     when {
         poster != null -> Box(modifier.testTag(VIEWER_VIDEO_POSTER_TAG)) { poster() }
         resumeFrame != null -> ViewerResumeFrameImage(resumeFrame, fillScreen, modifier)
-        else -> Box(modifier.testTag(VIEWER_VIDEO_PLACEHOLDER_TAG))
+        else -> Box(modifier.background(Color.Black).testTag(VIEWER_VIDEO_PLACEHOLDER_TAG))
     }
 }
 

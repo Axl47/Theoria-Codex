@@ -101,7 +101,10 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
         videoShare() > PLAYING && !spinner.isDisplayed()
     }
 
-    private fun assertNoCover(how: String) = assertTrue("the episode $how shows its cover while it loads", coverShare() < SHOWN)
+    private fun assertNoCover(how: String) {
+        assertTrue("the episode $how shows its cover while it loads", coverShare() < SHOWN)
+        assertTrue("the episode $how shows its first frame stretched over the page", videoShare() < STRETCHED)
+    }
 
     private fun coverShare() = screenShare { Color.red(it) > 80 && Color.green(it) < 40 && Color.blue(it) < 40 }
 
@@ -133,5 +136,6 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
         const val SAMPLE_SIDE = 100
         const val SHOWN = 0.005f
         const val PLAYING = 0.1f
+        const val STRETCHED = 0.5f
     }
 }
