@@ -73,7 +73,7 @@ jobs:
           fi
 
   connected-tests:
-    name: Connected tests (API ${{ matrix.api-level }}, part ${{ matrix.shard }}/2)
+    name: Connected tests (API ${{ matrix.api-level }}, part ${{ matrix.shard }}/3)
     needs: recorded
     if: inputs.test_class == '' && needs.recorded.outputs.device != 'true'
     runs-on: ubuntu-latest
@@ -88,9 +88,10 @@ jobs:
         # Latest and previous stable Android releases; keep aligned with androidMinSdk.
         # Android 17 packages use the literal 37.0 coordinate in the SDK catalog.
         api-level: ["36", "37.0"]
-        # Each API level's tests are split across two runners, which roughly halves the slowest job.
-        # The total of 2 is repeated in the job name and DEVICE_TEST_SHARD below.
-        shard: [1, 2]
+        # Each API level's tests are split across three runners, so a slow runner still finishes well inside
+        # the lane's 30 minutes (ADR 0286).
+        # The total of 3 is repeated in the job name and DEVICE_TEST_SHARD below.
+        shard: [1, 2, 3]
 
     steps:
       - &checkout
@@ -148,7 +149,7 @@ jobs:
         timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env: &connected-env
-          DEVICE_TEST_SHARD: ${{ matrix.shard }}/2
+          DEVICE_TEST_SHARD: ${{ matrix.shard }}/3
         with: &connected-emulator
           api-level: ${{ matrix.api-level }}
           target: google_apis
