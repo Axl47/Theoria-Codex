@@ -84,7 +84,11 @@ class ForYouDeckViewModel(
     private var settings: AppSettings? = null
     private var inputs: MixInputs? = null
     private var hidden: List<ForYouBlacklistEntry> = emptyList()
-    private var codexSeed: CodexLaneSeed? = null
+    internal val moods = ForYouMoods(engine, ui, ::request, { messageChannel.trySend(it) }) { dealt ->
+        if (dealt) controls.softenMood(false)
+        rebuild(keepSeed = dealt)
+    }
+    private var codexSeed by moods::seed
 
     private var plannedUnder: List<ForYouBlacklistEntry> = emptyList()
 
@@ -164,7 +168,9 @@ class ForYouDeckViewModel(
         viewModelScope.launch {
             engine.codexSeeds.collect { launched ->
                 val profileId = inputs?.profileId
-                if (launched != null && launched.profileId == profileId) engine.takeCodexSeed(launched.profileId)?.let(::launchCodexLane)
+                if (launched == null || launched.profileId != profileId) return@collect
+                codexSeed = engine.takeCodexSeed(launched.profileId) ?: return@collect
+                rebuild(keepSeed = true)
             }
         }
         viewModelScope.launch {
@@ -201,6 +207,7 @@ class ForYouDeckViewModel(
                 availableSources = available, selectedSources = next.selected,
             )
         }
+        moods.offer(next)
         val previous = inputs
         inputs = next
         val launched = engine.takeCodexSeed(next.profileId)
@@ -230,11 +237,6 @@ class ForYouDeckViewModel(
         }
         if (controls.snoozed() != ui.value.snoozed) followDials()
         keepUpcoming()
-    }
-
-    private fun launchCodexLane(seed: CodexLaneSeed) {
-        codexSeed = seed
-        rebuild(keepSeed = true)
     }
 
     private fun forgetSeen() {
@@ -270,6 +272,7 @@ class ForYouDeckViewModel(
             val dials = async { controls.ready() }
             val painted = if (restoring) async { paintLastDeck(request, skips) } else null
             dials.await()
+            moods.askNewSources(request)
             val (planned, lanes) = runCatchingPreservingCancellation { settledPlan(skips, painted) }.getOrElse { error ->
                 painted?.await()
                 Diagnostics.report("for-you", "For You could not build its lanes", error)
@@ -392,7 +395,7 @@ class ForYouDeckViewModel(
         val carry = from ?: current?.takeIf { originOf(it.id) == lane.origin }
         fork(
             TrailRequest.Tag(tag, lane.lane.source, lane.lane.cursor.queriesBySource[lane.lane.source], post),
-            tag.replace('_', ' ').takeIf { lane.lane.codexId != null } ?: lane.origin.label, carry, play,
+            lane.lane.tags.joinToString(" + ") { it.replace('_', ' ') }.takeIf { lane.lane.codexId != null } ?: lane.origin.label, carry, play,
         )
     }
 
@@ -470,7 +473,7 @@ class ForYouDeckViewModel(
             val page = runCatchingPreservingCancellation { engine.loadPage(cursor, setOf(lane.lane.source)) }
             val ordered = lane.lane.tasteOrdered(
                 wiring.likeness, page.getOrNull()?.items.orEmpty().filter(::shows), mix::awaitSortLimit,
-                eligible = { !mix.passesOver(it, ::isKnown) },
+                eligible = { !mix.passesOver(it, ::isKnown) }, descriptions = wiring.descriptions,
             )
             if (this@ForYouDeckViewModel.mix !== mix) return@launch
             lane.loading = false
@@ -514,7 +517,7 @@ class ForYouDeckViewModel(
         ui.update { state ->
             val lanes = if (mix.released.isEmpty()) emptyList() else mix.lanes.map { lane ->
                 val id = lane.origin.laneId
-                ForYouLaneChoice(id, lane.origin.label, mix.steering.cooled(id), mix.softened(id))
+                ForYouLaneChoice(id, lane.origin.label, mix.steering.cooled(id), mix.softened(id), lane.lane.mood)
             }
             state.copy(lanes = lanes, failures = mix.failures())
         }
@@ -528,7 +531,7 @@ class ForYouDeckViewModel(
 
     private fun laneOff(): (ForYouLane) -> Boolean {
         val snoozed = controls.snoozed()
-        return { lane -> hidden.hidesSeed(lane.source, lane.tags) || lane.tags.matchesDial(lane.source, snoozed) }
+        return { lane -> hidden.hidesSeed(lane.source, lane.tags) || !lane.mood && lane.tags.matchesDial(lane.source, snoozed) }
     }
 
     private fun switchLanes(mix: ForYouMix) {

@@ -35,6 +35,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -567,5 +570,28 @@ class ForYouDeckScreenTest {
 
         compose.onNodeWithContentDescription("Unhide sea").performClick()
         compose.onNodeWithText("Nothing hidden").assertExists()
+    }
+
+    @Test fun `a mood is typed in Filters, kept when nothing matches, dealt, then dropped from its chip`() {
+        val seed = CodexLaneSeed(settings.activeProfileId, "mood", "rain", listOf(CodexLaneTag(DECK_SOURCE, "rain")))
+        engine.mood = { sentence, _ -> if (sentence == "rain") MoodLookup.Found(seed) else MoodLookup.NoTags }
+        val owner = render()
+        compose.onNodeWithTag(FOR_YOU_FILTERS_TAG).performClick()
+        compose.onNodeWithText("Mood").performClick()
+        compose.onNodeWithText("Animated only").assertDoesNotExist()
+
+        compose.onNodeWithTag(FOR_YOU_MOOD_FIELD_TAG).performTextInput("melancholy")
+        compose.onNodeWithTag(FOR_YOU_MOOD_FIELD_TAG).performImeAction()
+        compose.onNodeWithText("No matching tags", substring = true).assertExists()
+        compose.onNodeWithTag(FOR_YOU_MOOD_FIELD_TAG).performTextReplacement("rain")
+        compose.onNodeWithText("No matching tags", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag(FOR_YOU_MOOD_FIELD_TAG).performImeAction()
+        compose.onNodeWithTag(FOR_YOU_MOOD_FIELD_TAG).assertDoesNotExist()
+        compose.runOnIdle { assertEquals("rain", owner.state.value.mood.sentence) }
+
+        compose.onNodeWithTag(FOR_YOU_FILTERS_TAG).performClick()
+        compose.onNodeWithContentDescription("Remove mood").performClick()
+        compose.runOnIdle { assertEquals(null, owner.state.value.mood.sentence) }
+        compose.onNodeWithText("Mood").assertExists()
     }
 }

@@ -57,12 +57,16 @@ internal class ForYouLanesLoader(
         hidden: (SourceKey, List<String>) -> Boolean,
         request: ForYouFeedRequest,
     ): List<ForYouLane> {
-        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !hidden(it.source, listOf(it.tag)) }
-        val providerCounts = wanted.groupBy({ it.source }, { it.tag }).entries.toList()
-            .mapConcurrent { (source, tags) -> source to counts.fetch(source, tags) }.toMap()
-        return wanted.filter { providerCounts[it.source]?.get(it.tag) != 0 }
-            .map { lane(it.source, listOf(it.tag), request).copy(codexId = seed?.codexId, codexName = seed?.name) }
+        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !hidden(it.source, it.tags) }
+        val providerCounts = if (seed?.mood == true) emptyMap() else wanted.groupBy({ it.source }, { it.tags }).entries.toList()
+            .mapConcurrent { (source, tags) -> source to counts.fetch(source, tags.flatten()) }.toMap()
+        return wanted.filter { lane -> lane.tags.none { providerCounts[lane.source]?.get(it) == 0 } }
+            .map { it.copy(tags = it.tags.take(termBudget(it.source, request.sortMode))) }.distinct()
+            .map { lane(it.source, it.tags, request).copy(codexId = seed?.codexId, codexName = seed?.name) }
     }
+
+    private fun termBudget(source: SourceKey, sort: SortMode): Int =
+        registry.adapterFor(source)?.capabilities?.searchTermLimit?.budgetFor(sort) ?: Int.MAX_VALUE
 
     private suspend fun interestSeeds(
         sources: List<SourceKey>,

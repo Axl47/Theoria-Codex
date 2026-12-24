@@ -121,15 +121,17 @@ fun ForYouDeckScreen(
             onShowRelated = { related.controller.show(post) },
         )
     }
-    if (showFilters) {
+    if (showFilters || state.mood.editing) {
         ForYouFilterSheet(
             config, callbacks, mix = state.takeUnless { onTrail },
             laneActions = { forYouLaneActions(it, owner) }, onFocusLane = owner::focusLane, onWakeLane = owner::wake,
+            moodCallbacks = MoodCallbacks(owner.moods::deal, onEdit = { owner.moods.edit(true) }, onRemove = owner.moods::drop),
             onReset = {
                 callbacks.onResetFilters()
                 owner.warmLanes()
+                owner.moods.drop()
             },
-            onDismiss = { showFilters = false },
+            onDismiss = { showFilters = false; owner.moods.edit(false) },
         )
     }
 }
