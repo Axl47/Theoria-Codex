@@ -346,7 +346,7 @@ fun shareTagAffinityInputs(
             .map { codices -> ProfileLibraryIds.libraryScope(profileId, codices.map(Codex::codexId)) }
             .distinctUntilChanged()
             .flatMapLatest(codex::observeLibrarySnapshot)
-            .map { snapshot -> snapshot.posts to likes.observeLikes(profileId).first() }
+            .map { snapshot -> snapshot.posts to likes.observeLikes(profileId).first().filter { it.postId in snapshot.likes } }
         val kept = combine(savedTags, library, savedSearches.observeSavedSearches()) { tags, (posts, liked), searches ->
             keptTagEvidence(liked, posts.map(LibraryPost::post), tags, searches, posts.associate { it.post.id to it.lastSavedAtEpochMs })
         }.distinctUntilChanged()

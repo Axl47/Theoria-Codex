@@ -3,6 +3,7 @@ package com.theoriacodex.app.recommend
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.InMemoryLikesRepository
+import com.theoriacodex.data.repository.LibrarySnapshot
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.data.repository.InMemorySavedSearchRepository
@@ -30,6 +31,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -262,6 +265,27 @@ class SharedTagAffinityTest {
     }
 
     @Test
+    fun `a Like row read ahead of the snapshot that holds it counts only once the snapshot does (ADR 0085)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val snapshots = MutableStateFlow(LibrarySnapshot.Empty)
+        val codex = object : CodexRepository by InMemoryCodexRepository() {
+            override fun observeLibrarySnapshot(scope: LibraryScope) = snapshots
+        }
+        val newt = tagged("n", "newt")
+        val affinity = shareTagAffinityInputs(
+            backgroundScope, settings, likesOf(main to listOf(newt)), codex, InMemorySavedSearchRepository(), InMemoryStatisticsRepository(),
+            computationDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        assertEquals(emptySet<String>(), affinity.forProfile(main).keptInterest.keys)
+
+        snapshots.value = LibrarySnapshot.Empty.copy(likes = mapOf(newt.id to 0L))
+        runCurrent()
+
+        assertEquals(setOf("newt"), affinity.forProfile(main).keptInterest.keys)
+    }
+
+    @Test
     fun `watching a post does not re-weight the kept posts (ADR 0085)`() = runTest {
         val settings = InMemorySettingsRepository()
         val main = settings.observeSettings().first().activeProfileId
@@ -293,6 +317,13 @@ class SharedTagAffinityTest {
         override fun observeLikedPostIds(profileId: String) = flowOf(liked[profileId].orEmpty().mapTo(mutableSetOf(), LikedPost::postId))
     }
 
+    private fun CodexRepository.withLikes(likes: LikesRepository): CodexRepository = object : CodexRepository by this {
+        override fun observeLibrarySnapshot(scope: LibraryScope) =
+            combine(this@withLikes.observeLibrarySnapshot(scope), likes.observeLikes(scope.profileId)) { snapshot, liked ->
+                snapshot.copy(likes = liked.associate { it.postId to it.likedAtEpochMs })
+            }
+    }
+
     private fun TestScope.share(
         settings: InMemorySettingsRepository,
         codex: CodexRepository,
@@ -301,7 +332,7 @@ class SharedTagAffinityTest {
         now: Long = System.currentTimeMillis(),
         savedSearches: InMemorySavedSearchRepository = InMemorySavedSearchRepository(),
     ) = shareTagAffinityInputs(
-        backgroundScope, settings, likes, codex, savedSearches, statistics,
+        backgroundScope, settings, likes, codex.withLikes(likes), savedSearches, statistics,
         computationDispatcher = StandardTestDispatcher(testScheduler),
         clock = { now },
     )
