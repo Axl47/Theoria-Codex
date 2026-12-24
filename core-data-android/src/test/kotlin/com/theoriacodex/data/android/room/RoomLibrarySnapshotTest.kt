@@ -429,7 +429,7 @@ class RoomLibrarySnapshotTest {
                 repository.importCodex("import-$batch", "Import", List(REBUILD + 4) { repositoryTestPost("i$batch-$it") })
             },
             Edit(2, "clear likes") {
-                repository.clearLikesAndLikedMemberships(MAIN, LIKES).undo?.let { undos += { repository.restoreClearedLikes(it) } }
+                repository.clearLikesAndLikedMemberships(MAIN, LIKES)?.let { undos += { repository.restoreClearedLikes(it) } }
             },
             Edit(4, "roll back", ::rollBack),
             Edit(3, "clean a Codex", ::clean),

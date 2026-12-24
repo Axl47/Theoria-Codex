@@ -1,6 +1,5 @@
 package com.theoriacodex.app.ui
 
-import android.net.Uri
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,11 +28,7 @@ internal fun rememberTheoriaAppContainerOwner(appContext: Context): TheoriaAppCo
 }
 
 @Composable
-fun TheoriaApp(
-    incomingUri: Uri? = null,
-    onIncomingUriConsumed: (Uri) -> Unit = {},
-    onGrabbedPicture: (ByteArray) -> Unit = {},
-) {
+fun TheoriaApp(onGrabbedPicture: (ByteArray) -> Unit = {}) {
     val appContext = LocalContext.current.applicationContext
     val viewerSessionOwner = viewModel<ViewerSessionRetentionViewModel>()
     val appShellOwner = viewModel<AppShellViewModel>()
@@ -50,8 +45,6 @@ fun TheoriaApp(
                     appContainer = current.value,
                     viewerSessionOwner = viewerSessionOwner,
                     appShellOwner = appShellOwner,
-                    incomingUri = incomingUri,
-                    onIncomingUriConsumed = onIncomingUriConsumed,
                 )
             }
             is ApplicationDataState.Failed -> AppContainerStartupSurface(

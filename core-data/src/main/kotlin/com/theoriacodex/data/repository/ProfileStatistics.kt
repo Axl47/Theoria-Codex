@@ -44,8 +44,6 @@ fun computeCoverage(statistics: LifetimeStatistics): StatisticsCoverage {
         )
     return StatisticsCoverage(
         firstDatedActivity = dates.minOrNull(),
-        lastDatedActivity = dates.maxOrNull(),
-        recordedDays = dates.size,
         hasUndatedLegacyActivity = statistics.hasUndatedLegacyActivity || undatedDaily || undatedOther,
     )
 }

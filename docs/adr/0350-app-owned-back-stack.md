@@ -33,8 +33,9 @@ The host also lets a covered screen run until the transition over it ends, so tw
   The screen it began on is the one last drawn, not the one on top when the gesture is first noticed a frame later.
   Every Back handler that closes a screen asks `backFrom`, and a covered Viewer drops its own (`LocalViewerCovered`).
 - Each entry owns a `SavedStateRegistryOwner` (`EntrySavedState`), saved with the list whether or not it is drawn.
-- `CoveredLifecycle` caps a covered screen at created from the moment another screen opens over it. A screen that is
-  arriving is exempt, so the one a back gesture reveals is awake during the preview. A screen that is no longer drawn
+- `CoveredLifecycle` caps a covered Viewer, and any screen a Viewer opens over, at created from the moment the other
+  screen opens. Any other covered screen runs until the transition over it ends, so its cards keep playing while they
+  are visible. A screen that is arriving is exempt, so the one a back gesture reveals is awake during the preview. A screen that is no longer drawn
   has a destroyed lifecycle and gets a new one when it returns; what must outlive that belongs in its ViewModel.
 - Opening the screen already on top with `reuseTop` keeps its id, ViewModels and saved values and raises its
   `revision`. Only the Viewer restarts its content on a new revision.
@@ -69,10 +70,11 @@ The entry's lifecycle must be created on the main thread, so building or decodin
 
 ## Guarded by
 
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/FeedSimultaneousAutoplayJourneyTest.kt`: `cardsPlayOnWhileAnotherScreenSlidesOverThem_adr_0350`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `lock keeps every screen, its state and its scroll position (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `going back and locking in one frame still releases the closed screen (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a Viewer replaced in place shows the new post (ADR 0350)`
-- `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a covered Viewer stops at once, and Home wakes only while a gesture previews it (ADR 0350)`
+- `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a covered Viewer stops at once, and Home wakes only while a gesture previews it (ADR 0350)`, `Home plays on until the screen sliding over it has arrived, and stops at once under a Viewer (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a screen on its way out takes no touches (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `Home never leaves, and every closed screen not yet released is released once (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `reusing the top keeps its id and marks but is a new entry, and only the same kind is reused (ADR 0350)`

@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.related.testRelatedShelf
+import com.theoriacodex.app.ui.components.SeenPosts
+import com.theoriacodex.app.ui.components.SeenPostsReport
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.components.FeedMarks
@@ -44,7 +46,7 @@ class CreatorProfileSeenPostsTest {
                         cards = FeedCards(posts),
                     ),
                     newPostIds = setOf(newest, oldest),
-                    onNewPostsSeen = { seen += it },
+                    onNewPostsSeen = SeenPostsReport(SeenPosts()) { seen += it },
                     related = testRelatedShelf(),
                     marks = FeedMarks.NONE,
                     onAction = {},
@@ -70,7 +72,7 @@ class CreatorProfileSeenPostsTest {
         compose.setContent {
             MaterialTheme {
                 CreatorProfileScreen(
-                    state = feed, newPostIds = setOf(still.id, moving.id), onNewPostsSeen = { seen += it },
+                    state = feed, newPostIds = setOf(still.id, moving.id), onNewPostsSeen = SeenPostsReport(SeenPosts()) { seen += it },
                     related = testRelatedShelf(), marks = FeedMarks.NONE, fabRestoreState = restore.value, onAction = {}, onOpenUrl = {},
                 )
             }

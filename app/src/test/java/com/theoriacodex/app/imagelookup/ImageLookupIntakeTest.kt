@@ -8,6 +8,9 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.IncomingDeliveries
+import com.theoriacodex.app.IncomingDelivery
+import com.theoriacodex.app.LatestDelivery
+import com.theoriacodex.app.clearDeliveries
 import com.theoriacodex.app.quietDeliveries
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -33,18 +36,18 @@ class ImageLookupIntakeTest {
     private val stream = "content://com.example.chat/shared/7".toUri()
 
     @After
-    fun tearDown() {
-        IncomingImages.drop()
-    }
+    fun tearDown() = clearDeliveries()
 
     private val deliveries = quietDeliveries()
 
     private fun Intent.routed(): Uri? {
         deliveries.receive(this)
-        return deliveries.uri
+        return offeredLink()
     }
 
-    private fun offered() = (IncomingImages.offered.value as? ImageLookupRequest.Open)?.picture
+    private fun offeredLink() = (LatestDelivery.waiting.value as? IncomingDelivery.Link)?.uri
+
+    private fun offered() = (LatestDelivery.waiting.value as? IncomingDelivery.Picture)?.picture
 
     private fun offeredUri() = (offered() as? LookupPicture.Shared)?.uri
 
@@ -65,11 +68,11 @@ class ImageLookupIntakeTest {
 
         assertNull(intent.routed())
         assertEquals(stream, offeredUri())
-        IncomingImages.drop()
+        clearDeliveries()
         val state = Bundle().also(deliveries::save)
         val redelivered = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
         quietDeliveries().restore(state, redelivered)
-        assertNull(IncomingImages.offered.value)
+        assertNull(LatestDelivery.waiting.value)
         assertNull(redelivered.clipData)
     }
 
@@ -89,14 +92,14 @@ class ImageLookupIntakeTest {
 
     @Test
     fun `each delivery is claimed once, even when the same picture is shared again`() {
-        IncomingImages.offer(LookupPicture.Shared(stream))
-        val earlier = checkNotNull(IncomingImages.offered.value)
-        IncomingImages.offer(LookupPicture.Shared(stream))
-        val later = checkNotNull(IncomingImages.offered.value)
+        deliveries.image(LookupPicture.Shared(stream))
+        val earlier = checkNotNull(LatestDelivery.waiting.value)
+        deliveries.image(LookupPicture.Shared(stream))
+        val later = checkNotNull(LatestDelivery.waiting.value)
 
-        assertFalse(IncomingImages.take(earlier))
-        assertTrue(IncomingImages.take(later))
-        assertFalse(IncomingImages.take(later))
+        assertFalse(LatestDelivery.take(earlier))
+        assertTrue(LatestDelivery.take(later))
+        assertFalse(LatestDelivery.take(later))
     }
 
     @Test
@@ -104,7 +107,7 @@ class ImageLookupIntakeTest {
         val intent = send("image/png") { putExtra(Intent.EXTRA_TEXT, "https://example.test/post/1") }
 
         assertNull(intent.routed())
-        assertNull(IncomingImages.offered.value)
+        assertNull(LatestDelivery.waiting.value)
     }
 
     @Test
@@ -135,7 +138,7 @@ class ImageLookupIntakeTest {
 
         deliveries.image(grabbed)
 
-        assertNull(deliveries.uri)
+        assertNull(offeredLink())
         assertSame(grabbed, offered())
     }
 }

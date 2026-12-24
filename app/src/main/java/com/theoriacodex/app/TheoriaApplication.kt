@@ -160,7 +160,7 @@ class TheoriaApplication :
             private var rotating = false
 
             override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
-                if (rotating && activity is MainActivity && activity.intent?.hasIncomingPayload() != true) {
+                if (rotating && activity is MainActivity && LatestDelivery.waiting.value == null) {
                     rotating = false
                     return
                 }
