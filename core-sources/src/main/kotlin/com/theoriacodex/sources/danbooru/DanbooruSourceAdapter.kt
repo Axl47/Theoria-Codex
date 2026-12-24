@@ -2,7 +2,6 @@ package com.theoriacodex.sources.danbooru
 
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.adapter.AnimatedSearchTerm
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
 import com.theoriacodex.domain.adapter.CommentsSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
@@ -83,7 +82,6 @@ class DanbooruSourceAdapter(
     private val site: DanbooruSite,
     private val httpClient: SourceHttpClient,
     private val credentials: UserApiKeyCredentialLookup = { null },
-    private val gson: Gson = Gson(),
 ) : SourceAdapter, TypedTagCountLookupSourceAdapter, CreatorPostsSourceAdapter, CommentsSourceAdapter,
     AccountProfileSourceAdapter, FileHashLookupSourceAdapter {
     override val sourceKey: SourceKey = site.source
@@ -135,9 +133,9 @@ class DanbooruSourceAdapter(
 
     override suspend fun accountDetails(creator: CreatorProfile): AccountDetails? = sourceCall {
         val name = danbooruAccountName(creator)?.takeIf { creator.source == sourceKey } ?: return@sourceCall null
-        val user = creator.profileId?.let { id -> parseJsonObject(request("/users/$id.json"), gson, site.label) }
+        val user = creator.profileId?.let { id -> parseJsonObject(request("/users/$id.json"), site.label) }
         val favorites = request("/counts/posts.json", mapOf("tags" to danbooruFavoritesTags(name)))
-        parseDanbooruAccountDetails(user, parseDanbooruPostCount(parseJsonObject(favorites, gson, site.label)))
+        parseDanbooruAccountDetails(user, parseDanbooruPostCount(parseJsonObject(favorites, site.label)))
     }
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall {

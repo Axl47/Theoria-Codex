@@ -132,7 +132,7 @@ subprojects {
     }
 
     tasks.withType<Test>().configureEach {
-        // Newer JDKs warn before blocking what Robolectric and Gson rely on; older JDKs reject these flags.
+        // Newer JDKs warn before blocking what Robolectric relies on; older JDKs reject these flags.
         // Decided per task at execution, because a module's toolchain can differ from Gradle's own JVM.
         doFirst {
             val test = this as Test

@@ -142,7 +142,7 @@ Adding a custom site:
   that cannot be told apart get none. [0157](../adr/0157-site-cookie-bridge.md)
   [0114](../adr/0114-site-browser-checks.md)
 - Pixiv token refreshes run one at a time (`PixivTokenCoordinator`) and commit only against the session revision
-  they started from; the bearer token goes only to Pixiv's own API (`trustedPixivLink`).
+  they started from; an error page never ends the sign-in; the token goes only to Pixiv's API (`trustedPixivLink`).
   [0046](../adr/0046-pixiv-provider.md)
 - Pixiv login stores its one-shot PKCE session before the browser opens and commits the callback uncancellably.
   [0153](../adr/0153-pixiv-pkce-login.md)

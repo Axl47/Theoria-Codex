@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- Pixiv stays connected when its sign-in server answers with a block page or a broken answer. Before, that could disconnect the account.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.

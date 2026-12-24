@@ -1,13 +1,9 @@
 package com.theoriacodex.sources.common
 
 import com.theoriacodex.sources.http.isRateLimitHold
-import com.google.gson.Gson
 import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
-import com.google.gson.JsonArray
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.diagnostics.OffMainWork
@@ -38,15 +34,6 @@ internal fun originUrlOrNull(source: String?, pixivId: Long? = null): String? {
 
 private const val PIXIV_ARTWORK_URL = "https://www.pixiv.net/artworks/"
 private val PXIMG_ARTWORK_ID_REGEX = Regex("""^https?://i\d*\.pximg\.net/.*/(\d+)_(?:p\d+|ugoira)""")
-
-internal fun parseJsonObject(body: String, gson: Gson, errorLabel: String): JsonObject {
-    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
-    return runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
-        ?: throw SourceAdapterException(
-            reason = SourceFailureReason.PARSE,
-            message = "$errorLabel returned malformed JSON object",
-        )
-}
 
 internal fun parseHtml(html: String, baseUri: String = ""): Document {
     OffMainWork.note(OffMainLabel.SOURCE_PARSE)
@@ -118,53 +105,6 @@ internal fun SourceHttpResponse.matchesChallenge(
 
     return bodyMarkers.any { marker -> body.contains(marker, ignoreCase = true) }
 }
-
-internal fun JsonElement?.asStringOrNull(): String? {
-    if (this == null || isJsonNull || !isJsonPrimitive) return null
-    val primitive = asJsonPrimitive
-    if (!primitive.isString && !primitive.isNumber && !primitive.isBoolean) return null
-    return runCatching { primitive.asString }.getOrNull()
-}
-
-internal fun JsonElement?.asIntOrNull(): Int? {
-    if (this == null || isJsonNull || !isJsonPrimitive) return null
-    val primitive = asJsonPrimitive
-    return runCatching {
-        when {
-            primitive.isNumber -> primitive.asInt
-            primitive.isString -> primitive.asString.trim().toInt()
-            else -> null
-        }
-    }.getOrNull()
-}
-
-internal fun JsonElement?.asLongOrNull(): Long? {
-    if (this == null || isJsonNull || !isJsonPrimitive) return null
-    val primitive = asJsonPrimitive
-    return runCatching {
-        when {
-            primitive.isNumber -> primitive.asLong
-            primitive.isString -> primitive.asString.trim().toLong()
-            else -> null
-        }
-    }.getOrNull()
-}
-
-internal fun JsonObject.stringValue(name: String): String? = get(name).asStringOrNull()
-
-internal fun JsonObject.intValue(name: String): Int? = get(name).asIntOrNull()
-
-internal fun JsonObject.longValue(name: String): Long? = get(name).asLongOrNull()
-
-internal fun JsonObject.optionalJsonArray(name: String): JsonArray? {
-    return get(name)?.takeIf(JsonElement::isJsonArray)?.asJsonArray
-}
-
-internal fun JsonObject.optionalJsonObject(name: String): JsonObject? {
-    return get(name)?.takeIf(JsonElement::isJsonObject)?.asJsonObject
-}
-
-internal fun JsonArray?.elementsOrEmpty(): List<JsonElement> = this?.toList().orEmpty()
 
 internal fun normalizeBooruTag(raw: String): String = raw.trim().replace(BOORU_WHITESPACE_REGEX, "_").lowercase()
 

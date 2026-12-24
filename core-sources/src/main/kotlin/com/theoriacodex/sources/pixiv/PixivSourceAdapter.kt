@@ -2,7 +2,6 @@ package com.theoriacodex.sources.pixiv
 
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.adapter.AnimatedSearchTerm
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
 import com.theoriacodex.domain.adapter.CommentsSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
@@ -61,7 +60,6 @@ class PixivSourceAdapter(
         credentialsProvider = credentialsProvider,
         authApi = authApi,
     ),
-    private val gson: Gson = Gson(),
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val minRequestIntervalMs: Long = 350L,
     private val ugoiraMetadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
@@ -191,7 +189,7 @@ class PixivSourceAdapter(
             url = "$PIXIV_API_BASE/v1/user/detail",
             query = mapOf("user_id" to userId, "filter" to "for_android"),
         )
-        parsePixivAccountDetails(parseJsonObject(response, gson, "Pixiv"))
+        parsePixivAccountDetails(parseJsonObject(response, "Pixiv"))
     }
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall(callContext) {

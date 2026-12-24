@@ -29,18 +29,32 @@ class PixivAccountsTest {
         """{"id":$id,"title":"t","type":"illust","image_urls":{"medium":"https://i.pximg.net/$id.jpg"},"user":{"id":7,"name":"alice"},"width":1,"height":1,"tags":[]}"""
 
     @Test
-    fun `details read the avatar, bio and totals but not who the user follows`() {
-        val root = com.google.gson.JsonParser.parseString(
-            """{"user":{"id":7,"name":"alice","profile_image_urls":{"medium":"https://i.pximg.net/u/7.png"},"comment":" about me "},
-                "profile":{"total_illusts":10,"total_manga":4,"total_follow_users":99,"total_illust_bookmarks_public":21}}""",
-        ).asJsonObject
-
+    fun `details read the avatar, bio and totals but not who the user follows`() = runTest {
         assertEquals(
             AccountDetails(avatarUrl = "https://i.pximg.net/u/7.png", bio = "about me", uploadCount = 14, favoriteCount = 21),
-            parsePixivAccountDetails(root),
+            details(
+                """{"user":{"id":7,"name":"alice","profile_image_urls":{"medium":"https://i.pximg.net/u/7.png"},"comment":" about me "},
+                    "profile":{"total_illusts":10,"total_manga":4,"total_follow_users":99,"total_illust_bookmarks_public":21}}""",
+            ),
         )
-        assertNull(parsePixivAccountDetails(com.google.gson.JsonObject()))
+        assertNull(details("{}"))
     }
+
+    @Test
+    fun `details take counts as strings and skip fields of the wrong shape`() = runTest {
+        assertEquals(
+            AccountDetails(bio = "5", uploadCount = 3, favoriteCount = 2),
+            details(
+                """{"user":{"comment":5,"profile_image_urls":[]},
+                    "profile":{"total_illusts":" 3 ","total_manga":true,"total_illust_bookmarks_public":2.9,"new_field":{}}}""",
+            ),
+        )
+        assertNull(details("""{"user":null,"profile":[]}"""))
+    }
+
+    private suspend fun details(body: String) = adapter(
+        RoutedHttpClient(mapOf("$api/v1/user/detail" to SourceHttpResponse(200, body))),
+    ).accountDetails(account)
 
     @Test
     fun `any creator with a user id is an account`() {

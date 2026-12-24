@@ -1,21 +1,22 @@
 package com.theoriacodex.sources.pixiv
 
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.sources.common.classifyHttpFailure
 import com.theoriacodex.sources.common.isSuccessful
 import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.parseJsonObject
+import com.theoriacodex.sources.common.parseJsonOrNull
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.common.sourceRequest
-import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.http.SourceHttpClient
+import com.theoriacodex.sources.http.SourceHttpResponse
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 class PixivAuthApi(
     private val httpClient: SourceHttpClient,
-    private val gson: Gson = Gson(),
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     fun buildAuthorizationUrl(
@@ -66,7 +67,7 @@ class PixivAuthApi(
         }
         if (!response.isSuccessful()) {
             throw SourceAdapterException(
-                reason = mapAuthFailure(response.statusCode),
+                reason = response.tokenFailure(),
                 message = "Pixiv token $step failed (${response.statusCode})",
             )
         }
@@ -74,13 +75,13 @@ class PixivAuthApi(
     }
 
     private fun parseTokenResponse(body: String): PixivAuthTokens {
-        val root = parseJsonObject(body, gson, "Pixiv token response")
+        val root = parseJsonObject(body, "Pixiv token response")
 
-        val accessToken = root.stringValue("access_token")
-        val refreshToken = root.stringValue("refresh_token")
+        val accessToken = root.tokenValue("access_token")
+        val refreshToken = root.tokenValue("refresh_token")
         val expiresIn = root.longValue("expires_in")
 
-        if (accessToken.isNullOrBlank() || refreshToken.isNullOrBlank() || expiresIn == null) {
+        if (accessToken == null || refreshToken == null || expiresIn == null) {
             throw SourceAdapterException(
                 reason = SourceFailureReason.PARSE,
                 message = "Pixiv token response missing required fields",
@@ -95,14 +96,18 @@ class PixivAuthApi(
     }
 }
 
-private fun mapAuthFailure(statusCode: Int): SourceFailureReason {
-    return classifyHttpFailure(
+private fun SourceHttpResponse.tokenFailure(): SourceFailureReason = when {
+    statusCode in 400..499 && (parseJsonOrNull(body) as? JsonObject)?.tokenValue("error") == REFUSED_GRANT -> SourceFailureReason.AUTH_EXPIRED
+    else -> classifyHttpFailure(
         statusCode = statusCode,
-        badRequestReason = SourceFailureReason.AUTH_REQUIRED,
-        unauthorizedReason = SourceFailureReason.AUTH_EXPIRED,
-        forbiddenReason = SourceFailureReason.AUTH_EXPIRED,
+        badRequestReason = SourceFailureReason.BLOCKED,
+        unauthorizedReason = SourceFailureReason.BLOCKED,
+        forbiddenReason = SourceFailureReason.BLOCKED,
     )
 }
+
+private fun JsonObject.tokenValue(name: String): String? =
+    (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
 
 private fun buildUrl(base: String, query: Map<String, String>): String {
     if (query.isEmpty()) return base
@@ -120,4 +125,5 @@ const val PIXIV_CLIENT_ID: String = "MOBrBDS8blbauoSck0ZfDbtuzpyT"
 const val PIXIV_CLIENT_SECRET: String = "lsACyCD94FhDUtGTXi3QzcFE2uU1hqtDaKeqrdwj"
 const val DEFAULT_PIXIV_REDIRECT_URI: String = "https://app-api.pixiv.net/web/v1/users/auth/pixiv/callback"
 private const val AUTHORIZE_URL: String = "https://app-api.pixiv.net/web/v1/login"
+private const val REFUSED_GRANT: String = "invalid_grant"
 private const val TOKEN_URL: String = "https://oauth.secure.pixiv.net/auth/token"
