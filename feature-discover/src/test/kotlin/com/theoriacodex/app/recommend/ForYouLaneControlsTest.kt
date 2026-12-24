@@ -186,6 +186,7 @@ class ForYouLaneControlsTest {
     @Test fun `only a creator's trail tells its deck that every card is theirs (ADR 0089)`() {
         val owner = owner()
         assertFalse(owner.top.deck.ofCreator)
+        trails.creator = listOf(lanePost("z", 0, 0))
         owner.fork(TrailRequest.Creator(CreatorProfile(DECK_SOURCE, "b", "b", uploadsQuery = "b"), owner.current))
         assertEquals(2, owner.levels.value.size)
         assertTrue(owner.top.deck.ofCreator)
