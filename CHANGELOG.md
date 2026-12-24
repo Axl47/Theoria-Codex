@@ -2,13 +2,16 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- The page between chapters no longer says chapters are missing next to an entry that is a whole volume, as MangaDex and Madokami can list.
-
 ### Added
 
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
+
+### Fixed
+
+- The page between chapters no longer says chapters are missing next to an entry that is a whole volume, as MangaDex and Madokami can list.
+- When an anime's episodes are regrouped into seasons, progress from an episode you are watching, a switch to another extension and a restored backup now reach the episodes listed now, so Continue is right. Yearly statistics no longer count those episodes twice.
+- Opening a series you follow from Browse or search keeps its author, genres and cover when its page can't refresh. A webtoon recognised by its genre no longer opens as right-to-left pages.
+- Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 
 ## [2.4.0] - 2026-12-24
 

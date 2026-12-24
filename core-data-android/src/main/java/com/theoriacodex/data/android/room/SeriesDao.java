@@ -5,12 +5,15 @@ import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 import androidx.room.Upsert;
+import com.theoriacodex.data.repository.SeriesRepositoryKt;
 import java.util.List;
 import kotlinx.coroutines.flow.Flow;
 
 @Dao
 public interface SeriesDao {
-    String ENTRY_HAS_PROGRESS = "(series_entries.read = 1 OR series_entries.last_page > 0)";
+    String NOT_MOVED = "series_entries.source_order <> " + SeriesRepositoryKt.SERIES_ENTRY_MOVED_ORDER;
+
+    String ENTRY_HAS_PROGRESS = "(" + NOT_MOVED + " AND (series_entries.read = 1 OR series_entries.last_page > 0))";
 
     String COPIES = "NOT (e.source GLOB 'custom_aniyomi_[0-9]*' AND SUBSTR(e.source, 16) NOT GLOB '*[^0-9]*') "
             + "AND COUNT(*) > 1 AND COUNT(NULLIF(TRIM(e.translator_group), '')) = COUNT(*) "
@@ -88,10 +91,6 @@ public interface SeriesDao {
     @Query("SELECT * FROM series_entries WHERE source = :source AND series_address = :seriesAddress AND address = :address LIMIT 1")
     SeriesEntryEntity entry(String source, String seriesAddress, String address);
 
-    @Query("SELECT * FROM series_entries WHERE source = :source AND series_address = :seriesAddress AND address = :address "
-            + "AND source_order >= 0 LIMIT 1")
-    SeriesEntryEntity listedEntry(String source, String seriesAddress, String address);
-
     @Query("SELECT * FROM series WHERE followed = 1 OR reading_mode IS NOT NULL OR last_opened_entry IS NOT NULL "
             + "OR preferred_group IS NOT NULL OR page_layout IS NOT NULL "
             + "OR EXISTS (SELECT 1 FROM series_shelf_members WHERE series_shelf_members.source = series.source "
@@ -101,7 +100,7 @@ public interface SeriesDao {
             + "ORDER BY source ASC, address ASC")
     List<SeriesEntity> keptSeries();
 
-    String READ_IN_RANGE = "series_entries.read = 1 AND series_entries.last_read_at_epoch_ms >= :startEpochMs "
+    String READ_IN_RANGE = NOT_MOVED + " AND series_entries.read = 1 AND series_entries.last_read_at_epoch_ms >= :startEpochMs "
             + "AND series_entries.last_read_at_epoch_ms < :endEpochMs";
 
     @Query("SELECT * FROM series_entries WHERE " + READ_IN_RANGE + " "
@@ -113,7 +112,7 @@ public interface SeriesDao {
             + "AND " + READ_IN_RANGE + ") ORDER BY source ASC, address ASC")
     List<SeriesEntity> seriesReadInRange(long startEpochMs, long endEpochMs);
 
-    @Query("SELECT DISTINCT last_read_at_epoch_ms FROM series_entries WHERE read = 1 AND last_read_at_epoch_ms IS NOT NULL "
+    @Query("SELECT DISTINCT last_read_at_epoch_ms FROM series_entries WHERE " + NOT_MOVED + " AND read = 1 AND last_read_at_epoch_ms IS NOT NULL "
             + "ORDER BY last_read_at_epoch_ms ASC")
     Flow<List<Long>> observeReadActivityTimestamps();
 

@@ -358,6 +358,28 @@ class SeriesReaderTest {
     }
 
     @Test
+    fun `an episode opened or reached under its address from before a turnover plays the episode listed now, as the post the Viewer asked for (ADR 0192, 0256)`() = runTest {
+        val listed = listOf("2", "1").mapIndexed { order, season ->
+            StoredSeriesEntry(SeriesEntry("/s$season\n/e$season", "Episode 1", number = 1f, season = "Season $season"), sourceOrder = order, firstSeenAtEpochMs = 0)
+        }
+        val turned = object : SeriesRepository by StoredOnly(StoredSeries(Series(anime, "Show")), listed) {
+            override suspend fun listedEntry(id: SeriesId, address: String) = listed.firstOrNull { it.entry.address.endsWith(address) }
+        }
+        val asked = mutableListOf<String>()
+        val streams = object : SeriesSource by FakeSeriesSource(anime.source, { error("unused") }) {
+            override suspend fun media(entry: SeriesEntry) = EntryMedia.Streams(listOf(stream)).also { asked += entry.address }
+        }
+        val reader = SeriesReader(dependencies(turned, { listOf(streams) }))
+
+        val session = checkNotNull(reader.session(anime, "/e2"))
+        assertEquals("/s2\n/e2", session.posts[session.context.startIndex].id.sourcePostId)
+
+        val old = PostId(anime.source, "/e2")
+        assertEquals(old, reader.resolve(seriesQueryHash(anime), old)?.id)
+        assertEquals(listOf("/s2\n/e2"), asked)
+    }
+
+    @Test
     fun aDownloadedChapterReadsFromItsFilesWithoutItsExtension() = runTest {
         val store = store()
         val stored = StoredOnly(StoredSeries(Series(id, "Title", coverUrl = "https://cover.test")), listOf(chapter))
