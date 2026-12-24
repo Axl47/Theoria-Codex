@@ -9,8 +9,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import com.theoriacodex.app.checks.InboxRequests
 import com.theoriacodex.app.checks.observeUnits
 import com.theoriacodex.app.fixtures.series.FixtureSeries
+import com.theoriacodex.app.library.LIBRARY_SETTINGS_TAG
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.data.checks.CheckUnitKind
 import com.theoriacodex.data.checks.UnitAlert
@@ -25,6 +29,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class InboxSectionsJourneyTest : SeriesJourneyFixture() {
@@ -61,6 +66,25 @@ class InboxSectionsJourneyTest : SeriesJourneyFixture() {
         }
         activate(compose.onNode(heading("Skipped (1)")))
         waitFor("a skipped row says what it is") { compose.onNode(row(FixtureSeries.ANIME_TITLE) and hasText("Anime")).isDisplayed() }
+    }
+
+    @Test
+    fun aNotificationOpensTheInboxOnceFromAnyScreen_adr_0250() {
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        fillInbox(saved.id)
+        openSettings()
+        waitFor("Settings covers Library") { compose.onNodeWithText("Recommendation profile").isDisplayed() }
+
+        InboxRequests.requested.value = true
+        waitFor("the Inbox opens over Library") { state("Searches (1)") == "Expanded" }
+        assertFalse(InboxRequests.requested.value)
+
+        scenario.recreate()
+        waitFor("the Inbox stays open") { state("Searches (1)") == "Expanded" }
+        pressSystemBack()
+        waitFor("Back closes it for good") { state("Searches (1)") == null && compose.onNodeWithTag(LIBRARY_SETTINGS_TAG).isDisplayed() }
     }
 
     private fun fillInbox(savedSearch: String) {
