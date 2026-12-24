@@ -2,7 +2,7 @@ package com.theoriacodex.app.settings
 
 import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.data.repository.SettingDestinations
-import androidx.activity.compose.BackHandler
+import com.theoriacodex.app.ui.ScreenBackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,7 +111,7 @@ fun StatsSharePreview(
     val recapYear = year?.takeIf { includeRecap }
     if (openCodex != null) {
         val (profileId, codex) = openCodex
-        BackHandler { openCodexKey = null }
+        ScreenBackHandler { openCodexKey = null }
         ShareCodexPosts(
             codex, excludedPosts, year != null, recapInputs[profileId].takeIf { recapYear != null }, actions.previewPost, onOpenPost,
             onIncludedChange = { key, included -> excludedPosts = excludedPosts.withMember(key, !included) },

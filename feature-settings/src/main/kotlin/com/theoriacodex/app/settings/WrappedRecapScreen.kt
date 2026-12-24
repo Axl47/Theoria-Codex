@@ -1,7 +1,7 @@
 package com.theoriacodex.app.settings
 
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
-import androidx.activity.compose.BackHandler
+import com.theoriacodex.app.ui.ScreenBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -77,7 +77,7 @@ fun WrappedRecapScreen(
     onPageChanged: (Int) -> Unit = {},
     onBack: () -> Unit,
 ) {
-    BackHandler(onBack = onBack)
+    ScreenBackHandler(onBack = onBack)
     val slides = recap.slides
     if (slides.isEmpty()) return
     val pagerState = rememberPagerState(initialPage.coerceIn(0, slides.lastIndex)) { slides.size }

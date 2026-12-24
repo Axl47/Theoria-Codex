@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui
 
 import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -36,5 +37,26 @@ class TabBackHandlerTest {
         compose.runOnIdle { shown = true }
         compose.runOnIdle { dispatcher.onBackPressed() }
         compose.runOnIdle { assertEquals(1, backs) }
+    }
+
+    @Test fun `back passes over a covered screen, also inside its tabs (ADR 0350)`() {
+        var covered by mutableStateOf(false)
+        val backs = mutableListOf<String>()
+        lateinit var dispatcher: OnBackPressedDispatcher
+        compose.setContent {
+            dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            BackHandler { backs += "shell" }
+            CompositionLocalProvider(LocalScreenCovered provides { covered }) {
+                ScreenBackHandler { backs += "screen" }
+                TabBackHandler { backs += "tab" }
+            }
+        }
+
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        compose.runOnIdle { covered = true }
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        compose.runOnIdle { covered = false }
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        compose.runOnIdle { assertEquals(listOf("tab", "shell", "tab"), backs) }
     }
 }

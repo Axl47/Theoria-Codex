@@ -1,6 +1,6 @@
 package com.theoriacodex.app.ui.components
 
-import androidx.activity.compose.BackHandler
+import com.theoriacodex.app.ui.ScreenBackHandler
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -33,7 +33,7 @@ fun InlineNameField(current: String, textStyle: TextStyle, modifier: Modifier = 
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler { state.finish { finish(null) } }
+    ScreenBackHandler { state.finish { finish(null) } }
     OutlinedTextField(
         value = value,
         onValueChange = { value = it },

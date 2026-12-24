@@ -100,8 +100,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0222](../adr/0222-navigation-chrome-belongs-to-home.md)
 - `TheoriaScreenHost` owns the one transition table and draws every screen's frame. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
 - The Activity, never the host, owns `AppBackStack`, its ViewModel stores and each entry's saved values. A Viewer
-  stops what it opens over and itself stops at once when covered; any other screen plays until the slide over it ends.
-  An `AppScreen` serial name never changes. Pages of one visit to Sites or Extensions share one data owner. [0350](../adr/0350-app-owned-back-stack.md)
+  stops what it opens over and itself stops at once when covered; any other screen gives up Back at once and plays
+  until the slide over it ends. An `AppScreen` serial name never changes. Pages of one visit to Sites or Extensions share one data owner. [0350](../adr/0350-app-owned-back-stack.md)
 - Every Viewer launch goes through `launchViewer`, a Viewer opened from no card leaves in one frame, and a return
   belongs to the entry that began it; the card return itself is [viewer.md](viewer.md)'s.
   [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)

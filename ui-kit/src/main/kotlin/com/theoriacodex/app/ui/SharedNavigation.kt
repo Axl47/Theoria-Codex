@@ -64,10 +64,19 @@ fun rememberTabShown(): State<Boolean> {
     return remember(tabShown) { derivedStateOf(tabShown) }
 }
 
+val LocalScreenCovered = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+@Composable
+fun ScreenBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
+    val screenCovered = LocalScreenCovered.current
+    val covered by remember(screenCovered) { derivedStateOf(screenCovered) }
+    BackHandler(enabled = enabled && !covered, onBack = onBack)
+}
+
 @Composable
 fun TabBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
     val shown by rememberTabShown()
-    BackHandler(enabled = enabled && shown, onBack = onBack)
+    ScreenBackHandler(enabled = enabled && shown, onBack = onBack)
 }
 
 @Composable
