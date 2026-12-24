@@ -97,6 +97,8 @@ class PixivTokenCoordinatorTest {
         val answers = listOf(400, 401, 403, 404, 500).flatMap { status -> listOf(status to blockPage, status to "") } + listOf(
             400 to """{"has_error":true,"errors":{"system":{"message":"Invalid client","code":1}},"error":"invalid_client"}""",
             400 to """["invalid_grant"]""",
+            200 to """{"error":"invalid_grant"}""",
+            503 to """{"error":"invalid_grant"}""",
             403 to """{"error":{"user_message":"","message":"Rate Limit"}}""",
             200 to blockPage,
             200 to "",
@@ -127,6 +129,16 @@ class PixivTokenCoordinatorTest {
         }
 
         assertEquals(emptyList<String>(), lost)
+    }
+
+    @Test
+    fun `a page that blocks the refresh is a failure to try again, not a missing account (ADR 0046)`() = runTest {
+        val reasons = listOf(400, 401, 403).map { status ->
+            val coordinator = coordinatorAnswering(FakeCredentials(tokens("old", expiresAt = 1L)), status, "<html></html>")
+            (runCatching { coordinator.activeTokens() }.exceptionOrNull() as? SourceAdapterException)?.reason
+        }
+
+        assertEquals(List(3) { SourceFailureReason.BLOCKED }, reasons)
     }
 
     @Test
