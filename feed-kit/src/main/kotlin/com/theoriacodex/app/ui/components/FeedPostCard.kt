@@ -14,6 +14,7 @@ import com.theoriacodex.app.media.MediaDurationState
 import com.theoriacodex.app.media.observedMediaDurationMs
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.RelatedShelfBinding
+import com.theoriacodex.app.search.CardMediaFrame
 import com.theoriacodex.app.search.SearchResultCard
 import com.theoriacodex.app.tags.LocalPostTagSearchActions
 import com.theoriacodex.app.viewer.PixivUgoiraClient
@@ -86,7 +87,7 @@ fun FeedPostCard(
     refreshOnPreviewError: Boolean = false,
     resolvePostById: (suspend (PostId) -> Post?)? = null,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
-    bareMedia: Boolean = false,
+    mediaFrame: CardMediaFrame = CardMediaFrame.Filled,
     modifier: Modifier = Modifier,
 ) {
     val observedDurationMs = observedMediaDurationMs(post, environment.durationStateForPost)
@@ -115,7 +116,7 @@ fun FeedPostCard(
         resolvePostById = resolvePostById ?: environment.resolvePostById,
         recoverPostMedia = recoverPostMedia,
         refreshOnPreviewError = refreshOnPreviewError,
-        bareMedia = bareMedia,
+        mediaFrame = mediaFrame,
         onClick = onClick,
         onLongPress = onLongPress,
         onViewportChanged = { visible -> environment.onViewportChanged(post, visible) },

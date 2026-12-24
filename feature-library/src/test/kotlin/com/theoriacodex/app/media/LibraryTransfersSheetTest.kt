@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media
 
 import android.app.Application
+import androidx.activity.ComponentDialog
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -26,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -33,6 +35,7 @@ class LibraryTransfersSheetTest {
     @get:Rule val compose = createComposeRule()
     private val removals = mutableListOf<Triple<Set<Long>, Boolean, UndoAnchor>>()
     private val offlineCalls = mutableListOf<String>()
+    private var dismissals = 0
 
     @Test fun `the running pill is one button a screen reader can activate`() {
         var opened = 0
@@ -105,6 +108,16 @@ class LibraryTransfersSheetTest {
         compose.onNodeWithTag("offline-owner:codex:z").assertIsDisplayed()
     }
 
+    @Test fun `one Back closes a sheet whose rows arrive after it opened (ADR 0354)`() {
+        val owners = mutableStateOf(emptyList<OfflineStorageOwner>())
+        show(owners = owners)
+        compose.waitForIdle()
+        owners.value = ('a'..'z').map { OfflineStorageOwner("codex:$it", "Codex $it", 1) }
+        compose.waitForIdle()
+        compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle { assertEquals(1, dismissals) }
+    }
+
     @Test fun `a download without a title is named by its source, never its post id`() {
         val untitled = item(4, "Search").let { it.copy(request = it.request.copy(post = it.request.post.copy(title = null))) }
         show(downloads = listOf(untitled))
@@ -142,7 +155,7 @@ class LibraryTransfersSheetTest {
                     remove = { ids, files, anchor -> removals += Triple(ids, files, anchor) }, localFile = { null },
                 ),
                 markedCodexId = markedCodexId,
-                onDismiss = {},
+                onDismiss = { dismissals++ },
                 onLeave = {},
             )
         } }

@@ -56,26 +56,39 @@ internal fun ForYouBar(
     onRefresh: () -> Unit,
     onShowFilters: () -> Unit,
 ) {
-    val grid = config.grid
-    val deck by level.deck.state.collectAsStateWithLifecycle()
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SharedWidthRow(Modifier.weight(1f)) {
-            ForYouProfileChip(state.profiles, state.activeProfileId, callbacks.onSelectProfile)
-            ForYouSourceChip(state.availableSources, state.selectedSources, callbacks.onSelectSources)
-        }
-        Row {
-            if (!grid) {
-                IconButton(level.deck::undo, Modifier.testTag(FOR_YOU_UNDO_TAG), enabled = deck.last != null) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
-                }
+        ForYouScopeChips(state, callbacks, Modifier.weight(1f))
+        ForYouDeckButtons(level, config, callbacks, onRefresh, onShowFilters)
+    }
+}
+
+@Composable
+internal fun ForYouScopeChips(state: ForYouDeckUiState, callbacks: ForYouDeckCallbacks, modifier: Modifier = Modifier) = SharedWidthRow(modifier) {
+    ForYouProfileChip(state.profiles, state.activeProfileId, callbacks.onSelectProfile)
+    ForYouSourceChip(state.availableSources, state.selectedSources, callbacks.onSelectSources)
+}
+
+@Composable
+internal fun ForYouDeckButtons(
+    level: ForYouLevel,
+    config: ForYouScreenConfig,
+    callbacks: ForYouDeckCallbacks,
+    onRefresh: () -> Unit,
+    onShowFilters: () -> Unit,
+) {
+    val deck by level.deck.state.collectAsStateWithLifecycle()
+    Row {
+        if (!config.grid) {
+            IconButton(level.deck::undo, Modifier.testTag(FOR_YOU_UNDO_TAG), enabled = deck.last != null) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
             }
-            FiltersButton(config.filtered, onShowFilters)
-            ViewOptionsButton(grid, callbacks.onGridChange, onRefresh.takeIf { level.fork == null })
         }
+        FiltersButton(config.filtered, onShowFilters)
+        ViewOptionsButton(config.grid, callbacks.onGridChange, onRefresh.takeIf { level.fork == null })
     }
 }
 

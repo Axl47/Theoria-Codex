@@ -52,6 +52,7 @@ fun TriageDeckScreen(
     callbacks: TriageDeckCallbacks,
     modifier: Modifier = Modifier,
     showTopBar: Boolean = true,
+    wholePicture: Boolean = false,
     cardFooter: (@Composable (Post) -> Unit)? = null,
     endContent: (@Composable () -> Unit)? = null,
     settledEffect: @Composable () -> Unit = {},
@@ -63,7 +64,7 @@ fun TriageDeckScreen(
             when {
                 state.current != null -> {
                     settledEffect()
-                    TriageDeckArea(state, deck, query, support, callbacks, cardFooter)
+                    TriageDeckArea(state, deck, query, support, callbacks, wholePicture, cardFooter)
                 }
                 state.finished -> {
                     settledEffect()
