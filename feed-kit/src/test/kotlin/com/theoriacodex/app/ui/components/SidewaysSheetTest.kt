@@ -1,10 +1,14 @@
 package com.theoriacodex.app.ui.components
 
+import android.content.res.Configuration
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -52,6 +56,22 @@ class SidewaysSheetTest {
         repeat(12) {
             assertEquals(resting, top())
             compose.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    @Test
+    fun `turning the phone reaches the content of an open sheet (ADR 0353)`() {
+        val turned = mutableIntStateOf(Configuration.ORIENTATION_PORTRAIT)
+        var seen = Configuration.ORIENTATION_UNDEFINED
+        compose.setContent {
+            val screen = Configuration(LocalConfiguration.current).apply { orientation = turned.intValue }
+            CompositionLocalProvider(LocalConfiguration provides screen) {
+                ExpandedBottomSheet(onDismiss = {}) { seen = LocalConfiguration.current.orientation }
+            }
+        }
+        for (orientation in listOf(Configuration.ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_PORTRAIT)) {
+            compose.runOnIdle { turned.intValue = orientation }
+            compose.runOnIdle { assertEquals(orientation, seen) }
         }
     }
 

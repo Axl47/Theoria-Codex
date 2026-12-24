@@ -13,8 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
@@ -22,8 +22,8 @@ import androidx.compose.ui.window.DialogProperties
 
 @Composable
 fun TheoriaDialog(onDismissRequest: () -> Unit, properties: DialogProperties = DialogProperties(), content: @Composable () -> Unit) {
-    val clipboard = callerClipboard()
-    Dialog(onDismissRequest, properties) { CompositionLocalProvider(clipboard, content = content) }
+    val locals = callerLocals()
+    Dialog(onDismissRequest, properties) { CompositionLocalProvider(*locals, content = content) }
 }
 
 @Composable
@@ -34,14 +34,14 @@ fun TheoriaAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
 ) {
-    val clipboard = callerClipboard()
-    fun (@Composable () -> Unit).keepingClipboard(): @Composable () -> Unit = { CompositionLocalProvider(clipboard, content = this) }
+    val locals = callerLocals()
+    fun (@Composable () -> Unit).withCallerLocals(): @Composable () -> Unit = { CompositionLocalProvider(*locals, content = this) }
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        confirmButton = confirmButton.keepingClipboard(),
-        dismissButton = dismissButton?.keepingClipboard(),
-        title = title?.keepingClipboard(),
-        text = text?.keepingClipboard(),
+        confirmButton = confirmButton.withCallerLocals(),
+        dismissButton = dismissButton?.withCallerLocals(),
+        title = title?.withCallerLocals(),
+        text = text?.withCallerLocals(),
     )
 }
 
@@ -53,9 +53,9 @@ fun TheoriaDatePickerDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val clipboard = callerClipboard()
+    val locals = callerLocals()
     DatePickerDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton) {
-        CompositionLocalProvider(clipboard) { content() }
+        CompositionLocalProvider(*locals) { content() }
     }
 }
 
@@ -69,7 +69,7 @@ fun TheoriaBottomSheet(
     dragHandle: (@Composable () -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val clipboard = callerClipboard()
+    val locals = callerLocals()
     val window = LocalWindowInfo.current.containerSize
     val belowStatusBar = if (window.width > window.height) Modifier.statusBarsPadding() else Modifier
     ModalBottomSheet(
@@ -79,9 +79,12 @@ fun TheoriaBottomSheet(
         sheetMaxWidth = sheetMaxWidth,
         dragHandle = dragHandle,
     ) {
-        CompositionLocalProvider(clipboard) { content() }
+        CompositionLocalProvider(*locals) { content() }
     }
 }
 
 @Composable
-private fun callerClipboard(): ProvidedValue<Clipboard> = LocalClipboard provides LocalClipboard.current
+private fun callerLocals(): Array<ProvidedValue<*>> = arrayOf(
+    LocalClipboard provides LocalClipboard.current,
+    LocalConfiguration provides LocalConfiguration.current,
+)
