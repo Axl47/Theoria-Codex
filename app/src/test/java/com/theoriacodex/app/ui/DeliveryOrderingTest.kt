@@ -10,18 +10,23 @@ import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportState
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.codex.transfer.CodexTransferService
+import com.theoriacodex.app.IncomingDelivery
+import com.theoriacodex.app.LatestDelivery
+import com.theoriacodex.app.clearDeliveries
 import com.theoriacodex.app.hasIncomingPayload
 import com.theoriacodex.app.incomingDeliveries
 import com.theoriacodex.app.imagelookup.ImageLookupState
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
-import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.imagelookup.LookupPicture
+import com.theoriacodex.app.series.SeriesLink
 import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.app.sourceauth.isPixivAuthorizationCallback
 import com.theoriacodex.app.vision.PictureResult
 import com.theoriacodex.data.repository.InMemoryCacheRepository
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
 import com.theoriacodex.data.repository.InMemoryCodexRepository
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.stubs.StubAdapterRegistry
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
@@ -47,8 +52,8 @@ class DeliveryOrderingTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
 
     @After fun tearDown() {
-        IncomingImages.drop()
         scope.cancel()
+        clearDeliveries()
     }
 
     private sealed interface Shown {
@@ -76,6 +81,7 @@ class DeliveryOrderingTest {
             baseRates = { emptyMap() }, modelId = { null }, scopeOverride = scope,
         )
         val shell = ShellDeliveries(appShell, imports)
+        private val withdrawing = scope.launch { activity.withdrawOlder() }
         var locked = false
         var navigated: String? = null
         val typeLookups = mutableListOf<Pair<PendingIncomingUri, CompletableDeferred<Boolean>>>()
@@ -103,6 +109,16 @@ class DeliveryOrderingTest {
             if (!locked) settle()
         }
 
+        fun tap(notice: IncomingDelivery.Notice) {
+            navigated = null
+            LatestDelivery.offer(notice)
+            if (!locked) settle()
+        }
+
+        fun accept(uri: String) = present(IncomingDelivery.Link(uri.toUri()))
+
+        private fun present(delivery: IncomingDelivery) = shell.present(delivery, lookup) { navigated = it.name }
+
         fun openLink(pending: PendingIncomingUri) {
             scope.launch { shell.openLink(pending) { navigated = it } }
         }
@@ -124,10 +140,7 @@ class DeliveryOrderingTest {
         }
 
         private fun settle() {
-            activity.uri?.let { uri ->
-                shell.accept(uri.toString())
-                activity.consumed(uri, null)
-            }
+            LatestDelivery.waiting.value?.takeIf(LatestDelivery::take)?.let(::present)
             repeat(3) {
                 val pending = appShell.state.value.pendingIncomingUri
                 when (pending?.kind) {
@@ -136,7 +149,6 @@ class DeliveryOrderingTest {
                     IncomingUriKind.EXTERNAL_CONTENT -> openLink(pending)
                     else -> Unit
                 }
-                IncomingImages.offered.value?.takeIf(IncomingImages::take)?.let { shell.present(it, lookup) }
             }
         }
 
@@ -147,16 +159,16 @@ class DeliveryOrderingTest {
     }
 
     @Test
-    fun `whatever order images, grabbed pages or frames, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`() {
+    fun `whatever order images, grabbed pages or frames, links, Codex files and notification taps arrive in, around App Lock, only the latest is shown (ADR 0246)`() {
         repeat(400) { seed ->
-            IncomingImages.drop()
+            clearDeliveries()
             val random = Random(seed)
             val app = App()
             var latest: Shown = Shown.Nothing
             val trace = StringBuilder("seed $seed:")
             var signIn: String? = null
             repeat(random.nextInt(1, 12)) { step ->
-                when (random.nextInt(9)) {
+                when (random.nextInt(10)) {
                     0 -> "content://com.example.chat/shared/$step".toUri().let { picture ->
                         trace.append(" image")
                         app.deliver(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture))
@@ -190,6 +202,12 @@ class DeliveryOrderingTest {
                         trace.append(" sign-in")
                         signIn = callback
                         app.deliver(Intent(Intent.ACTION_VIEW, callback.toUri()))
+                    }
+                    8 -> {
+                        val notice = if (random.nextBoolean()) IncomingDelivery.Inbox() else seriesNotice("$step")
+                        trace.append(" ${notice.name}")
+                        app.tap(notice)
+                        latest = Shown.Link(notice.name)
                     }
                     else -> {
                         trace.append(" launcher")
@@ -228,7 +246,7 @@ class DeliveryOrderingTest {
             "locked: image, then the same link twice" to Triple(true, listOf(image, site, site), Shown.Link("https://example.test/post/2")),
         )
         orders.forEach { (name, order) ->
-            IncomingImages.drop()
+            clearDeliveries()
             val (locked, intents, latest) = order
             val app = App()
             if (locked) app.lock()
@@ -243,25 +261,25 @@ class DeliveryOrderingTest {
     fun `what a newer delivery replaced cannot open, from a stale composition or a late type answer (ADR 0243)`() {
         val address = "content://files/codex.json"
         val stale = App()
-        stale.shell.accept(address)
+        stale.accept(address)
         stale.lookUpType(checkNotNull(stale.appShell.state.value.pendingIncomingUri))
         stale.typeLookups.removeAt(0).second.complete(true)
         val older = checkNotNull(stale.appShell.state.value.pendingIncomingUri)
-        stale.shell.accept("content://files/newer.json")
+        stale.accept("content://files/newer.json")
         stale.shell.openFile(older)
         assertEquals(emptyList<Shown>(), stale.modal())
 
         val link = App()
-        link.shell.accept("https://example.test/post/1")
+        link.accept("https://example.test/post/1")
         val replaced = checkNotNull(link.appShell.state.value.pendingIncomingUri)
-        link.shell.accept("https://example.test/post/2")
+        link.accept("https://example.test/post/2")
         link.openLink(replaced)
         assertEquals(null, link.navigated)
 
         val again = App()
-        again.shell.accept(address)
+        again.accept(address)
         again.lookUpType(checkNotNull(again.appShell.state.value.pendingIncomingUri))
-        again.shell.accept(address)
+        again.accept(address)
         val second = checkNotNull(again.appShell.state.value.pendingIncomingUri)
         val first = again.typeLookups.single().first
         again.lookUpType(second)
@@ -286,7 +304,7 @@ class DeliveryOrderingTest {
         val newerFile = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
 
         val locked = App()
-        locked.shell.accept(link)
+        locked.accept(link)
         locked.lock()
         locked.deliver(Intent(picture))
         assertEquals(null, AppShellViewModel(locked.saved, scope).state.value.pendingIncomingUri)
@@ -294,22 +312,17 @@ class DeliveryOrderingTest {
         assertEquals(null, locked.navigated)
         assertEquals(listOf(Shown.Image(LookupPicture.Shared("content://com.example.chat/shared/1".toUri()))), locked.modal())
 
-        val raced = App()
-        raced.lock()
-        raced.deliver(Intent(picture))
-        raced.shell.accept(link)
-        IncomingImages.offered.value?.takeIf(IncomingImages::take)?.let { raced.shell.present(it, raced.lookup) }
-        assertEquals(null, raced.appShell.state.value.pendingIncomingUri)
-
         listOf<App.() -> Unit>(
             { deliver(Intent(picture)) },
-            { shell.accept("https://example.test/post/2") },
+            { accept("https://example.test/post/2") },
             { shell.openPicked("content://files/picked.json") },
             { lock(); deliver(Intent(newerLink)) },
             { lock(); deliver(Intent(newerFile)) },
+            { tap(IncomingDelivery.Inbox()); navigated = null },
+            { lock(); tap(seriesNotice("1")) },
         ).forEach { newer ->
             val app = App()
-            app.shell.accept(link)
+            app.accept(link)
             val pending = checkNotNull(app.appShell.state.value.pendingIncomingUri)
             val resolved = CompletableDeferred<Unit>()
             scope.launch {
@@ -325,7 +338,7 @@ class DeliveryOrderingTest {
 
         listOf(newerLink, newerFile).forEach { newer ->
             val app = App()
-            app.shell.accept(link)
+            app.accept(link)
             app.lock()
             app.deliver(Intent(newer))
             assertEquals(null, AppShellViewModel(app.saved, scope).state.value.pendingIncomingUri)
@@ -351,7 +364,7 @@ class DeliveryOrderingTest {
         assertEquals(null, AppShellViewModel(signingIn.saved, scope).pendingSignIn.value)
 
         val accepted = App()
-        accepted.shell.accept(link)
+        accepted.accept(link)
         accepted.lock()
         accepted.deliver(Intent(redirect))
         assertEquals(link, accepted.appShell.state.value.pendingIncomingUri?.value)
@@ -364,6 +377,14 @@ class DeliveryOrderingTest {
         assertEquals(newerLink.dataString, waitingBehindLock.navigated)
         assertEquals(callback, waitingBehindLock.appShell.pendingSignIn.value)
     }
+
+    private fun seriesNotice(address: String) = IncomingDelivery.Series(SeriesLink(SeriesId(SourceKey.PIXIV, address)))
+
+    private val IncomingDelivery.Notice.name: String
+        get() = when (this) {
+            is IncomingDelivery.Series -> "series ${link.series.address}"
+            is IncomingDelivery.Inbox -> "inbox"
+        }
 
     private fun Intent.isSignIn() = data?.let(::isPixivAuthorizationCallback) == true
 

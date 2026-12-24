@@ -14,7 +14,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
-import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.ImagePicks
 import com.theoriacodex.app.imagelookup.LookupPicture
 import com.theoriacodex.app.imagelookup.isImageShare
 import com.theoriacodex.app.imagelookup.sharedImageUri
@@ -26,6 +26,7 @@ import com.theoriacodex.app.viewer.ViewerRotationState
 import com.theoriacodex.domain.links.THEORIA_SHARE_LINK_SCHEME
 import com.theoriacodex.domain.links.TheoriaShareLinkParse
 import com.theoriacodex.domain.links.TheoriaShareLinks
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 class MainActivity : ViewerHostActivity() {
@@ -57,15 +58,12 @@ class MainActivity : ViewerHostActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) intent?.let(deliveries::receive) else deliveries.restore(savedInstanceState, intent)
+        lifecycleScope.launch { deliveries.withdrawOlder() }
         lifecycleScope.launch {
-            IncomingImages.pickRequests.collect { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            ImagePicks.requests.collect { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
         setContent {
-            TheoriaApp(
-                incomingUri = deliveries.uri,
-                onIncomingUriConsumed = { handled -> deliveries.consumed(handled, intent) },
-                onGrabbedPicture = { png -> deliveries.image(LookupPicture.Grabbed(png)) },
-            )
+            TheoriaApp(onGrabbedPicture = { png -> deliveries.image(LookupPicture.Grabbed(png)) })
         }
     }
 
@@ -82,7 +80,7 @@ class MainActivity : ViewerHostActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) IncomingImages.drop()
+        if (isFinishing) deliveries.drop()
         super.onDestroy()
     }
 }
@@ -98,50 +96,42 @@ internal class IncomingDeliveries(
     private val enteredFromOutside: () -> Unit,
     private val withdrawAccepted: () -> Unit,
 ) {
-    var uri by mutableStateOf<Uri?>(null)
-        private set
+    private var own: IncomingDelivery? = null
+
+    suspend fun withdrawOlder() = LatestDelivery.waiting.filterNotNull().collect { withdrawAccepted() }
 
     fun receive(intent: Intent) {
-        if (intent.isImageShare()) {
-            val picture = intent.sharedImageUri()
-            intent.retireIncomingPayload()
-            picture?.let {
-                image(LookupPicture.Shared(it))
-                enteredFromOutside()
-            }
-            return
+        val picture = intent.sharedImageUri()
+        val link = if (intent.isImageShare()) null else intent.incomingPayloadUri()
+        intent.retireIncomingPayload()
+        when {
+            picture != null -> offer(IncomingDelivery.Picture(LookupPicture.Shared(picture)))
+            link == null -> return
+            isPixivAuthorizationCallback(link) -> return signInReturned(link.toString())
+            else -> offer(IncomingDelivery.Link(link))
         }
-        val payload = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
-        if (isPixivAuthorizationCallback(payload)) {
-            intent.retireIncomingPayload()
-            signInReturned(payload.toString())
-            return
-        }
-        uri = payload
-        IncomingImages.supersede()
-        withdrawAccepted()
         enteredFromOutside()
     }
 
-    fun image(picture: LookupPicture) {
-        uri = null
-        IncomingImages.offer(picture)
-        withdrawAccepted()
-    }
-
-    fun consumed(handled: Uri, intent: Intent?) {
-        if (uri != handled) return
-        uri = null
-        intent?.retireIncomingPayload()
-    }
+    fun image(picture: LookupPicture) = offer(IncomingDelivery.Picture(picture))
 
     fun save(state: Bundle) {
-        state.putParcelable(PENDING_URI_KEY, uri)
+        state.putParcelable(PENDING_URI_KEY, (LatestDelivery.waiting.value as? IncomingDelivery.Link)?.uri)
     }
 
     fun restore(state: Bundle, intent: Intent?) {
-        uri = state.getParcelable(PENDING_URI_KEY, Uri::class.java)
         intent?.retireIncomingPayload()
+        own = LatestDelivery.waiting.value
+        if (own == null) state.getParcelable(PENDING_URI_KEY, Uri::class.java)?.let { offer(IncomingDelivery.Link(it)) }
+    }
+
+    fun drop() {
+        own?.let(LatestDelivery::take)
+    }
+
+    private fun offer(delivery: IncomingDelivery) {
+        own = delivery
+        LatestDelivery.offer(delivery)
     }
 
     private companion object {

@@ -2,7 +2,8 @@ package com.theoriacodex.app.series
 
 import android.app.Activity
 import com.theoriacodex.app.checks.INBOX_URI
-import com.theoriacodex.app.checks.InboxRequests
+import com.theoriacodex.app.IncomingDelivery
+import com.theoriacodex.app.LatestDelivery
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -26,7 +27,6 @@ import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.title
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 
 internal const val NEW_CHAPTERS_CHANNEL = "new_chapters"
 private const val NEW_CHAPTERS_GROUP = "new_chapters"
@@ -216,15 +216,11 @@ class SeriesNotificationActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val link = intent.data?.let(::seriesLinkOfUri)
-        if (intent.data == INBOX_URI) InboxRequests.requested.value = true
         if (link?.entry != null) getSystemService(NotificationManager::class.java).cancel(link.series.toString(), SERIES_NOTIFICATION_ID)
-        opened.value = link
+        if (intent.data == INBOX_URI) LatestDelivery.offer(IncomingDelivery.Inbox())
+        link?.let { LatestDelivery.offer(IncomingDelivery.Series(it)) }
         startActivity(Intent(this, MainActivity::class.java))
         finish()
-    }
-
-    internal companion object {
-        val opened = MutableStateFlow<SeriesLink?>(null)
     }
 }
 
