@@ -119,11 +119,7 @@ internal fun ViewerVideoPlayer(
         ViewerVideoTiming(demand, episode = episode != null, source = sourceKey.id, debug = mediaDebugRef { MediaDebugRef(sourceKey.id, postId.sourcePostId) })
     }
     val next = episode?.next
-    val rollingEvents = events.copy(onPlaybackRolledOn = {
-        next?.let { positions.carryInto(it.key, state.shownPicture()) }
-        events.onPlaybackRolledOn()
-    })
-    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, rollingEvents, recovery, start, timing) { releasedMs, progress ->
+    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, events.carryingPicture(state, positions, next?.key), recovery, start, timing) { releasedMs, progress ->
         val resumeMs = clipReturn.ms ?: releasedMs
         context.videoPlaybackInfrastructure().feedPositionHandoff.publish(mediaKey, positions.save(mediaKey, resumeMs))
         progress?.let { events.onPlaybackProgress?.invoke(it) }
@@ -173,6 +169,13 @@ internal fun ViewerVideoState.captureResumeFrame(deliver: (ViewerResumeFrame) ->
         }
     }.onFailure { source.release() }
 }
+
+private fun ViewerRendererEvents.carryingPicture(state: ViewerVideoState, positions: ViewerVideoPositions, next: ViewerMediaKey?) = copy(
+    onPlaybackRolledOn = {
+        next?.let { positions.carryInto(it, state.shownPicture()) }
+        onPlaybackRolledOn()
+    },
+)
 
 private fun ViewerVideoState.shownPicture(): ImageBitmap? {
     if (!hasRenderedFirstFrame) return null
