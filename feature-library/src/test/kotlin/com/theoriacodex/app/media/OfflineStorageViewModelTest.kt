@@ -17,6 +17,7 @@ import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.seriesOfflineOwner
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesCovers
@@ -349,6 +350,19 @@ class OfflineStorageViewModelTest {
             owner.state.first { it.preparingOwners.isEmpty() }
             assertTrue(coordinator.jobs.value.isEmpty())
         }
+    }
+
+    @Test fun `a Codex wants only its current posts offline, and automatic saves want posts in any Codex (ADR 0110)`() = runBlocking {
+        codices.ensureCodex("a", "First")
+        codices.ensureCodex("b", "Second")
+        codices.addItems("a", listOf(post("kept"), post("moved"), post("removed")))
+        codices.removeItems("a", setOf(post("moved").id, post("removed").id))
+        codices.addItems("b", listOf(post("moved")))
+        val ids = listOf(post("kept").id, post("moved").id, post("removed").id)
+
+        assertEquals(setOf(post("kept").id), codices.stillWantedOffline(codexOfflineOwner("a"), ids))
+        assertEquals(emptySet<PostId>(), codices.stillWantedOffline(codexOfflineOwner("deleted"), ids))
+        assertEquals(ids.take(2).toSet(), codices.stillWantedOffline(AUTOMATIC_OFFLINE_OWNER, ids))
     }
 
     private fun coordinator() = OfflineMediaCoordinator(

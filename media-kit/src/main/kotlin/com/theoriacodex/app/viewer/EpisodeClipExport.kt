@@ -55,7 +55,6 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
-import androidx.media3.ui.SubtitleView
 import com.google.common.collect.ImmutableList
 import com.theoriacodex.app.network.withCancellableCalls
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -260,17 +259,17 @@ private class ClippingSourceFactory(private val delegate: MediaSource.Factory) :
     override fun getSupportedTypes(): IntArray = delegate.supportedTypes
 }
 
-private fun clipSubtitleView(context: Context, sizePercent: Int): SubtitleView {
+private fun clipSubtitleView(context: Context, sizePercent: Int): ViewerSubtitleOverlay {
     val metrics = context.resources.displayMetrics
     val screenShortSide = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
     val configuration = Configuration(context.resources.configuration).apply {
         densityDpi = (densityDpi * EPISODE_CLIP_SHORT_SIDE_PX / screenShortSide).coerceAtLeast(DisplayMetrics.DENSITY_LOW)
     }
-    return SubtitleView(context.createConfigurationContext(configuration)).apply { applyViewerSubtitleStyle(sizePercent) }
+    return ViewerSubtitleOverlay(context.createConfigurationContext(configuration)).apply { this.sizePercent = sizePercent }
 }
 
 internal class SubtitleBurnIn(
-    private val view: SubtitleView,
+    private val view: ViewerSubtitleOverlay,
     private val cues: List<CuesWithTiming>,
     private val sourceOffsetUs: Long,
 ) : CanvasOverlay(true) {
@@ -290,7 +289,7 @@ internal class SubtitleBurnIn(
                 View.MeasureSpec.makeMeasureSpec(canvas.height, View.MeasureSpec.EXACTLY))
             subtitles.layout(0, 0, canvas.width, canvas.height)
         }
-        subtitles.setCues(active.flatMap { it.cues }.map(::sanitizeViewerSubtitleCue))
+        subtitles.setCues(active.flatMap { it.cues })
         subtitles.draw(canvas)
     }
 }

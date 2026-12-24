@@ -28,6 +28,7 @@ import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postStillImageCandidate
+import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
@@ -41,7 +42,6 @@ import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.search.TagCountCoordinator
-import com.theoriacodex.domain.tags.sourceAutocompletePrefix
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -134,6 +134,7 @@ import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.sources.RealAdapterRegistry
 import com.theoriacodex.sources.custom.CustomSiteHttpClient
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitRetry
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.stillPreview
@@ -463,8 +464,7 @@ internal class DefaultTheoriaAppContainer(
         selectMedia = offlineAcquisition::selectMedia,
         acquire = offlineAcquisition::acquire,
         pendingStore = OfflinePendingJobStore(File(storageDirectory, "offline_jobs.json")),
-        ownerExists = { owner -> owner == com.theoriacodex.app.media.AUTOMATIC_OFFLINE_OWNER ||
-            owner.startsWith("codex:") && contentRepository.observeCodex(owner.removePrefix("codex:")).first() != null },
+        stillWanted = contentRepository::stillWantedOffline,
         awaitSources = sourceReadiness::await,
     )
     private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
@@ -601,6 +601,8 @@ internal class DefaultTheoriaAppContainer(
         predicted = pictures.tagger.library,
     )
 
+    private val tagCounts = TagCountCoordinator(sourceRegistry, tagSuggestionStore)
+
     override val features = FeatureDependencies(
         search = SearchCoordinator(
             registry = sourceRegistry,
@@ -609,6 +611,7 @@ internal class DefaultTheoriaAppContainer(
             uiRestoreRepository = uiRestoreRepository,
             recentsRepository = recentsRepository,
             statisticsRepository = statisticsRepository,
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             firstPageStore = searchFirstPage,
             postResolutions = postResolutions,
@@ -620,6 +623,7 @@ internal class DefaultTheoriaAppContainer(
             tagAffinity = { profile ->
                 tagAffinity.forProfile(profile).let { if (pictures.tagger.ready.value) it else it.copy(pictures = PictureEvidence()) }
             },
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             postResolutions = postResolutions,
             fileMirrors = data.fileMirrors,
@@ -629,8 +633,8 @@ internal class DefaultTheoriaAppContainer(
         tagAffinity = tagAffinity,
         relatedPosts = RelatedPostsLoader(
             sourceRegistry,
+            tagCounts,
             data.fileMirrors,
-            TagCountCoordinator(sourceRegistry, tagSuggestionStore, ::sourceAutocompletePrefix),
             pictures.tagger,
             postResolutions,
         ),
@@ -689,6 +693,7 @@ internal class DefaultTheoriaAppContainer(
         cookieBridge = cookieBridge,
         builtInAgents = builtInAgents,
         clearsChallenge = { url, userAgent -> siteHealthCheck.clearsChallenge(url, mapOf("User-Agent" to userAgent)) },
+        retryRateLimit = RateLimitRetry(hostOutages, httpClients.sources)::retry,
         runBuiltInSearch = { source ->
             sourceRegistry.adapterFor(source)?.let { adapter ->
                 adapter.search(Query.newest(adapter.sourceKey), null)

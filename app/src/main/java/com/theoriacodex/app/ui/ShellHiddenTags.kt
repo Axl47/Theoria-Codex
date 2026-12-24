@@ -8,11 +8,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.recommend.HiddenTagsSheet
 import com.theoriacodex.app.recommend.HiddenTagsUndoAnchor
+import com.theoriacodex.app.recommend.hiddenEntries
 import com.theoriacodex.app.ui.navigation.HiddenTagsOpener
 import com.theoriacodex.app.ui.navigation.LocalHiddenTagsOpener
 import com.theoriacodex.app.ui.undo.LocalUndoSlot
 import com.theoriacodex.app.ui.undo.UndoOffer
-import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.launch
 
@@ -39,14 +39,14 @@ internal fun ShellHiddenTagsSheet(shell: TheoriaShell) {
             .onFailure { shell.snackbarHostState.showSnackbar("Hidden tags could not be saved.") }.getOrNull()
     }
     HiddenTagsSheet(
-        entries = settings?.activeHiddenTags().orEmpty(),
+        entries = settings?.hiddenEntries().orEmpty(),
         onUnhide = { entry ->
             profileId?.let { profile ->
                 scope.launch {
-                    val removed = saved { repository.removeForYouBlacklistEntry(profile, entry.source, entry.tags) }
+                    val removed = saved { entry.unhide(repository, profile) }
                     if (removed != true) return@launch
-                    undo.offer(scope, UndoOffer("Unhid ${entry.tags.joinToString(" + ")}", HiddenTagsUndoAnchor) {
-                        saved { repository.addForYouBlacklistEntry(profile, entry.source, entry.tags) }
+                    undo.offer(scope, UndoOffer("Unhid ${entry.label}", HiddenTagsUndoAnchor) {
+                        saved { entry.hideAgain(repository, profile) }
                     })
                 }
             }
@@ -54,6 +54,3 @@ internal fun ShellHiddenTagsSheet(shell: TheoriaShell) {
         onDismiss = { requests.open = false },
     )
 }
-
-private fun AppSettings.activeHiddenTags() = forYouBlacklistByProfile[activeProfileId].orEmpty()
-    .sortedWith(compareBy({ it.source.id }, { it.tags.joinToString(" ") }))

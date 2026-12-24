@@ -43,9 +43,9 @@ class ViewerOverviewTest {
             }
         }
         compose.runOnIdle { reduce(ViewerAction.SetOverviewVisible(true)) }
-        compose.runOnIdle { assertTrue(state.value.overview.visible) }
+        compose.runOnIdle { assertTrue(state.value.overviewVisible) }
         compose.runOnIdle { reduce(ViewerAction.AppendPosts(requireNotNull(state.value.session), listOf(testPost(sourcePostId = "next")))) }
-        compose.runOnIdle { assertTrue(state.value.overview.visible) }
+        compose.runOnIdle { assertTrue(state.value.overviewVisible) }
     }
 
     @Test fun `the top bar's Back closes an open overview, not the Viewer`() {
@@ -58,7 +58,7 @@ class ViewerOverviewTest {
         compose.runOnIdle { reduce(ViewerAction.SetOverviewVisible(true)) }
         compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle {
-            assertFalse(state.value.overview.visible)
+            assertFalse(state.value.overviewVisible)
             assertFalse(actions.any { it is ViewerAction.PrepareDismiss })
         }
     }
@@ -71,7 +71,7 @@ class ViewerOverviewTest {
         compose.onNodeWithText("2").performClick()
         compose.runOnIdle {
             assertEquals(1, state.value.currentPage?.selectedMediaIndex)
-            assertFalse(state.value.overview.visible)
+            assertFalse(state.value.overviewVisible)
         }
     }
 
@@ -81,18 +81,18 @@ class ViewerOverviewTest {
         val session = ViewerSessionIdentity("one-page")
         val settled = createViewerUiState(session, listOf(chapter), series = reading)
         assertTrue(viewerOverviewAvailable(settled.currentPage, reading))
-        assertTrue(settled.overview.available)
-        assertTrue(reduceViewerState(settled, ViewerAction.SetOverviewVisible(true)).state.overview.visible)
+        assertTrue(settled.overviewAvailable)
+        assertTrue(reduceViewerState(settled, ViewerAction.SetOverviewVisible(true)).state.overviewVisible)
 
         val feed = createViewerUiState(session, listOf(chapter))
         assertFalse(viewerOverviewAvailable(feed.currentPage, null))
-        assertFalse(reduceViewerState(feed, ViewerAction.SetOverviewVisible(true)).state.overview.visible)
+        assertFalse(reduceViewerState(feed, ViewerAction.SetOverviewVisible(true)).state.overviewVisible)
 
         val loading = createViewerUiState(
             session, listOf(chapter.copy(media = emptyList(), full = null, galleryLengthUnknown = true)),
             requiresResolution = { true }, series = reading,
         )
         assertFalse(viewerOverviewAvailable(loading.currentPage, reading))
-        assertFalse(reduceViewerState(loading, ViewerAction.SetOverviewVisible(true)).state.overview.visible)
+        assertFalse(reduceViewerState(loading, ViewerAction.SetOverviewVisible(true)).state.overviewVisible)
     }
 }

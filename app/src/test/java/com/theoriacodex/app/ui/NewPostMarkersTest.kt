@@ -152,7 +152,7 @@ class NewPostMarkersTest {
                 SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[0].id.markKey()), checkedAtEpochMs = 1)))
             }
             data.settingsRepository.updateSettings { current ->
-                current.copy(followedCreators = listOf(FollowedCreator(followed, "a", latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1)))
+                current.copy(followedCreators = listOf(FollowedCreator(followed, "a", NewPostMarks(latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1))))
             }
         }
         compose.setContent {
@@ -273,7 +273,7 @@ class NewPostMarkersTest {
             data, SAVED_SEARCHES_CODEX_ID, copies,
             SavedMarks(
                 mapOf(SAVED_SEARCHES_CODEX_ID to news.marks.values.flatMapTo(mutableSetOf()) { it.newPostIds }),
-                news.marks.values.flatMapTo(mutableSetOf()) { it.seenPostIds },
+                news.marks.values.flatMapTo(mutableSetOf()) { it.knownPostIds },
             ),
         )
         val feed = rememberFeedView("new-post-markers", cards, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)

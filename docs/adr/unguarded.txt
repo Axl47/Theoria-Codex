@@ -16,7 +16,6 @@
 0124-feed-pipeline-and-grid.md
 0126-post-tag-sheet-editing.md
 0127-quick-save-and-undo.md
-0128-search-service-rules.md
 0129-triage-deck-ordered-writes.md
 0130-viewer-animated-playback.md
 0132-creator-page-seen-marks-and-account-header.md
@@ -24,7 +23,6 @@
 0137-search-composer-sheet-and-bar-gestures.md
 0138-search-composer-tag-editing.md
 0140-search-results-notices-and-recovery.md
-0141-tag-suggestion-store.md
 0142-codex-collection-source-reads.md
 0143-codex-detail-filtering-and-selection.md
 0144-codex-library-commands.md

@@ -2,7 +2,6 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import java.util.UUID
 
 data class GroupFollowChange(val members: List<CreatorProfile>, val removed: RemovedFollows?)
@@ -48,24 +47,6 @@ internal suspend fun CreatorFollowsRepository.followMembers(members: List<Creato
     settings.updateSettings { current ->
         val missing = members.missingFollows(current.followedCreators, clock())
         if (missing.isEmpty()) current else current.copy(followedCreators = current.followedCreators + missing)
-    }
-}
-
-suspend fun CreatorFollowsRepository.markShownMembers(
-    members: List<CreatorProfile>,
-    shown: Collection<PostId>,
-    suppliers: Map<PostId, Set<String>>? = null,
-) {
-    val shownIds = members.associate { member ->
-        val key = member.followKey()
-        key to shown.filter { it.source == member.source && (suppliers == null || suppliers[it]?.contains(key) == true) }.map(PostId::sourcePostId)
-    }
-    settings.updateSettings { current ->
-        val marked = current.followedCreators.map { follow ->
-            val ids = shownIds[follow.creator.followKey()]
-            if (ids == null || follow.marks.userSeenPostIds.containsAll(ids)) follow else follow.withMarks(follow.marks.including(ids))
-        }
-        if (marked == current.followedCreators) current else current.copy(followedCreators = marked)
     }
 }
 
