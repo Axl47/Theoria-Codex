@@ -189,8 +189,7 @@ compare and describe saved pictures.
 - Picture signatures (hash, predicted tags and picture vector by model id) and description vectors are Room tables
   ([persistence.md](persistence.md)); a model's rows go with the model, and hashes stay.
 - For You verdicts are a per-profile Room table; only the recent-skip read uses them.
-- The remembered deck is one cache file per install (`FirstPageStore`), cleared with the cache or any profile's
-  removal.
+- The remembered deck is one cache file (`FirstPageStore`), cleared with the cache or when any profile is removed.
 - Lane dials (Show less and today's snoozes) are a per-profile file, not backed up (`ForYouLaneDialsRepository`).
 - Linked creator groups live in settings; a profile backup is written as version 7 only when groups exist.
 - Model files live in no-backup storage and download again.
@@ -198,7 +197,8 @@ compare and describe saved pictures.
 
 ## More decisions
 
-- Also decided in records linked above: cards and pills [0134](../adr/0134-for-you-mix-owner-and-levels.md); lane
+- Also decided in records linked above: cards and pills [0134](../adr/0134-for-you-mix-owner-and-levels.md),
+  side by side on a sideways phone [0355](../adr/0355-for-you-card-beside-its-details-on-a-sideways-phone.md); lane
   refills and page limits [0133](../adr/0133-for-you-lanes-and-deals.md); media choice and saving a trail's search
   [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md); picture affinity
   [0087](../adr/0087-tag-affinity-scoring.md); which hidden tags to offer first

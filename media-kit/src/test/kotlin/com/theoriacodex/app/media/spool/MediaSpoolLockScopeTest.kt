@@ -68,7 +68,7 @@ class MediaSpoolLockScopeTest {
             withTimeout(OTHER_KEY_MS) { cancelledOther.join() }
             assertTrue("other key is busy in PREPARE before clear snapshots", other.key in spool.audit().ops.keys)
             val clearing = scope.launch { spool.clear() }
-            until { blockedOn(holder) }
+            until { spool.purgeBlockedOn(holder) }
             clearing.cancel()
             withTimeout(OTHER_KEY_MS) { clearing.join() }
             assertTrue("other key was still seeding when clear's caller was cancelled", other.key in spool.audit().ops.keys)
@@ -304,7 +304,7 @@ class MediaSpoolLockScopeTest {
         entered.await()
         val firstPass = try {
             val firstPass = scope.async { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
-            until { blockedOn(holder) }
+            until { spool.purgeBlockedOn(holder) }
             withTimeout(OTHER_KEY_MS) { firstPass.await() }
             spool.markCurrent(listOf(request.key))
             spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
@@ -337,7 +337,7 @@ class MediaSpoolLockScopeTest {
         val evicting = try {
             spool.markCurrent(emptyList())
             val evicting = scope.async { spool.open(third, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) } }
-            until { blockedOn(holder) }
+            until { spool.purgeBlockedOn(holder) }
             val reopened = withTimeout(OTHER_KEY_MS) { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() } }
             assertEquals("the other key was evicted with the fenced one", SpoolOrigin.STARTED to host.bytes.toList(), reopened.first to reopened.second.toList())
             withTimeout(OTHER_KEY_MS) { evicting.await() }
@@ -474,7 +474,7 @@ class MediaSpoolLockScopeTest {
         entered.await()
         val firstPass = try {
             val firstPass = scope.async { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
-            until { blockedOn(holder) }
+            until { spool.purgeBlockedOn(holder) }
             withTimeout(OTHER_KEY_MS) { firstPass.await() }
             spool.markCurrent(listOf(request.key))
             armed.set(true)
@@ -504,6 +504,8 @@ class MediaSpoolLockScopeTest {
 
         fun before(instant: Long): Int = synchronized(asked) { asked.count { it < instant } }
     }
+
+    private fun MediaSpool.purgeBlockedOn(holder: Thread): Boolean = audit().ops[request.key] == "PURGE" && blockedOn(holder)
 
     private fun blockedOn(holder: Thread): Boolean =
         ManagementFactory.getThreadMXBean().dumpAllThreads(true, false).any { info ->

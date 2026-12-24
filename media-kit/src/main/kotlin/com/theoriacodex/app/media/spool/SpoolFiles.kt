@@ -34,7 +34,7 @@ internal class SpoolFiles(
         val othersGone = ofKey(key) { file -> file == candidate || doomedHere.any { it.owns(file) } }.map(File::delete).all { it }
         val adoptable = candidate != null && othersGone && (candidate == plain || candidate.renameTo(plain))
         if (candidate != null && !adoptable) candidate.delete()
-        val plainFree = doomedHere.none { it.finalFile.value != null } && !plain.exists()
+        val plainFree = doomedHere.isEmpty() && !plain.exists()
         val final = if (adoptable || plainFree) plain else File(directory, "$key.$generation$FINAL_SUFFIX")
         var seededNow = false
         if (!final.exists()) {

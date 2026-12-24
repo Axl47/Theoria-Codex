@@ -177,7 +177,7 @@ private fun UnpreparedSearchVideoPreview(
             FeedAsyncImage(
                 model = previewModel,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = LocalCardMediaScale.current,
                 modifier = Modifier.fillMaxSize(),
                 isActive = false,
             )
@@ -407,6 +407,7 @@ private fun PreparedSearchVideoPreview(
                 } ?: Modifier,
             ),
     ) {
+        val resizing = if (LocalCardMediaScale.current == ContentScale.Fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { factoryContext ->
@@ -416,7 +417,6 @@ private fun PreparedSearchVideoPreview(
                 }.apply {
                     state.showPlayerIn(this, state.player)
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     state.playerView = this
                     isClickable = false
                     isFocusable = false
@@ -425,7 +425,7 @@ private fun PreparedSearchVideoPreview(
             update = { playerView ->
                 state.playerView = playerView
                 playerView.useController = false
-                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                playerView.resizeMode = resizing
                 state.showPlayerIn(playerView, state.player)
                 playerView.isClickable = false
                 playerView.isFocusable = false
@@ -443,7 +443,7 @@ private fun PreparedSearchVideoPreview(
             FeedAsyncImage(
                 model = previewModel,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = LocalCardMediaScale.current,
                 modifier = Modifier.fillMaxSize(),
                 isActive = true,
             )

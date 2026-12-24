@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -35,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.comments.ViewerComments
 import com.theoriacodex.app.source.displayName
@@ -148,7 +151,7 @@ internal fun BoxScope.ViewerChromeOverlays(
     }
     if (frame.locked) {
         ViewerLockOverlay(
-            unlockVisible = screen.unlockPeekVisible || frame.touchExplorationEnabled,
+            unlockVisible = screen.showsUnlock(frame),
             onTapScreen = screen::revealUnlock,
             onUnlock = {
                 screen.hideUnlock()
@@ -313,6 +316,12 @@ private fun BoxScope.ViewerRelatedStripOverlay(
     }
 }
 
+internal fun ViewerScreenState.showsUnlock(frame: ViewerFrame): Boolean = frame.locked && (unlockPeekVisible || frame.touchExplorationEnabled)
+
+@Composable
+internal fun viewerUnlockHeight(): Dp =
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + VIEWER_UNLOCK_MARGIN + LocalMinimumInteractiveComponentSize.current
+
 @Composable
 private fun BoxScope.ViewerLockOverlay(
     unlockVisible: Boolean,
@@ -330,7 +339,7 @@ private fun BoxScope.ViewerLockOverlay(
         modifier = Modifier
             .align(Alignment.BottomStart)
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(VIEWER_UNLOCK_MARGIN),
     ) {
         IconButton(
             onClick = onUnlock,
@@ -479,3 +488,5 @@ internal fun viewerIndexLabel(mediaIndex: Int, mediaCount: Int, units: ViewerUni
     val pages = if (unit != null && units.sizeOf(unit) == 2) "${lead + 1}–${lead + 2}" else "${mediaIndex + 1}"
     return "$pages / $mediaCount"
 }
+
+private val VIEWER_UNLOCK_MARGIN = 12.dp
