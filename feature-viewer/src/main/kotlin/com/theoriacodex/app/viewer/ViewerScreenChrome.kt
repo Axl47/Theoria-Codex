@@ -41,6 +41,7 @@ import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPanel
+import com.theoriacodex.app.viewer.state.pendingQueue
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SubtitleTuning
@@ -274,7 +275,12 @@ private fun BoxScope.ViewerTopBarOverlay(
 @Composable
 private fun ViewerTopBarTrail(frame: ViewerFrame, trail: ViewerTrail, config: ViewerScreenConfig, screen: ViewerScreenState, controls: ViewerControls) {
     if (frame.mediaOverviewVisible) return
-    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsing, screen.trailForks, controls::markInteraction)
+    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsing, screen.trailForks, controls::markInteraction) {
+        ViewerUpNextChip(frame.uiState.pendingQueue.size) {
+            controls.markInteraction()
+            controls.setPanelOpen(ViewerPanel.UP_NEXT, true)
+        }
+    }
 }
 
 @Composable

@@ -199,6 +199,7 @@ private fun ViewerLoadedScreen(
     if (uiState.controls.panel == ViewerPanel.INFO && !inPictureInPicture) {
         ViewerInfoSheet(selection, controls, host, config, uiState.series, videoPositions, saveContext.query, contextActions, comments, trail, grabber)
     }
+    if (uiState.controls.panel == ViewerPanel.UP_NEXT && !inPictureInPicture) ViewerUpNextSheet(controls)
 }
 
 @Composable
