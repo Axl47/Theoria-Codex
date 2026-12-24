@@ -414,7 +414,7 @@ private fun ViewerResumeFrameImage(frame: ImageBitmap, fillScreen: Boolean, modi
     Image(
         frame,
         contentDescription = null,
-        modifier = modifier.fillMaxSize().testTag(VIEWER_VIDEO_RESUME_FRAME_TAG),
+        modifier = modifier.fillMaxSize().background(Color.Black).testTag(VIEWER_VIDEO_RESUME_FRAME_TAG),
         contentScale = if (fillScreen) ContentScale.Crop else ContentScale.Fit,
     )
 }
