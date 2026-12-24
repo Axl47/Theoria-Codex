@@ -63,9 +63,9 @@ internal fun InboxSheet(shell: TheoriaShell, onDismiss: () -> Unit) {
     val units by remember(container) { container.observeUnits() }.collectAsStateWithLifecycle(null)
     val sectionsOpen by remember(store) { store.observeInboxSectionsOpen() }.collectAsStateWithLifecycle(null)
     LaunchedEffect(Unit) { cancelSkipped(context) }
+    val live = units ?: return
+    val saved = sectionsOpen ?: return
     TheoriaBottomSheet(onDismissRequest = onDismiss) {
-        val live = units ?: return@TheoriaBottomSheet
-        val saved = sectionsOpen ?: return@TheoriaBottomSheet
         val sections = live.inboxSections(System.currentTimeMillis())
         if (sections.isEmpty()) {
             Text("Nothing new", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
