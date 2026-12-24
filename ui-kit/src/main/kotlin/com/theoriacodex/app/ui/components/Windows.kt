@@ -1,6 +1,7 @@
 package com.theoriacodex.app.ui.components
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -14,6 +15,7 @@ import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -68,9 +70,11 @@ fun TheoriaBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val clipboard = callerClipboard()
+    val window = LocalWindowInfo.current.containerSize
+    val belowStatusBar = if (window.width > window.height) Modifier.statusBarsPadding() else Modifier
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        modifier = belowStatusBar.then(modifier),
         sheetState = sheetState,
         sheetMaxWidth = sheetMaxWidth,
         dragHandle = dragHandle,
