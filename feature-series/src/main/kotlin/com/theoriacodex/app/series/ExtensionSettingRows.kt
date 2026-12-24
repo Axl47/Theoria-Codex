@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import com.theoriacodex.app.ui.components.TheoriaAlertDialog
+import com.theoriacodex.app.ui.components.TheoriaTextEntryDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -89,7 +90,7 @@ internal fun MultiChoiceDialog(title: String, options: List<ExtensionSettingOpti
 @Composable
 private fun TextSettingDialog(setting: ExtensionSetting.Text, onDismiss: () -> Unit, onChange: (ExtensionSetting) -> Unit) {
     var value by remember(setting) { mutableStateOf(setting.value) }
-    TheoriaAlertDialog(
+    TheoriaTextEntryDialog(
         onDismissRequest = onDismiss,
         title = { Text(setting.dialogTitle ?: setting.title) },
         text = {

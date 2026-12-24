@@ -37,7 +37,7 @@ fun NameEntryDialog(
         if (optional || trimmed.isNotBlank()) onSave(trimmed)
     }
 
-    TheoriaAlertDialog(
+    TheoriaTextEntryDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

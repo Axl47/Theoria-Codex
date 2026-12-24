@@ -2,7 +2,7 @@ package com.theoriacodex.app.recents
 
 import com.theoriacodex.app.ui.components.focusOnOpen
 import androidx.compose.foundation.layout.Column
-import com.theoriacodex.app.ui.components.TheoriaAlertDialog
+import com.theoriacodex.app.ui.components.TheoriaTextEntryDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,7 +27,7 @@ fun SavedSearchNameDialog(
     var name by rememberSaveable(initialName, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(initialName, TextRange(0, initialName.length)))
     }
-    TheoriaAlertDialog(
+    TheoriaTextEntryDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (renaming) "Rename search" else "Save search") },
         text = {

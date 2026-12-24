@@ -39,7 +39,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
-import com.theoriacodex.app.ui.components.TheoriaAlertDialog
+import com.theoriacodex.app.ui.components.TheoriaTextEntryDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -467,15 +468,15 @@ fun CreateCodexDialog(
     onDismiss: () -> Unit,
     onCreate: (String) -> Unit,
 ) {
-    var value by remember { mutableStateOf("") }
+    var value by remember { mutableStateOf(TextFieldValue()) }
 
     fun createIfValid() {
-        val trimmed = value.trim()
+        val trimmed = value.text.trim()
         if (trimmed.isBlank()) return
         onCreate(trimmed)
     }
 
-    TheoriaAlertDialog(
+    TheoriaTextEntryDialog(
         onDismissRequest = onDismiss,
         title = { Text("Create Codex") },
         text = {
@@ -490,7 +491,7 @@ fun CreateCodexDialog(
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth().focusOnOpen(),
                     value = value,
-                    onValueChange = { input -> value = input.replace("\n", " ") },
+                    onValueChange = { input -> value = input.copy(text = input.text.replace("\n", " ")) },
                     label = { Text("Codex name") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
