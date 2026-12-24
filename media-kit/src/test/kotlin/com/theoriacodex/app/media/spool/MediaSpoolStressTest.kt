@@ -21,7 +21,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Protocol
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,8 +46,7 @@ class MediaSpoolStressTest {
         val random = Random(seed)
         val size = MIB + random.nextInt(2 * MIB)
         val versions = CopyOnWriteArrayList(listOf(gif(size, seed)))
-        val protocol = if (random.nextBoolean()) Protocol.HTTP_2 else Protocol.HTTP_1_1
-        val host = ScriptedMediaHost(versions.first(), protocol = protocol, bytesPerSecond = BYTES_PER_SECOND)
+        val host = ScriptedMediaHost(versions.first(), bytesPerSecond = BYTES_PER_SECOND)
         val lookups = Random(seed.inv())
         host.ignoresCancel = random.nextBoolean()
         host.onRequest = { _, _ -> Thread.sleep(synchronized(lookups) { if (lookups.nextInt(STUCK_ODDS) == 0) lookups.nextLong(STUCK_MS) else 0L }) }

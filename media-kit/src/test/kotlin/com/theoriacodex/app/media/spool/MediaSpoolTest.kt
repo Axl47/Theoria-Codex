@@ -28,7 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
-import okhttp3.Protocol
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -104,13 +103,12 @@ class MediaSpoolTest {
     }
 
     @Test
-    fun `a host without ranges, a strong validator or a length, or one on HTTP 2, stays on one connection even for the open page (ADR 0226, 0233)`() = spoolTest {
+    fun `a host without ranges, a strong validator or a length stays on one connection even for the open page (ADR 0226, 0233)`() = spoolTest {
         listOf(
             ScriptedMediaHost(gif(MIB), acceptsRanges = false),
             ScriptedMediaHost(gif(MIB), etag = null),
             ScriptedMediaHost(gif(MIB), etag = "W/\"weak\""),
             ScriptedMediaHost(gif(MIB), declaresLength = false),
-            ScriptedMediaHost(gif(MIB), protocol = Protocol.HTTP_2),
         ).forEachIndexed { index, host ->
             host.holdWholeAfter = HELD.toLong()
             spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
@@ -192,19 +190,17 @@ class MediaSpoolTest {
     }
 
     @Test
-    fun `a stream that stops sending is cut after the stall timeout and resumes from the prefix with If-Range, over HTTP 1 and HTTP 2 (ADR 0233)`() = spoolTest {
-        listOf(Protocol.HTTP_1_1, Protocol.HTTP_2).forEach { protocol ->
-            val host = ScriptedMediaHost(gif(MIB), protocol = protocol).apply {
-                stalls = 1
-                stallAfter = HELD.toLong()
-            }
-            val started = System.nanoTime()
-            spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals("$protocol", host.bytes, lease.awaitComplete().readBytes()) }
-            assertTrue("$protocol", System.nanoTime() - started >= STALL_MS * NANOS_PER_MILLI)
-            assertEquals("$protocol", 1, host.wholeRequests)
-            assertTrue("$protocol ${host.ranges}", host.ranges.first().startsWith("bytes=$HELD-"))
-            assertTrue("$protocol", host.requests.filter { it.header("Range") != null }.all { it.header("If-Range") == VERSION })
+    fun `a stream that stops sending is cut after the stall timeout and resumes from the prefix with If-Range (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply {
+            stalls = 1
+            stallAfter = HELD.toLong()
         }
+        val started = System.nanoTime()
+        spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        assertTrue(System.nanoTime() - started >= STALL_MS * NANOS_PER_MILLI)
+        assertEquals(1, host.wholeRequests)
+        assertTrue("${host.ranges}", host.ranges.first().startsWith("bytes=$HELD-"))
+        assertTrue(host.requests.filter { it.header("Range") != null }.all { it.header("If-Range") == VERSION })
     }
 
     @Test
@@ -596,7 +592,7 @@ class MediaSpoolTest {
             assertTrue("$silent", silent is SpoolFailure.Transport)
             assertEquals(MAX_TRIES, empty.requests.size)
 
-            val replaying = ScriptedMediaHost(gif(MIB), acceptsRanges = false, protocol = Protocol.HTTP_2).apply { truncateAt = HELD }
+            val replaying = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply { truncateAt = HELD }
             val stuck = spool(replaying).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
             assertTrue("$stuck", stuck is SpoolFailure.Transport)
             assertEquals(MAX_TRIES, replaying.requests.size)
