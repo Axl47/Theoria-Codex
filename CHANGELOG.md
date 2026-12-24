@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- A video, GIF or Pixiv animation in a grid that fails to load because the site is busy or the connection drops tries again by itself while it is on screen, instead of staying still until you open and close a post or scroll away.
 - Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
 
 ## [2.4.0] - 2026-12-24

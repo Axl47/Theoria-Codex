@@ -15,10 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +83,9 @@ import com.theoriacodex.app.viewer.ViewerRendererControls
 import com.theoriacodex.app.viewer.ViewerRendererEvents
 import com.theoriacodex.app.viewer.ViewerReturnCorners
 import com.theoriacodex.app.viewer.ViewerReturnRequest
+import com.theoriacodex.app.viewer.answeredTooManyRequests
+import com.theoriacodex.app.viewer.feedCardRetryDelayMs
+import com.theoriacodex.app.viewer.retryingFeedCard
 import com.theoriacodex.app.viewer.viewerReturnCorners
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
@@ -91,6 +94,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -308,6 +312,22 @@ private class SearchCardImageProgress {
     var preparedIndex by mutableIntStateOf(0)
     var hasVisibleImage by mutableStateOf(false)
     var posterMemoryCacheKey by mutableStateOf<MemoryCache.Key?>(null)
+    var loads by mutableIntStateOf(0)
+        private set
+    var exhausted by mutableStateOf(false)
+    private val errors = mutableListOf<Throwable>()
+
+    fun noteError(error: Throwable) {
+        errors += error
+    }
+
+    suspend fun reloadAfterDelay() {
+        delay(errors.feedCardRetryDelayMs(loads) ?: return)
+        errors.clear()
+        exhausted = false
+        displayedIndex = 0
+        loads += 1
+    }
 
     fun onImageShown(result: SuccessResult, activation: MediaDeliveryActivation?) {
         hasVisibleImage = true
@@ -505,6 +525,9 @@ private fun SearchCardImageUpgradeEffect(
     resolution: SearchCardResolution,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
 ) {
+    LaunchedEffect(progress, progress.exhausted, playbackActive) {
+        if (progress.exhausted && playbackActive) progress.reloadAfterDelay()
+    }
     val context = LocalContext.current
     val pendingUpgrades = remember(plan, progress.displayedIndex) { plan.upgradeIndicesAfter(progress.displayedIndex) }
     val upgradesToAnimation = pendingUpgrades.firstOrNull()
@@ -516,9 +539,12 @@ private fun SearchCardImageUpgradeEffect(
             return@LaunchedEffect
         }
         if (upgradesToAnimation) gate.awaitStart()
-        for (nextIndex in pendingUpgrades) {
-            val done = tryImageUpgrade(context, plan, nextIndex, progress, decodeSize, post, upgradesToAnimation, resolution, recoverPostMedia)
-            if (done) return@LaunchedEffect
+        retryingFeedCard {
+            val errors = pendingUpgrades.map { nextIndex ->
+                tryImageUpgrade(context, plan, nextIndex, progress, decodeSize, post, upgradesToAnimation, resolution, recoverPostMedia)
+                    ?: return@retryingFeedCard emptyList()
+            }
+            errors.takeIf { upgradesToAnimation }.orEmpty()
         }
     }
 }
@@ -533,29 +559,29 @@ private suspend fun tryImageUpgrade(
     upgradesToAnimation: Boolean,
     resolution: SearchCardResolution,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
-): Boolean {
+): Throwable? {
     val candidate = plan.candidates[nextIndex]
     val result = runCatchingPreservingCancellation {
         context.imageLoader.execute(
             buildFeedImageRequest(context = context, url = candidate.location, sourceKey = post.id.source, decodeSize = decodeSize, progressiveGif = ProgressiveGif.FEED_CARD.takeIf { isGifMediaRef(candidate.ref) })
         )
-    }.getOrNull()
-    if (result is SuccessResult) {
+    }.getOrElse { return it }
+    if (result !is ErrorResult) {
         progress.preparedIndex = nextIndex
         progress.displayedIndex = nextIndex
-        return true
+        return null
     }
-    return upgradesToAnimation && recoverFailedUpgrade(result, candidate, post, resolution, recoverPostMedia)
+    val recovered = upgradesToAnimation && recoverFailedUpgrade(result.throwable, candidate, post, resolution, recoverPostMedia)
+    return result.throwable.takeUnless { recovered }
 }
 
 private suspend fun recoverFailedUpgrade(
-    result: coil.request.ImageResult?,
+    error: Throwable,
     candidate: MediaDeliveryCandidate,
     post: Post,
     resolution: SearchCardResolution,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
-): Boolean = result is ErrorResult &&
-    resolution.canRecover(recoverPostMedia != null, result.throwable, candidate.location) &&
+): Boolean = resolution.canRecover(recoverPostMedia != null, error, candidate.location) &&
     resolution.recover(post, candidate.ref.copy(url = candidate.location), recoverPostMedia)
 
 @Composable
@@ -582,8 +608,8 @@ private fun SearchCardMedia(
 ) {
     val scope = rememberCoroutineScope()
     val videoPlayback = rememberCardVideoPlayback(videoRef, post.id.source, videoActivation)
-    var videoPlaybackFailed by rememberCardVideoFailure(post, videoPlayback, videoActivation, resolution.pending, playbackActive)
-    FeedAutoplayVideoEffect(autoplayProbe, videoRef, post, videoPlaybackFailed)
+    val videoFailure = rememberCardVideoFailure(post, videoPlayback, videoActivation, resolution.pending, playbackActive)
+    FeedAutoplayVideoEffect(autoplayProbe, videoRef, post, videoFailure.failed)
     when {
         isPixivUgoiraPost(post) && pixivUgoiraClient != null -> PixivUgoiraPlayer(
             postId = post.id.sourcePostId,
@@ -596,7 +622,7 @@ private fun SearchCardMedia(
             sizeBucket = UgoiraSizeBucket.CARD,
             loadingPreview = { SearchCardAnimationPoster(imageModel, description, progress, lastCandidateIndex) },
         )
-        videoRef != null && !videoPlaybackFailed -> SearchVideoPreview(
+        videoRef != null && !videoFailure.failed -> SearchVideoPreview(
             media = videoRef,
             mediaIndex = searchCardVideoIndex(post, watchedPost, videoRef),
             postId = post.id,
@@ -609,29 +635,31 @@ private fun SearchCardMedia(
             cardActivation = videoActivation,
             previewModel = imageModel,
             modifier = Modifier.fillMaxSize(),
-            onPlaybackError = { rateLimited ->
-                videoPlaybackFailed = true
-                if (!rateLimited && resolution.resolvedPost == null && (refreshOnPreviewError || post.isVideo)) {
+            onPlaybackError = { error ->
+                videoFailure.record(error)
+                if (error?.answeredTooManyRequests != true && resolution.resolvedPost == null && (refreshOnPreviewError || post.isVideo)) {
                     videoActivation.restartIfShown()
                     resolution.requestPreview(scope, resolvePostById)
                 }
             },
             onDurationKnown = { durationMs -> if (isAuthoritativeDurationMedia(post, videoRef)) onAuthoritativeDurationKnown(durationMs) },
         )
-        imageModel != null -> FeedAsyncImage(
-            model = imageModel,
-            contentDescription = description,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-            isActive = playbackActive,
-            onSuccess = { result -> progress.onImageShown(result, previewCandidate?.activation) },
-            onError = { state ->
-                handleSearchCardImageError(
-                    state.result.throwable, post, previewCandidate, progress, lastCandidateIndex, resolution,
-                    resolvePostById, recoverPostMedia, refreshOnPreviewError, scope,
-                )
-            },
-        )
+        imageModel != null -> key(progress.loads) {
+            FeedAsyncImage(
+                model = imageModel,
+                contentDescription = description,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                isActive = playbackActive,
+                onSuccess = { result -> progress.onImageShown(result, previewCandidate?.activation) },
+                onError = { state ->
+                    handleSearchCardImageError(
+                        state.result.throwable, post, previewCandidate, progress, lastCandidateIndex, resolution,
+                        resolvePostById, recoverPostMedia, refreshOnPreviewError, scope,
+                    )
+                },
+            )
+        }
         else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(text = "No preview", style = MaterialTheme.typography.bodySmall)
         }
@@ -645,13 +673,35 @@ private fun rememberCardVideoFailure(
     activation: FeedVideoActivation,
     lookupPending: Boolean,
     playbackActive: Boolean,
-): MutableState<Boolean> {
-    val failed = remember(post.id.source, post.id.sourcePostId, playback) { mutableStateOf(false) }
-    LaunchedEffect(activation, failed.value, lookupPending, playbackActive) {
-        if (!failed.value) return@LaunchedEffect
+): CardVideoFailure {
+    val failure = remember(post.id.source, post.id.sourcePostId, playback) { CardVideoFailure() }
+    LaunchedEffect(activation, failure.failed, lookupPending, playbackActive) {
+        if (!failure.failed) return@LaunchedEffect
         if (lookupPending && playbackActive) activation.begin() else activation.end()
     }
-    return failed
+    LaunchedEffect(failure, failure.failed, playbackActive) {
+        if (failure.failed && playbackActive) failure.clearAfterDelay()
+    }
+    return failure
+}
+
+@Stable
+private class CardVideoFailure {
+    var failed by mutableStateOf(false)
+        private set
+    private var failures = 0
+    private var retryDelayMs: Long? = null
+
+    fun record(error: Throwable?) {
+        retryDelayMs = error?.feedCardRetryDelayMs(failures)
+        failures += 1
+        failed = true
+    }
+
+    suspend fun clearAfterDelay() {
+        delay(retryDelayMs ?: return)
+        failed = false
+    }
 }
 
 @Composable
@@ -689,16 +739,19 @@ private fun handleSearchCardImageError(
     scope: CoroutineScope,
 ) {
     val canAdvance = !progress.hasVisibleImage && progress.displayedIndex < lastCandidateIndex
+    progress.noteError(error)
+    val giveUp = {
+        if (canAdvance) progress.displayedIndex += 1 else progress.exhausted = !progress.hasVisibleImage
+    }
     val previewUrl = candidate?.location
     val failedRef = candidate?.ref?.copy(url = previewUrl)
     if (failedRef != null && resolution.canRecover(recoverPostMedia != null, error, previewUrl)) {
         scope.launch {
-            if (!resolution.recover(post, failedRef, recoverPostMedia) && canAdvance) progress.displayedIndex += 1
+            if (!resolution.recover(post, failedRef, recoverPostMedia)) giveUp()
         }
-    } else if (canAdvance) {
-        progress.displayedIndex += 1
-    } else if (resolution.resolvedPost == null && refreshOnPreviewError) {
-        resolution.requestPreview(scope, resolvePostById)
+    } else {
+        giveUp()
+        if (!canAdvance && resolution.resolvedPost == null && refreshOnPreviewError) resolution.requestPreview(scope, resolvePostById)
     }
 }
 
