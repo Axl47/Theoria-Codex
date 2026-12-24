@@ -387,6 +387,9 @@ private fun List<SeriesCheckRow>.toFacts(): List<SeriesCheckFacts> = groupBy { i
 }
 
 private fun Series.keeping(stored: Series): Series = copy(
+    coverUrl = coverUrl ?: stored.coverUrl,
+    author = author ?: stored.author,
+    genres = genres.ifEmpty { stored.genres },
     description = description ?: stored.description,
     status = status.takeUnless { it == SeriesStatus.UNKNOWN } ?: stored.status,
     memo = memo ?: stored.memo,

@@ -81,6 +81,20 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
         assertEquals(left, genre.getBoundsInRoot().top)
     }
 
+    @Test
+    fun aFollowedSeriesOpenedFromBrowseKeepsTheAuthorItsListingLeavesOut_adr_0015() {
+        launch()
+        val repository = checkNotNull(container.series).repository
+        io { repository.store(FixtureSeries.manga.copy(author = "Fixture Author")) }
+        tab("Series")
+        activate(compose.onNodeWithTag("series-view-browse"))
+        awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
+
+        activate(compose.onNodeWithText(FixtureSeries.TITLE))
+
+        waitFor("the page still names the author") { compose.onAllNodes(hasText("Fixture Author", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     private companion object {
         const val DOUBLE_TAP_GAP_MS = 80L
     }
