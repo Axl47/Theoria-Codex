@@ -39,8 +39,9 @@ internal class VerticalPageShapes(fallback: Float) {
 
     fun painted(index: Int, width: Float, height: Float) {
         if (width <= 0f || height <= 0f) return
-        state(index).floatValue = width / height
-        latest = width / height
+        val held = shape(index)
+        if (held == null || minOf(abs(width - held * height), abs(height - width / held)) > PAINT_ROUNDING_PX) state(index).floatValue = width / height
+        latest = checkNotNull(shape(index))
     }
 
     private fun state(index: Int) = shapes.getOrPut(index) { mutableFloatStateOf(Float.NaN) }
@@ -83,6 +84,7 @@ private fun viewerPageLocations(post: Post, ref: ImageRef): List<String> {
 private fun readViewerPageSize(context: Context, locations: List<String>) =
     locations.firstNotNullOfOrNull { location -> readViewerImageSize(context, location) }
 
+private const val PAINT_ROUNDING_PX = 1.5f
 private const val READ_BATCH = 8
 private const val WINDOW_REREADS = 10
 private const val WINDOW_REREAD_MS = 1_000L

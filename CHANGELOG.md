@@ -13,6 +13,7 @@
 ### Fixed
 
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
+- Very tall pages above the one you are reading no longer shift the page as they load.
 
 ## [2.4.0] - 2026-12-24
 

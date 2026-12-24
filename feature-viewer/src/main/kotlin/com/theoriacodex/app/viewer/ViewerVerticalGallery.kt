@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -175,15 +176,13 @@ internal fun ViewerVerticalGallery(
     ) {
         items(pages.size, key = { index -> index }) { index ->
             val placeholder = remember { shapes.latest }
-            val shape = shapes.shape(index) ?: placeholder
             VerticalGalleryPage(
-                post, pageState, index, shape, gallery, screen.imageSession,
+                post, pageState, index, shapes, placeholder, gallery, screen.imageSession,
                 current = isCurrentPost,
                 active = isCurrentPost && index == frame.selection.mediaIndex,
                 selectedEvents = selectedEvents,
                 sharedError = frame.uiState.mediaError?.takeIf { isCurrentPost && it.mediaKey == ViewerMediaKey(post.id, index) },
                 onRetry = { host.onAction(ViewerAction.RetryMedia) },
-                onPainted = { width, height -> shapes.painted(index, width, height) },
                 onRequestMediaRecovery = host.onRequestMediaRecovery,
                 assistive = assistive,
             )
@@ -353,7 +352,8 @@ private fun VerticalGalleryPage(
     post: Post,
     pageState: ViewerPageState,
     index: Int,
-    shape: Float,
+    shapes: VerticalPageShapes,
+    placeholderShape: Float,
     gallery: ViewerVerticalGalleryState,
     imageSession: ViewerImageSession,
     current: Boolean,
@@ -361,7 +361,6 @@ private fun VerticalGalleryPage(
     selectedEvents: (ViewerMediaKey, Long) -> ViewerRendererEvents,
     sharedError: ViewerMediaError?,
     onRetry: () -> Unit,
-    onPainted: (Float, Float) -> Unit,
     onRequestMediaRecovery: ViewerMediaRecoveryRequest?,
     assistive: SemanticsPropertyReceiver.() -> Unit,
 ) {
@@ -370,6 +369,7 @@ private fun VerticalGalleryPage(
     val generation = media.loadGeneration
     val load = remember(key, generation, media.displayLocation) { VerticalPageLoad(key, generation) }
     var sharpSource by remember(load, load.attempt) { mutableStateOf<ViewerSharpSource?>(null) }
+    LaunchedEffect(shapes) { load.paintedSize?.let { shapes.painted(index, it.width, it.height) } }
     LaunchedEffect(load, active, load.painted, load.failed) {
         if (active) load.report(selectedEvents(key, generation))
     }
@@ -385,7 +385,7 @@ private fun VerticalGalleryPage(
                 if (active) assistive()
             },
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(shape), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(shapes.shape(index) ?: placeholderShape), contentAlignment = Alignment.Center) {
             key(load.attempt) {
                 ViewerImageRenderer(
                     post = post, media = media.ref, key = key, animated = false,
@@ -395,7 +395,8 @@ private fun VerticalGalleryPage(
                     onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
                     onPainted = { size, result ->
                         sharpSource = viewerSharpSource(result)
-                        onPainted(size.width, size.height)
+                        load.paintedSize = size
+                        shapes.painted(index, size.width, size.height)
                     },
                     spinnerModifier = Modifier.onVisiblePart(gallery.list, index),
                     fillWidth = true,
@@ -535,6 +536,7 @@ private class VerticalPageLoad(key: ViewerMediaKey, generation: Long) {
         private set
     var attempt by mutableIntStateOf(0)
         private set
+    var paintedSize: Size? = null
     val events = viewerRendererEvents(
         session = null, key = key, generation = generation, onAction = {}, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
     ).copy(
