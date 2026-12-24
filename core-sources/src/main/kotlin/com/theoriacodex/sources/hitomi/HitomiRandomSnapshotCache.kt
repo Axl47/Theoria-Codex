@@ -38,15 +38,7 @@ internal class HitomiRandomSnapshotCache(
         }.requireFingerprint(expectedFingerprint)
     }
 
-    fun snapshot(): HitomiRandomSnapshotCacheSnapshot {
-        val cached = entries.snapshot()
-        return HitomiRandomSnapshotCacheSnapshot(
-            maxBytes = cached.maxBytes,
-            cachedBytes = cached.cachedBytes,
-            keysInLruOrder = cached.keysInLruOrder,
-            weightsInLruOrder = cached.weightsInLruOrder,
-        )
-    }
+    internal fun snapshot(): HitomiByteBudgetCacheSnapshot<HitomiRandomSnapshotKey> = entries.snapshot()
 
     private fun cached(url: String, expectedFingerprint: String?): HitomiNozomiSnapshot? {
         return if (expectedFingerprint != null) {
@@ -89,11 +81,4 @@ internal data class HitomiRandomSnapshotKey(
 internal data class HitomiNozomiSnapshot(
     val ids: IntArray,
     val fingerprint: String,
-)
-
-internal data class HitomiRandomSnapshotCacheSnapshot(
-    val maxBytes: Long,
-    val cachedBytes: Long,
-    val keysInLruOrder: List<HitomiRandomSnapshotKey>,
-    val weightsInLruOrder: List<Pair<HitomiRandomSnapshotKey, Long>>,
 )
