@@ -1,10 +1,10 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.app.triage.HideRules
 import com.theoriacodex.app.triage.needsPictureCheck
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PictureTags
 import kotlinx.coroutines.CoroutineScope
@@ -15,7 +15,7 @@ internal const val INJECTED = 2
 
 internal class ForYouVetting(
     private val pictures: PictureTags,
-    private val hiddenTokens: StateFlow<Map<SourceKey, Set<String>>>,
+    private val hideRules: StateFlow<HideRules>,
     scope: CoroutineScope,
     private val isKnown: (PostId) -> Boolean,
     private val shows: (Post) -> Boolean,
@@ -23,7 +23,7 @@ internal class ForYouVetting(
 ) {
     private val vetting = SoleJob(scope)
 
-    val vetsPictures: Boolean get() = pictures.ready.value && hiddenTokens.value.values.any { it.isNotEmpty() }
+    val vetsPictures: Boolean get() = pictures.ready.value && hideRules.value.tags.isNotEmpty()
 
     fun vet(mix: ForYouMix) {
         vetting.launchIfIdle {

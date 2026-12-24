@@ -57,8 +57,8 @@ internal fun viewerConfirmedTap(
     chromeVisibleNow: Boolean,
 ): ViewerTapAction? {
     val bound = press?.takeIf { (it.down - tapAt).getDistance() <= touchSlop } ?: return ViewerTapAction.ToggleChrome
-    val action = viewerTapAction(bound, size, touchSlop, zoomed = zoomed, turnable = turnable, mode = mode)
-    return action.takeUnless { it == ViewerTapAction.ToggleChrome && bound.chromeVisible != chromeVisibleNow }
+    if (bound.chromeVisible != chromeVisibleNow) return null
+    return viewerTapAction(bound, size, touchSlop, zoomed = zoomed, turnable = turnable, mode = mode)
 }
 
 internal fun viewerTapTurnable(series: ViewerSeries?, shownPages: Int): Boolean =

@@ -45,6 +45,8 @@ internal class ForYouLaneControls(
 
     fun snooze(profileId: String, lane: ForYouLane) = write(profileId) { dials, today -> dials.copy(snoozed = dials.snoozed + (lane.anchor() to today)) }
 
+    fun wake(profileId: String, lane: ForYouLaneDialKey) = write(profileId) { dials, _ -> dials.copy(snoozed = dials.snoozed - lane) }
+
     fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { dials, _ -> dials.copy(showLess = dials.showLess + lane.anchor()) }
 
     fun showMore(profileId: String, lane: ForYouLane) = write(profileId) { dials, _ ->

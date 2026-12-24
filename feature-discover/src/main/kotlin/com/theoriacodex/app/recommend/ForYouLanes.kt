@@ -9,7 +9,6 @@ import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -25,13 +24,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ForYouLanesLoader(
     private val registry: SourceAdapterRegistry,
     private val store: TagSuggestionStore,
+    private val counts: TagCountCoordinator,
     private val tagAffinity: suspend (profileId: String) -> TagAffinityInputs,
     private val computation: CoroutineDispatcher,
     private val random: () -> Random?,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private val counts = TagCountCoordinator(registry, store, { _, tag -> tag })
-
     suspend fun load(request: ForYouFeedRequest): List<ForYouLane> = withContext(computation) {
         val sources = request.plannedSources.inPresentationOrder()
         val profile = request.settings.activeProfileId
@@ -137,7 +135,7 @@ internal class ForYouLanesLoader(
     }
 
     private fun lane(source: SourceKey, tags: List<String>, request: ForYouFeedRequest): ForYouLane {
-        val media = if (request.media == ForYouMedia.Animated) MediaFilter.ANIMATED else MediaFilter.ANY
+        val media = request.media.filter
         return ForYouLane(
             source, tags,
             FeedCursor(

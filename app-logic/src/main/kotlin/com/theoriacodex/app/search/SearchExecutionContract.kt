@@ -125,7 +125,6 @@ sealed interface SearchExecutionResult {
         override val statuses: List<SourceRunStatus>,
         val continuation: SearchContinuation,
         override val profileId: String? = null,
-        val folded: List<Post> = emptyList(),
     ) : SearchExecutionResult
 
     data class Failure(
@@ -151,7 +150,6 @@ sealed interface SearchPageResult {
         val posts: List<Post>,
         override val statuses: List<SourceRunStatus>,
         val continuation: SearchContinuation,
-        val folded: List<Post> = emptyList(),
     ) : SearchPageResult
 
     data class Failure(

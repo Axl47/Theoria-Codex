@@ -45,10 +45,6 @@ interface CodexRepository {
         combine(codexIds.sorted().map { observeCodexPosts(it, CodexSortMode.NEWEST_SAVED) }) { lists ->
             lists.flatMap { it }.distinctBy(Post::id)
         }
-    fun observeLibrarySaveDates(codexIds: Set<String>): Flow<Map<PostId, Long>> = if (codexIds.isEmpty()) flowOf(emptyMap()) else
-        combine(codexIds.sorted().map(::observeCodexItems)) { lists ->
-            lists.flatMap { it }.groupBy(CodexItem::postId).mapValues { (_, items) -> items.maxOf(CodexItem::savedAtEpochMs) }
-        }
     fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = if (scope.codexIds.isEmpty()) flowOf(LibrarySnapshot.Empty) else
         combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds)) { items, posts ->
             LibrarySnapshot.of(items, emptyMap(), posts)
@@ -288,8 +284,6 @@ data class CodexPostOpen(val codexId: String, val postKey: String, val label: St
 
 data class StatisticsCoverage(
     val firstDatedActivity: java.time.LocalDate? = null,
-    val lastDatedActivity: java.time.LocalDate? = null,
-    val recordedDays: Int = 0,
     val hasUndatedLegacyActivity: Boolean = false,
 )
 
@@ -345,25 +339,7 @@ interface LikesRepository {
 data class CodexBulkImportResult(
     val codex: Codex,
     val acceptedPosts: Int,
-    val insertedMemberships: Int,
     val newPosts: Set<PostId>,
-)
-
-data class CodexBulkReorderResult(
-    val applied: Boolean,
-    val movedCodices: Int,
-)
-
-data class CodexLikeSyncResult(
-    val nowLiked: Boolean,
-    val membershipChanged: Boolean,
-    val automaticMembershipsAdded: Int = 0,
-)
-
-data class CodexLikesClearResult(
-    val clearedLikes: Int,
-    val removedMemberships: Int,
-    val undo: ClearedLikesSnapshot? = null,
 )
 
 interface CodexLikesTransactions {
@@ -379,7 +355,7 @@ interface CodexLikesTransactions {
         posts: List<Post>,
     ): CodexBulkImportResult
 
-    suspend fun reorderCodices(codexIdsInOrder: List<String>): CodexBulkReorderResult
+    suspend fun reorderCodices(codexIdsInOrder: List<String>)
 
     suspend fun toggleLikeAndSyncSystemCodex(
         profileId: String,
@@ -388,12 +364,12 @@ interface CodexLikesTransactions {
         post: Post,
         tags: List<String>,
         eligibleAutomaticCodexIds: Set<String> = emptySet(),
-    ): CodexLikeSyncResult
+    ): Boolean
 
     suspend fun clearLikesAndLikedMemberships(
         profileId: String,
         systemCodexId: String,
-    ): CodexLikesClearResult
+    ): ClearedLikesSnapshot?
 
     suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot)
 }
@@ -419,23 +395,6 @@ data class SourceRuntimeSettings(
     val enabledSources: Set<SourceKey> = SourceKey.builtIns.toSet(),
     val sourceWeights: Map<SourceKey, Double> = DEFAULT_SOURCE_WEIGHTS,
     val sourceWeightsByConfiguration: Map<String, Map<SourceKey, Double>> = emptyMap(),
-)
-
-enum class ProviderHealthSnapshotStatus {
-    OK,
-    DEGRADED,
-    FAILED,
-    SKIPPED,
-    UNKNOWN,
-}
-
-data class ProviderHealthSnapshot(
-    val source: SourceKey,
-    val status: ProviderHealthSnapshotStatus,
-    val checkedAtEpochMs: Long,
-    val latencyMs: Long? = null,
-    val failureReason: String? = null,
-    val message: String? = null,
 )
 
 data class CacheSettings(
@@ -529,23 +488,22 @@ data class AppSettings(
     val recommendationProfiles: List<RecommendationProfile> = defaultRecommendationProfiles(),
     val activeProfileId: String = defaultRecommendationProfiles().first().profileId,
     val forYouBlacklistByProfile: Map<String, List<ForYouBlacklistEntry>> = emptyMap(),
+    val hiddenCreatorsByProfile: Map<String, List<CreatorProfile>> = emptyMap(),
     val favoriteTagsByProfile: Map<String, List<FavoriteTagEntry>> = emptyMap(),
-    val providerHealth: Map<SourceKey, ProviderHealthSnapshot> = emptyMap(),
 )
 
 interface SettingsRepository {
     fun observeSettings(): Flow<AppSettings>
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings)
     suspend fun setEnabledSources(enabledSources: Set<SourceKey>)
-    suspend fun setCacheFullImageOnSave(enabled: Boolean)
-    suspend fun setResolveUnknownAnimatedDurations(enabled: Boolean)
-    suspend fun setInvertMultiImageScrollDirection(enabled: Boolean)
     suspend fun setActiveProfile(profileId: String)
     suspend fun addRecommendationProfile(name: String): RecommendationProfile
     suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean
     suspend fun removeRecommendationProfile(profileId: String): Boolean
     suspend fun addForYouBlacklistEntry(profileId: String, source: SourceKey, tags: List<String>): Boolean
     suspend fun removeForYouBlacklistEntry(profileId: String, source: SourceKey, tags: List<String>): Boolean
+    suspend fun hideCreators(profileId: String, creators: List<CreatorProfile>): Boolean
+    suspend fun unhideCreators(profileId: String, creators: List<CreatorProfile>): Boolean
     suspend fun addFavoriteTag(profileId: String, source: SourceKey, tags: List<String>, name: String? = null): Boolean
     suspend fun removeFavoriteTag(profileId: String, source: SourceKey, tags: List<String>): Boolean
     suspend fun renameFavoriteTag(profileId: String, source: SourceKey, tags: List<String>, name: String?): Boolean
@@ -638,12 +596,15 @@ data class SearchAnimationFilterRestoreState(
     @SerialName("durationMaxBucket") val durationMaxBucket: Int = 25,
 )
 
-interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore {
+interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore, InboxSectionStore {
     suspend fun setLastTab(route: String)
     suspend fun getLastTab(): String?
 
     suspend fun setLibrarySection(section: String)
     suspend fun getLibrarySection(): String?
+
+    suspend fun setNotificationsAsked()
+    suspend fun wereNotificationsAsked(): Boolean
 
     fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts>
     suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts)
@@ -664,6 +625,11 @@ interface InProgressHiddenStore {
 interface LeftUnfiledStore {
     fun observeLeftUnfiled(): Flow<Set<String>>
     suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>)
+}
+
+interface InboxSectionStore {
+    fun observeInboxSectionsOpen(): Flow<Map<String, Boolean>>
+    suspend fun setInboxSectionOpen(section: String, open: Boolean)
 }
 
 interface SwitchSourceSkips {

@@ -41,6 +41,7 @@ import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPanel
+import com.theoriacodex.app.viewer.state.pendingQueue
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SubtitleTuning
@@ -218,7 +219,7 @@ private fun BoxScope.ViewerEpisodeCenterOverlay(
     ) {
         ViewerEpisodeCenterControls(
             isPlaying = frame.uiState.controls.playback.playing,
-            hideCenterPlayback = !frame.uiState.controls.playback.available || screen.activeTracks.loading || frame.uiState.mediaError != null,
+            hideCenterPlayback = !frame.uiState.playbackAvailable || screen.activeTracks.loading || frame.uiState.mediaError != null,
             onTogglePlayback = { controls.markInteraction(); onAction(ViewerAction.TogglePlayback) },
             onPrevious = previousPostOpener(navigation.currentIndex, frame, swipe, config)?.let { prev -> { controls.markInteraction(); prev() } },
             onNext = nextPostOpener(navigation.currentIndex, frame, swipe, config)?.let { next -> { controls.markInteraction(); next() } },
@@ -241,7 +242,9 @@ private fun BoxScope.ViewerTopBarOverlay(
     val selection = frame.selection
     ViewerChromeVisibility(frame.chromeStage.value >= VIEWER_CHROME_STAGE_TOP_BAR, Modifier.align(Alignment.TopCenter).then(fadesWhileScrubbing)) {
         val (title, subtitle) = frame.uiState.series.topBarTitles(selection.post)
-        val indexLabel = viewerIndexLabel(selection.mediaIndex, selection.mediaItems.size, screen.mediaPagers[selection.post.id]?.units)
+        val units = screen.mediaPagers[selection.post.id]?.units
+            ?: frame.uiState.currentPage?.takeIf { it.post.id == selection.post.id }?.let { config.shownUnits(it, frame.uiState.series, frame.isLandscape) }
+        val indexLabel = viewerIndexLabel(selection.mediaIndex, selection.mediaItems.size, units)
         val shownTrail = trail.takeUnless { frame.mediaOverviewVisible }
         ViewerChrome(
             source = title,
@@ -272,7 +275,12 @@ private fun BoxScope.ViewerTopBarOverlay(
 @Composable
 private fun ViewerTopBarTrail(frame: ViewerFrame, trail: ViewerTrail, config: ViewerScreenConfig, screen: ViewerScreenState, controls: ViewerControls) {
     if (frame.mediaOverviewVisible) return
-    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsing, screen.trailForks, controls::markInteraction)
+    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsing, screen.trailForks, controls::markInteraction) {
+        ViewerUpNextChip(frame.uiState.pendingQueue.size) {
+            controls.markInteraction()
+            controls.setPanelOpen(ViewerPanel.UP_NEXT, true)
+        }
+    }
 }
 
 @Composable

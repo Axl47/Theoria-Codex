@@ -22,21 +22,33 @@ internal data class FollowedCreatorRecord(
     @SerialName("comeback") val comeback: Boolean? = null,
     @SerialName("baselineAtEpochMs") val baselineAtEpochMs: Long? = null,
     @SerialName("followedAtEpochMs") val followedAtEpochMs: Long? = null,
+    @SerialName("baselinePostIds") val baselinePostIds: List<String>? = null,
 ) {
     fun toDomain(): FollowedCreator? {
         val sourceKey = source?.let(SourceKey::parse) ?: return null
         val query = uploadsQuery?.takeIf(String::isNotBlank) ?: return null
         val membership = membershipId?.takeIf(String::isNotBlank) ?: return null
-        return FollowedCreator(CreatorProfile(sourceKey, name.orEmpty(), profileId, profileUrl, query),
-            membership, seenPostIds.orEmpty().distinct().take(200), latestPostIds.orEmpty().distinct().take(200), checkedAtEpochMs, attemptedAtEpochMs,
-            addedAtEpochMs, unannounced.orEmpty().distinct().take(200), comeback == true, baselineAtEpochMs, followedAtEpochMs)
+        return FollowedCreator(
+            creator = CreatorProfile(sourceKey, name.orEmpty(), profileId, profileUrl, query),
+            membershipId = membership,
+            marks = NewPostMarks(
+                knownPostIds = seenPostIds.capped(), latestPostIds = latestPostIds.capped(), checkedAtEpochMs = checkedAtEpochMs,
+                addedAtEpochMs = addedAtEpochMs, unannouncedPostIds = unannounced.capped(), comeback = comeback == true,
+                baselineAtEpochMs = baselineAtEpochMs, baselinePostIds = baselinePostIds.capped(),
+            ),
+            attemptedAtEpochMs = attemptedAtEpochMs,
+            followedAtEpochMs = followedAtEpochMs,
+        )
     }
+
+    private fun List<String>?.capped() = orEmpty().distinct().take(MAX_NEW_POST_MARK_IDS)
 
     companion object {
         fun fromDomain(follow: FollowedCreator) = with(follow) {
             FollowedCreatorRecord(creator.source.id, creator.displayName, creator.profileId,
-                creator.profileUrl, creator.uploadsQuery, membershipId, seenPostIds, latestPostIds, checkedAtEpochMs, attemptedAtEpochMs,
-                addedAtEpochMs, unannouncedPostIds.takeIf { it.isNotEmpty() }, comeback.takeIf { it }, baselineAtEpochMs, followedAtEpochMs)
+                creator.profileUrl, creator.uploadsQuery, membershipId, marks.knownPostIds, marks.latestPostIds, marks.checkedAtEpochMs, attemptedAtEpochMs,
+                marks.addedAtEpochMs, marks.unannouncedPostIds.takeIf { it.isNotEmpty() }, marks.comeback.takeIf { it }, marks.baselineAtEpochMs,
+                followedAtEpochMs, marks.baselinePostIds.takeIf { it.isNotEmpty() })
         }
     }
 }

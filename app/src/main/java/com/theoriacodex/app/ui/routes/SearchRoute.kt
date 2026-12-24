@@ -106,6 +106,16 @@ internal class SearchRouteResumeObserver(
 }
 
 @Composable
+internal fun searchRouteOwner(
+    coordinator: SearchCoordinator,
+    relatedPostsLoader: RelatedPostsLoading,
+    initial: SearchAction? = null,
+): SearchViewModel = viewModel(
+    key = SEARCH_ROUTE_OWNER_KEY,
+    factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current, initial),
+)
+
+@Composable
 internal fun SearchRoute(
     coordinator: SearchCoordinator,
     relatedPostsLoader: RelatedPostsLoading,
@@ -118,13 +128,10 @@ internal fun SearchRoute(
     initial: SearchAction? = null,
     onOwnerAvailable: (SearchViewModel) -> Unit = {},
 ) {
-    val owner = viewModel<SearchViewModel>(
-        key = SEARCH_ROUTE_OWNER_KEY,
-        factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current, initial),
-    )
+    val owner = searchRouteOwner(coordinator, relatedPostsLoader, initial)
     val state by owner.state.collectAsStateWithLifecycle()
-    val durationPosts = remember(state.content.results, state.relatedPosts) {
-        (state.content.results + state.relatedPosts.loadedPosts).distinctBy(Post::id)
+    val durationPosts = remember(state.content.cards, state.relatedPosts) {
+        (state.content.cards.listed + state.relatedPosts.loadedPosts).distinctBy(Post::id)
     }
     val duration = rememberMediaDurationRouteBinding(
         coordinator = mediaDurationCoordinator,
@@ -209,6 +216,7 @@ private fun SearchRouteContent(
     val related = rememberFeedRelatedShelf(state.relatedPosts, owner.related) { posts, index ->
         owner.onAction(SearchAction.OpenRelatedResult(index, posts))
     }
+    val newPosts = remember(config.newPosts, state.content.cards.copies) { config.newPosts?.forCopies(state.content.cards.copies) }
     SearchScreen(
         onNavigateBack = callbacks.onBack,
         state = state,
@@ -236,8 +244,8 @@ private fun SearchRouteContent(
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = onFabRestoreStateChange,
         sourceMix = SearchSourceMix(config.settings.runtime, callbacks.onSetSourceWeights),
-        newPostIds = remember(state.content.results, config.newPosts) { config.newPosts?.among(state.content.results).orEmpty() },
-        onNewPostsSeen = config.newPosts?.onSeen,
+        newPostIds = remember(state.content.cards, newPosts) { newPosts?.among(state.content.cards.listed).orEmpty() },
+        onNewPostsSeen = newPosts?.onSeen,
     )
 }
 

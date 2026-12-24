@@ -14,11 +14,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 internal sealed interface LookupPicture {
@@ -27,32 +24,9 @@ internal sealed interface LookupPicture {
     class Grabbed(val png: ByteArray) : LookupPicture
 }
 
-internal sealed interface ImageLookupRequest {
-    class Open(val picture: LookupPicture) : ImageLookupRequest
-
-    class Close : ImageLookupRequest
-}
-
-internal object IncomingImages {
-    private val pending = MutableStateFlow<ImageLookupRequest?>(null)
+internal object ImagePicks {
     private val picks = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-
-    val offered: StateFlow<ImageLookupRequest?> = pending.asStateFlow()
-    val pickRequests: SharedFlow<Unit> = picks.asSharedFlow()
-
-    fun offer(picture: LookupPicture) {
-        pending.value = ImageLookupRequest.Open(picture)
-    }
-
-    fun supersede() {
-        pending.value = ImageLookupRequest.Close()
-    }
-
-    fun take(request: ImageLookupRequest): Boolean = pending.compareAndSet(request, null)
-
-    fun drop() {
-        pending.value = null
-    }
+    val requests: SharedFlow<Unit> = picks.asSharedFlow()
 
     fun requestPick() {
         picks.tryEmit(Unit)

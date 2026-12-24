@@ -7,6 +7,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.sources.http.SourceByteRange
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
+import com.theoriacodex.sources.http.header
 import com.theoriacodex.sources.http.isRateLimitHold
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -156,7 +157,7 @@ private fun SourceByteResponse.toHeadWindow(requested: SourceByteRange): MediaBy
             MediaByteWindow(body, range.startInclusive, range.totalBytes)
         }
         HTTP_OK -> {
-            val declaredLength = headerValue("Content-Length")?.toLongOrNull()
+            val declaredLength = headers.header("Content-Length")?.toLongOrNull()
             if (declaredLength != null && declaredLength != body.size.toLong()) return null
             MediaByteWindow(body, absoluteStart = 0L, totalBytes = body.size.toLong())
         }
@@ -182,20 +183,13 @@ private fun SourceByteResponse.toRangeWindow(
 }
 
 private fun SourceByteResponse.contentRange(): ParsedContentRange? {
-    val match = CONTENT_RANGE_PATTERN.matchEntire(headerValue("Content-Range")?.trim().orEmpty())
+    val match = CONTENT_RANGE_PATTERN.matchEntire(headers.header("Content-Range")?.trim().orEmpty())
         ?: return null
     val start = match.groupValues[1].toLongOrNull() ?: return null
     val end = match.groupValues[2].toLongOrNull() ?: return null
     val total = match.groupValues[3].toLongOrNull() ?: return null
     if (start < 0L || end < start || total <= end) return null
     return ParsedContentRange(start, end, total)
-}
-
-private fun SourceByteResponse.headerValue(name: String): String? {
-    return headers.entries
-        .firstOrNull { (headerName, _) -> headerName.equals(name, ignoreCase = true) }
-        ?.value
-        ?.firstOrNull()
 }
 
 private fun parseDuration(

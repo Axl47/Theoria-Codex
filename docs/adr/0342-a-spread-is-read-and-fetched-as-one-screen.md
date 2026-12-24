@@ -8,16 +8,16 @@ A spread ([0328](0328-spreads-pair-only-still-portrait-pages.md)) selects its fi
 
 ## Decision
 
-Once every half of the selected unit has painted, the Viewer records the unit's last index against that selection (`ViewerReadThrough`), and drops the record when the selection moves. Both progress reports and the restart of a finished chapter use it, so splitting the pair afterwards never reports less. Prefetch counts distance in units and takes both halves, and a decode it makes records the page's shape if that page is still ahead of the reader when it finishes. Pages behind are never recorded: pairing runs from the first page, so a fact learned there would re-pair the screen being read.
+Once every half of the selected unit has painted, the Viewer records the unit's last index against that selection (`ViewerReadThrough`), and drops the record when the selection moves. Both progress reports, the restart of a finished chapter and an automatic advance ([0259](0259-viewer-channel-advance-rules.md)) use it, so splitting the pair afterwards never reports less. Prefetch counts distance in units and takes both halves, and a decode it makes records the page's shape if that page is still ahead of the reader when it finishes. Pages behind are never recorded: pairing runs from the first page, so a fact learned there would re-pair the screen being read.
 
 ## Consequences
 
-`selectedMediaIndex` stays what turns and jumps move; `readThroughIndex` is what has been seen. The record is not persisted: an in-session restore opens on the selection, while the saved reading position is the last page seen, so a reopen from the library can land on a pair's second page. A page decoded by prefetch before spreads applied is not recorded again, so the first spread after a rotation may split once shown.
+`selectedMediaIndex` stays what turns and jumps move; `readThroughIndex` is what has been seen. The record is not persisted: an in-session restore opens on the selection, while the saved reading position is the last page seen, so a reopen from the library can land on a pair's second page. A page decoded by prefetch before spreads applied is not recorded again, so the first spread after a rotation may split once shown. A slideshow that is in portrait on the first page of a pair seen whole in landscape, because the phone was turned, goes on from after the pair.
 
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerUiState.kt`: `readThroughIndex`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `planAdjacentViewerPrefetch`, `viewerPrefetchAction`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `viewerPrefetchAction`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReadProgress.kt`: `ViewerReadReport`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReadingMode.kt`: `entryMediaIndex`
 

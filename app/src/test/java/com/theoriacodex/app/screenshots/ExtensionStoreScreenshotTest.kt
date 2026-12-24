@@ -1,5 +1,6 @@
 package com.theoriacodex.app.screenshots
 
+import com.theoriacodex.app.series.ExtensionsPage
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
@@ -98,9 +99,8 @@ class ExtensionStoreScreenshotTest {
         installSolidColorIcons()
         val vm = ExtensionsViewModel(Device(), FixtureRepos)
         compose.setContent {
-            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}) } }
+            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}, page = ExtensionsPage(ExtensionsSubpage.BROWSE)) } }
         }
-        vm.openSubpage(ExtensionsSubpage.BROWSE)
         compose.waitUntilSettled { vm.state.value.listing != null }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("extension_store.png")

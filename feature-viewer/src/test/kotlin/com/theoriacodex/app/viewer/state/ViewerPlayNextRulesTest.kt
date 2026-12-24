@@ -77,7 +77,7 @@ class ViewerPlayNextRulesTest {
         listOf(
             ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, active = true) to ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, active = false),
             ViewerAction.ShowPanel(ViewerPanel.INFO) to ViewerAction.HidePanel(ViewerPanel.INFO),
-            ViewerAction.ToggleOverview to ViewerAction.ToggleOverview,
+            ViewerAction.SetOverviewVisible(true) to ViewerAction.SetOverviewVisible(false),
         ).forEach { (close, reopen) ->
             now += 6_000L
             state = state.act(close)

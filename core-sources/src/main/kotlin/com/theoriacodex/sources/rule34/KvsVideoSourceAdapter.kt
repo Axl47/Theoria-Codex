@@ -147,7 +147,11 @@ class KvsVideoSourceAdapter(
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall(callContext) {
-        autocompleteTagCounts(sourceKey, tags, ::autocompleteTags)
+        autocompleteTagCounts(sourceKey, tags, autocomplete = ::autocompleteTags)
+    }
+
+    override suspend fun fetchTagCountsIncrementally(tags: List<String>, onCounts: (Map<String, Int>) -> Unit): Unit = sourceCall(callContext) {
+        autocompleteTagCounts(sourceKey, tags, onCounts, ::autocompleteTags)
     }
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall(callContext) {

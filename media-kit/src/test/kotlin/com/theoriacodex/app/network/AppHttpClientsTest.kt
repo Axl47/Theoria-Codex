@@ -69,6 +69,20 @@ class AppHttpClientsTest {
     }
 
     @Test
+    fun `a picture or video asked for again still marks its host, since only a card's own retry is left out (ADR 0301)`() {
+        var now = 0L
+        val outages = HostOutageTracker(clock = { now })
+        val clients = AppHttpClients(CookieJar.NO_COOKIES, outages = outages)
+
+        for (client in listOf(clients.images, clients.video, clients.images, clients.video)) {
+            assertEquals(429, status(client, "limited.jpg"))
+            assertEquals(true, outages.isRateLimited("http://127.0.0.1/"))
+            now += HostOutageTracker.DEFAULT_OUTAGE_MS
+            assertEquals(false, outages.isRateLimited("http://127.0.0.1/"))
+        }
+    }
+
+    @Test
     fun `a refused media request retries once with the key, and the host then gets it straight away`() {
         refuseWithoutKey = true
         val clients = AppHttpClients(CookieJar.NO_COOKIES, siteAuthorization = { "Basic key" })

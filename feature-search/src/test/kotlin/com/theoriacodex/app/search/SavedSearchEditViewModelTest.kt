@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search
 
+import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchEffect
 import com.theoriacodex.app.search.state.SearchSourceScope
@@ -87,5 +88,50 @@ internal class SavedSearchEditViewModelTest : SearchViewModelTestFixture() {
             advanceUntilIdle()
             owner.onAction(SearchAction.EndSavedSearchEdit)
             assertEquals(null, owner.state.value.editingSavedSearchId)
+        }
+
+    @Test fun `the saved searches the Inbox opened are remembered through other searches and after the process dies (ADR 0152)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val savedState = SavedStateHandle()
+            val owner = viewModel(ViewModelSearchAdapter(), savedState = savedState)
+            owner.onAction(SearchAction.ApplyHistoricalQuery(query("landscape"), fromInbox = "evening"))
+            advanceUntilIdle()
+            owner.onAction(SearchAction.ApplyHistoricalQuery(query("portrait"), fromInbox = "morning"))
+            owner.onAction(SearchAction.ApplyHistoricalQuery(query("other")))
+            advanceUntilIdle()
+            assertEquals(setOf("evening", "morning"), owner.state.value.inboxOpenedSearches)
+
+            val recreated = viewModel(ViewModelSearchAdapter(), savedState = savedState)
+            restore(recreated)
+            assertEquals(setOf("evening", "morning"), recreated.state.value.inboxOpenedSearches)
+        }
+
+    @Test fun `process death keeps the edit and its sources until it ends (ADR 0218)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val scope = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.AIBOORU))
+            val several = Query(QueryMode.Unified, listOf("landscape"), emptyList(), SortMode.NEWEST, null)
+            for ((saved, savedScope) in listOf(query("landscape").let { it to SearchSourceScope.fromQuery(it) }, several to scope)) {
+                val state = SavedStateHandle()
+                fun home() = viewModel(ViewModelSearchAdapter(), state, additionalAdapters = listOf(ViewModelSearchAdapter(SourceKey.AIBOORU)))
+                val owner = home()
+                restore(owner)
+                owner.onAction(SearchAction.EditSavedSearch("evening", saved, savedScope))
+                owner.onAction(SearchAction.AddIncludeTerm(SearchTerm("dusk")))
+                advanceUntilIdle()
+
+                val recreated = home()
+                restore(recreated)
+                assertEquals("evening", recreated.state.value.editingSavedSearchId)
+                assertEquals(listOf("landscape", "dusk"), recreated.state.value.query.draft.includeTags)
+                assertEquals(savedScope, recreated.state.value.query.draftSourceScope)
+
+                val closedEarly = home()
+                closedEarly.onAction(SearchAction.EndSavedSearchEdit)
+                restore(closedEarly)
+                assertEquals(null, closedEarly.state.value.editingSavedSearchId)
+                val afterwards = home()
+                restore(afterwards)
+                assertEquals(null, afterwards.state.value.editingSavedSearchId)
+            }
         }
 }

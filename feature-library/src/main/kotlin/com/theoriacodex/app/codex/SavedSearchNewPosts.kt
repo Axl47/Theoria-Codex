@@ -5,10 +5,10 @@ import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.UiRestoreRepository
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.data.repository.newPostsCheckDue
+import com.theoriacodex.data.repository.newestFirst
 import com.theoriacodex.data.repository.replayKey
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.SortMode
 
 class SavedSearchNewPostsChecker(
     private val store: UiRestoreRepository,
@@ -55,12 +55,9 @@ class SavedSearchNewPostsChecker(
     }
 }
 
-internal fun SavedSearchEntry.newestFirst() =
-    copy(search = search.copy(query = search.query.copy(sort = SortMode.NEWEST)))
-
 suspend fun UiRestoreRepository.markSavedSearchPostsSeen(shown: Set<String>) {
     updateSavedSearchNewPosts { state ->
-        if (state.marks.values.none { marks -> marks.newPostIds.any { it in shown } }) state
+        if (state.marks.values.none { marks -> marks.unseenPostIds.any { it in shown } }) state
         else state.copy(marks = state.marks.mapValues { (_, marks) -> marks.seen { it in shown } })
     }
 }

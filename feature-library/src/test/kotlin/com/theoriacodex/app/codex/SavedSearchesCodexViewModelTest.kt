@@ -2,6 +2,7 @@ package com.theoriacodex.app.codex
 
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.search.TestAdapter
+import com.theoriacodex.app.search.keptByMedia
 import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.search.testSearchCoordinator
 import com.theoriacodex.app.testing.testPost
@@ -27,12 +28,14 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -310,8 +313,9 @@ class SavedSearchesCodexViewModelTest {
             query = query("tag", QueryMode.Unified), kind = RecentSearchKind.MULTI_SEARCH,
             sources = listOf(SourceKey.AIBOORU, SourceKey.PIXIV),
         )) }
-        withOwner(sources) { owner ->
-            owner.synchronize(listOf(multi, entry("other", "other")), AppSettings(), sources.map { it.sourceKey }.toSet())
+        val kept = FakeKeptPage()
+        withOwner(sources, keptPage = kept) { owner ->
+            owner.synchronize(listOf(multi, entry("other", "other")), AppSettings(), sources.map { it.sourceKey }.toSet(), profileId = "p")
             advanceUntilIdle()
             owner.loadMore()
             advanceUntilIdle()
@@ -320,6 +324,7 @@ class SavedSearchesCodexViewModelTest {
             val card = state.posts.single().id
             val loaded = listOf("first", "later").flatMap { id -> sources.map { PostId(it.sourceKey, id) } } + PostId(SourceKey.PIXIV, "other")
             assertEquals(loaded.toSet() - card, state.copies[card])
+            assertEquals(loaded.filter { it.sourcePostId != "later" }.toSet(), kept.writes.last().second.mapTo(mutableSetOf()) { it.id })
         }
     }
 
@@ -439,7 +444,9 @@ class SavedSearchesCodexViewModelTest {
         Dispatchers.setMain(dispatcher)
         val store = ViewModelStore()
         try {
-            val coordinator = testSearchCoordinator(FakeRegistry(adapters), queryRepository = queries,
+            val coordinator = testSearchCoordinator(FakeRegistry(adapters) {
+                UnifiedSearchOrchestrator(it, providerContext = EmptyCoroutineContext, keptByMedia = List<Post>::keptByMedia)
+            }, queryRepository = queries,
                 recentsRepository = recents, statisticsRepository = statistics, computationDispatcher = dispatcher)
             val owner = SavedSearchesCodexViewModel(SavedSearchFeedLoader(coordinator, dispatcher), InMemoryCacheRepository(), keptPage = keptPage)
             store.put("owner", owner)

@@ -1,23 +1,18 @@
 package com.theoriacodex.app.ui.trails
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.BackStackEntry
+import com.theoriacodex.app.ui.backstack.EntryMarks
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavHostController
 import com.theoriacodex.app.ui.LIBRARY_VIEWER_PREFIX
-import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.routes.ViewerRouteEffectCallbacks
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.ui.navigation.TrailRequest
@@ -50,7 +45,7 @@ internal class ViewerTrailEntryViewModel(val claimed: TrailLevel?) : ViewModel()
     }
 }
 
-internal fun NavBackStackEntry.isTrailLevel(): Boolean = savedStateHandle.get<String>(TRAIL_KEY) != null
+internal fun BackStackEntry.isTrailLevel(): Boolean = marks.trailKey != null
 
 internal fun viewerRootLabel(context: ViewerLaunchContext, query: Query?): String =
     query?.includeTags?.joinToString(" ") { it.replace('_', ' ') }?.takeIf { it.isNotBlank() } ?: when (context.streamSource) {
@@ -65,65 +60,50 @@ internal fun viewerRootLabel(context: ViewerLaunchContext, query: Query?): Strin
     }
 
 @Composable
-internal fun rememberViewerLevel(navController: NavHostController, entry: NavBackStackEntry, pendingSessionId: String?): ViewerLevel {
+internal fun rememberViewerLevel(stack: AppBackStack, entry: BackStackEntry, pendingSessionId: String?): ViewerLevel {
     val handoff = rememberTrailHandoff()
-    val owner = viewModel<ViewerTrailEntryViewModel>(
-        viewModelStoreOwner = entry,
-        factory = viewModelFactory { initializer { ViewerTrailEntryViewModel(handoff.claim(pendingSessionId)) } },
-    )
-    val saved = entry.savedStateHandle
-    owner.claimed?.let { claimed ->
-        if (saved.get<String>(TRAIL_LABEL_KEY) == null) saved[TRAIL_LABEL_KEY] = claimed.label
-        if (saved.get<String>(TRAIL_KEY) == null) saved[TRAIL_KEY] = claimed.trailKey
-        if (!saved.contains(TRAIL_REPLAY_KEY)) saved.recordStep(claimed)
-    }
-    if (saved.get<ArrayList<String>>(TRAIL_ANCESTOR_IDS_KEY) == null) saved.recordAncestors(navController.previousBackStackEntry)
-    val label by saved.getStateFlow<String?>(TRAIL_LABEL_KEY, null).collectAsStateWithLifecycle()
-    val replay by saved.getStateFlow(TRAIL_REPLAY_KEY, ArrayList<String>()).collectAsStateWithLifecycle()
-    return remember(entry, owner, label, replay) {
-        val ancestors = saved.get<ArrayList<String>>(TRAIL_ANCESTOR_LABELS_KEY).orEmpty()
-        val ancestorTags = saved.get<ArrayList<String>>(TRAIL_ANCESTOR_TAGS_KEY).orEmpty()
-        val crumbs = ancestors.mapIndexed { index, ancestor ->
-            ViewerCrumb(ancestor, tag = ancestorTags.getOrNull(index)?.let(::decodeCrumbTag))
-        } + saved.crumb(label ?: UNNAMED_LEVEL)
-        val popTo: (Int) -> Unit = { crumb -> repeat((ancestors.size - crumb).coerceAtLeast(0)) { navController.popBackStack() } }
+    val owner = viewModel { ViewerTrailEntryViewModel(handoff.claim(pendingSessionId)?.also(entry::recordStep)) }
+    val crumbs = (entry.viewersBelow + entry).map { it.marks.crumb() }
+    val replay = entry.marks.trailReplay
+    return remember(entry, owner, crumbs, replay) {
+        val popTo: (Int) -> Unit = { crumb -> stack.popTo(entry.viewersBelow.getOrNull(crumb)) }
         ViewerLevel(
-            isFork = ancestors.isNotEmpty() || entry.isTrailLevel(),
+            isFork = entry.viewersBelow.isNotEmpty() || entry.isTrailLevel(),
             crumbs = crumbs,
             feed = owner.claimed?.feed,
             popTo = popTo,
             nameRoot = { context, query ->
-                if (saved.get<String>(TRAIL_LABEL_KEY) == null) saved[TRAIL_LABEL_KEY] = viewerRootLabel(context, query)
+                if (entry.marks.trailLabel == null) entry.marks = entry.marks.copy(trailLabel = viewerRootLabel(context, query))
             },
             remove = { index ->
                 crumbs.removal(index)?.let { removal ->
                     popTo(removal.backTo)
-                    navController.currentBackStackEntry?.savedStateHandle?.planTrailReplay(removal.replay)
+                    stack.current.planTrailReplay(removal.replay)
                 }
             },
-            replay = replay.firstOrNull()?.let(::decodeCrumbTag),
+            replay = replay?.firstOrNull()?.let(::decodeCrumbTag),
             restart = { tag ->
                 popTo(0)
-                navController.currentBackStackEntry?.savedStateHandle?.planTrailReplay(listOf(tag))
+                stack.current.planTrailReplay(listOf(tag))
             },
         )
     }
 }
 
-internal fun SavedStateHandle.trailReplayAfter(request: TrailRequest): List<CrumbTag> {
-    val pending = get<ArrayList<String>>(TRAIL_REPLAY_KEY).orEmpty().mapNotNull(::decodeCrumbTag)
+internal fun BackStackEntry.trailReplayAfter(request: TrailRequest): List<CrumbTag> {
+    val pending = marks.trailReplay.orEmpty().mapNotNull(::decodeCrumbTag)
     val opened = (request as? TrailRequest.Tag)?.let { CrumbTag(it.tag, it.source) }
     if (pending.isNotEmpty() && opened == pending.first()) return pending.drop(1)
     clearTrailReplay()
     return emptyList()
 }
 
-internal fun SavedStateHandle.clearTrailReplay() {
-    if (get<ArrayList<String>>(TRAIL_REPLAY_KEY).orEmpty().isNotEmpty()) this[TRAIL_REPLAY_KEY] = ArrayList<String>()
+internal fun BackStackEntry.clearTrailReplay() {
+    if (marks.trailReplay.orEmpty().isNotEmpty()) marks = marks.copy(trailReplay = emptyList())
 }
 
-internal fun SavedStateHandle.planTrailReplay(tags: List<CrumbTag>) {
-    if (tags.isNotEmpty()) this[TRAIL_REPLAY_KEY] = tags.mapTo(ArrayList(), ::encodeCrumbTag)
+internal fun BackStackEntry.planTrailReplay(tags: List<CrumbTag>) {
+    if (tags.isNotEmpty()) marks = marks.copy(trailReplay = tags.map(::encodeCrumbTag))
 }
 
 private fun encodeCrumbTag(tag: CrumbTag): String = "${tag.source.id}$TAG_SEPARATOR${tag.value}"
@@ -133,35 +113,18 @@ private fun decodeCrumbTag(encoded: String): CrumbTag? {
     return CrumbTag(encoded.substringAfter(TAG_SEPARATOR), source)
 }
 
-private fun SavedStateHandle.recordStep(level: TrailLevel) {
-    level.tag?.let { this[TRAIL_TAG_KEY] = encodeCrumbTag(it) }
-    this[TRAIL_REPLAY_KEY] = level.replay.mapTo(ArrayList(), ::encodeCrumbTag)
-}
-
-private fun SavedStateHandle.crumb(label: String): ViewerCrumb =
-    ViewerCrumb(label, get<String>(TRAIL_KEY), get<String>(TRAIL_TAG_KEY)?.let(::decodeCrumbTag))
-
-private fun SavedStateHandle.recordAncestors(previous: NavBackStackEntry?) {
-    val parent = previous?.takeIf { it.destination.route == AppRoute.Viewer }
-    val parentState = parent?.savedStateHandle
-    this[TRAIL_ANCESTOR_LABELS_KEY] = ArrayList(
-        parentState?.let { it.get<ArrayList<String>>(TRAIL_ANCESTOR_LABELS_KEY).orEmpty() + (it.get<String>(TRAIL_LABEL_KEY) ?: UNNAMED_LEVEL) }.orEmpty(),
-    )
-    this[TRAIL_ANCESTOR_IDS_KEY] = ArrayList(
-        parentState?.let { it.get<ArrayList<String>>(TRAIL_ANCESTOR_IDS_KEY).orEmpty() + parent.id }.orEmpty(),
-    )
-    this[TRAIL_ANCESTOR_TAGS_KEY] = ArrayList(
-        parentState?.let { it.get<ArrayList<String>>(TRAIL_ANCESTOR_TAGS_KEY).orEmpty() + it.get<String>(TRAIL_TAG_KEY).orEmpty() }.orEmpty(),
+private fun BackStackEntry.recordStep(level: TrailLevel) {
+    val seen = marks
+    marks = seen.copy(
+        trailLabel = seen.trailLabel ?: level.label,
+        trailKey = seen.trailKey ?: level.trailKey,
+        trailTag = if (seen.trailReplay == null) level.tag?.let(::encodeCrumbTag) else seen.trailTag,
+        trailReplay = seen.trailReplay ?: level.replay.map(::encodeCrumbTag),
     )
 }
 
-private const val TRAIL_LABEL_KEY = "viewer-trail-label"
-private const val TRAIL_KEY = "viewer-trail-key"
-private const val TRAIL_ANCESTOR_LABELS_KEY = "viewer-trail-ancestor-labels"
-private const val TRAIL_ANCESTOR_IDS_KEY = "viewer-trail-ancestor-ids"
-private const val TRAIL_TAG_KEY = "viewer-trail-tag"
-private const val TRAIL_ANCESTOR_TAGS_KEY = "viewer-trail-ancestor-tags"
-private const val TRAIL_REPLAY_KEY = "viewer-trail-replay"
+private fun EntryMarks.crumb() = ViewerCrumb(trailLabel ?: UNNAMED_LEVEL, trailKey, trailTag?.let(::decodeCrumbTag))
+
 private const val TAG_SEPARATOR = '\n'
 private const val UNNAMED_LEVEL = "Viewer"
 

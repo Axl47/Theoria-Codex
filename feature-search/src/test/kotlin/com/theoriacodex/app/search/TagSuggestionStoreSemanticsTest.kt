@@ -21,19 +21,6 @@ class TagSuggestionStoreSemanticsTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun `close writes pending changes and rejects later mutations`() = runTest {
-        val storeFile = storeFile()
-        val store = FileBackedTagSuggestionStore(storeFile, writeBehind = WriteBehind(backgroundScope, timed = false))
-        store.put(SourceKey.GELBOORU, listOf(TagSuggestion("closed_in", "seen", null)))
-
-        store.close()
-        store.close()
-        assertTrue(store.runCatching { put(SourceKey.GELBOORU, listOf(TagSuggestion("late", "seen", null))) }
-            .exceptionOrNull() is IllegalStateException)
-        assertEquals(listOf("closed_in"), reopen(storeFile).get(SourceKey.GELBOORU, 10).map { it.text })
-    }
-
-    @Test
     fun `flush writes only when something changed since the last write`() = runTest {
         var writes = 0
         val file = storeFile()
@@ -56,7 +43,6 @@ class TagSuggestionStoreSemanticsTest {
         store.replaceTrending(SourceKey.GELBOORU, listOf(TagSuggestion("hot", "trending", null)))
         store.flush()
         assertEquals(2, writes)
-        store.close()
     }
 
     @Test
@@ -83,7 +69,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals(1, store.getTrending(SourceKey.GELBOORU, 1).size)
         assertEquals(1, store.getFaceted(SourceKey.GELBOORU, 1, all).size)
         assertEquals(1, store.findFaceted(SourceKey.GELBOORU, "alpha", 1, all).size)
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -99,7 +85,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals("Kagamine Rin", store.find(SourceKey.PIXIV, "kagamine", 10).single().alternateText)
         assertEquals(emptyList<String>(), store.findFaceted(SourceKey.PIXIV, "hatsune", 10, FacetedSearchScope()).map { it.text })
         assertEquals(2, store.findFaceted(SourceKey.PIXIV, "blue sky", 10, FacetedSearchScope()).size)
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -111,7 +97,7 @@ class TagSuggestionStoreSemanticsTest {
 
         assertEquals(listOf("Dup", "hot"), store.get(SourceKey.NHENTAI, 10).map { it.text })
         assertEquals(listOf("hot"), store.getTrending(SourceKey.NHENTAI, 10).map { it.text })
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -138,7 +124,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals(emptyList<Pair<String, String?>>(), scoped(SearchFacet.ARTIST, "group"))
         assertEquals(listOf("plain" to null), store.getFaceted(SourceKey.GELBOORU, 5, FacetedSearchScope(SearchFacet.TAG)).map { it.text to it.sourceNamespace })
         assertEquals(emptyList<FacetedTagSuggestion>(), store.getFaceted(SourceKey.GELBOORU, 5, FacetedSearchScope(SearchFacet.ARTIST)))
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -153,7 +139,7 @@ class TagSuggestionStoreSemanticsTest {
             store.get(SourceKey.PIXIV, 10).map { it.text to it.alternateText })
         assertEquals(listOf("qux" to "character", "blank ns" to null),
             store.getFaceted(SourceKey.PIXIV, 10, FacetedSearchScope(SearchFacet.CHARACTER)).map { it.text to it.sourceNamespace })
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -183,7 +169,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals(9, byText.getValue("n").count)
         assertEquals(4, byText.getValue("m").count)
         assertEquals("second", byText.getValue("n").alternateText)
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -200,7 +186,7 @@ class TagSuggestionStoreSemanticsTest {
         assertNull(store.getCount(SourceKey.NHENTAI, "big one"))
         assertEquals(12, store.getCount(SourceKey.GELBOORU, "blue_sky"))
         assertNull(store.getCount(SourceKey.PIXIV, "plain"))
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -217,9 +203,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals(setOf("also_seen", "fresh"), store.get(SourceKey.GELBOORU, 10).map { it.text }.toSet())
         store.replaceTrending(SourceKey.PIXIV, listOf(TagSuggestion("first", "tag", null)))
         assertEquals(listOf("first"), store.getTrending(SourceKey.PIXIV, 10).map { it.text })
-        store.close()
-        assertTrue(runCatching { store.replaceTrending(SourceKey.GELBOORU, listOf(TagSuggestion("x", "tag", null))) }
-            .exceptionOrNull() is IllegalStateException)
+        store.flush()
     }
 
     @Test
@@ -229,7 +213,7 @@ class TagSuggestionStoreSemanticsTest {
         val inferred = mapOf("trending" to "TRENDING", "seen" to "SEEN", "seed" to "SEED", "pixiv_tags_page" to "SEED",
             "tag_count_lookup" to "COUNT_LOOKUP", " Trending " to "TRENDING", "other" to "AUTOCOMPLETE")
         store.put(SourceKey.GELBOORU, inferred.keys.mapIndexed { i, type -> TagSuggestion("t$i", type, null) })
-        store.close()
+        store.flush()
 
         val stored = DurableJson.decodeFromString(TagStoreSnapshot.serializer(), file.readText())
             .sources.orEmpty().getValue("GELBOORU").orEmpty().map { it?.origins?.single() }
@@ -270,7 +254,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals(listOf("trended"), store.getTrending(SourceKey.GELBOORU, 10).map { it.text })
         assertEquals(4, store.getCount(SourceKey.GELBOORU, "plain"))
         assertEquals(emptyList<TagSuggestion>(), store.get(SourceKey.PIXIV, 10))
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -288,7 +272,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals(3, saved.size)
         assertEquals(50, saved.single { it.text == "shared" }.count)
         assertEquals("tag", saved.single { it.text == "shared" }.type)
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -296,12 +280,12 @@ class TagSuggestionStoreSemanticsTest {
         val file = storeFile()
         val big = FileBackedTagSuggestionStore(file, maxEntriesPerSource = 100, maxTotalUtf8Bytes = 64 * 1024)
         big.put(SourceKey.GELBOORU, longTags(40))
-        big.close()
+        big.flush()
         val before = file.length()
 
         val small = FileBackedTagSuggestionStore(file, maxEntriesPerSource = 100, maxTotalUtf8Bytes = 1_024)
         small.awaitLoaded()
-        small.close()
+        small.flush()
 
         assertTrue("${file.length()} not under $before", file.length() < before)
         assertTrue(file.length() <= 1_024)
@@ -318,7 +302,7 @@ class TagSuggestionStoreSemanticsTest {
         assertEquals(tags.map { it.text }.take(kept.size), kept)
         assertTrue(kept.size in 4 until 30)
         assertEquals(listOf("p1", "p2", "p3"), store.get(SourceKey.PIXIV, 10).map { it.text })
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -328,7 +312,7 @@ class TagSuggestionStoreSemanticsTest {
         repeat(6) { store.put(SourceKey.GELBOORU, tags) }
 
         assertEquals(10, store.get(SourceKey.GELBOORU, 100).size)
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -337,7 +321,7 @@ class TagSuggestionStoreSemanticsTest {
         listOf<() -> Any>({ FileBackedTagSuggestionStore(file, maxEntriesPerSource = 0) }, { FileBackedTagSuggestionStore(file, maxTotalUtf8Bytes = 10) }).forEach { create ->
             assertTrue(runCatching { create() }.exceptionOrNull() is IllegalArgumentException)
         }
-        FileBackedTagSuggestionStore(file, maxEntriesPerSource = 1, maxTotalUtf8Bytes = 256).close()
+        FileBackedTagSuggestionStore(file, maxEntriesPerSource = 1, maxTotalUtf8Bytes = 256).flush()
     }
 
     private fun longTags(count: Int) = (0 until count).map { TagSuggestion("tag_${it}_" + "x".repeat(80), "tag", it + 1) }

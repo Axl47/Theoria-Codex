@@ -51,8 +51,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   for it without a second page. [0178](../adr/0178-viewer-session-state-rules.md)
   [0282](../adr/0282-viewer-stream-membership-apart-from-pages.md)
 - A media's load failure stays on that media, selected or not, until it reports ready, Retry runs or another stream is
-  chosen; media that is already ready is never covered by a failed lookup.
-  [0178](../adr/0178-viewer-session-state-rules.md)
+  chosen; media that is already ready is never covered by a failed lookup, and only a changed file starts over after a
+  refresh. [0178](../adr/0178-viewer-session-state-rules.md) [0259](../adr/0259-viewer-channel-advance-rules.md)
 - A cold rebuild is the saved ordered window, never a fresh feed; a live feed extends the session only while it
   shows the launch's query, filtered off the main thread. [0205](../adr/0205-viewer-route-session-and-effects.md)
 - Route effects run in order against the state at delivery, one from another session is dropped (`isCurrentFor`), and
@@ -73,7 +73,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A paged chapter ends on one transition page the selection never enters; it records and prefetches nothing.
   [0312](../adr/0312-a-transition-page-ends-each-chapter.md)
 - Reading mode is the gallery's, else the global one; one page reads left to right except a series' one-page
-  chapter; Vertical needs still pages (`readingModeOf`). Page layout is the series'. [0173](../adr/0173-viewer-reading-modes-and-navigation.md), [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md)
+  chapter; Vertical needs still pages (`readingModeOf`). Page layout is the series', else the gallery's. [0173](../adr/0173-viewer-reading-modes-and-navigation.md), [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md)
 - One predicate decides whether a post has an overview (`viewerOverviewAvailable`), for dock and reducer alike.
   [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
 - A change of post eases the strip's slot widths and centering together; the page scrubber turns the page once,
@@ -116,9 +116,9 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 ### Video pages
 
 - A page's stream follows the network until the page is current, then stays while it plays; the poster stands in only
-  for a start at 0. [0181](../adr/0181-viewer-video-surface-rules.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
-- Subtitles draw in a Viewer-owned view outside the video frame, so zoom never clips them.
-  [0181](../adr/0181-viewer-video-surface-rules.md)
+  for a start at 0, never for an episode, which spins on black from its lookup on. [0181](../adr/0181-viewer-video-surface-rules.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
+- Subtitles draw outside the video frame, so zoom never clips them. Dialogue rests 4 % of the video up and lifts
+  above the controls; a cue its file places stays there. [0181](../adr/0181-viewer-video-surface-rules.md)
 - A decoder error retries in place once, an episode stream asks for fresh links once per ask, and a load falls back
   at most three times, never off a stream picked by hand (`ViewerVideoRecovery`).
   [0167](../adr/0167-viewer-episode-playback.md)
@@ -145,7 +145,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0167](../adr/0167-viewer-episode-playback.md)
 - Streams join as they resolve; a joining server keeps the player, fresh links replace it (`ViewerVideoKey`).
   [0228](../adr/0228-episode-fast-start.md)
-- The next episode buffers in the current player's playlist only when it has no saved position; the player rolls on into it only when the reducer would advance to it (`rollsOn`), the old page stops reading a player past its own item (`playsNextEpisode`), and the next page claims it within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
+- The next episode buffers behind the current one, if it has no saved position. The player rolls on into it only when
+  the reducer would go there (`rollsOn`); the next page claims the player within 2 s and shows the old page's last picture until its own first frame. [0228](../adr/0228-episode-fast-start.md)
 - Subtitle size is a saved setting; the delay lasts the session and shifts only subtitles: the text renderer's clock,
   and, for a subtitle rendition inside an HLS or DASH stream, where that rendition loads from.
   [0224](../adr/0224-subtitle-size-and-delay.md)
@@ -158,10 +159,10 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A move backwards or a run of failures holds Play Next until a forward move; a pause stops its clock until the user
   resumes. [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
 - An advance has one deadline at a time, tied to a visit; a panel or a finger down suspends it, and a Channel stops
-  when the user acts. [0259](../adr/0259-viewer-channel-advance-rules.md)
+  when the user acts; the press that stops it does nothing else. A spread is one stay. [0259](../adr/0259-viewer-channel-advance-rules.md)
   [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
-- The queue is one in-memory list per app run and profile, shown and reordered in Up next and consumed only by the
-  Viewer on top; a played post keeps its place, and the feed goes on after it.
+- The queue is one in-memory list per app run and profile, consumed only by the Viewer on top, whose Up next chip opens
+  the same sheet as a post's menu, as a panel. A played post keeps its place, and the feed goes on after it.
   [0260](../adr/0260-viewer-queue-placement-and-ownership.md)
 
 ### Trails
@@ -200,7 +201,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - GIF frames render on a lane per decoded GIF; scrub previews are driven from the main thread.
 - `ViewerVideoPositionStore` sits in the ViewModel store, so a level covered by a fork resumes its videos.
 - `ViewerQueue` lives in the app container for the app run; `ViewerSessionLevels` lives as long as the process.
-- `ViewerCoveredLifecycle` caps a covered level at created; a destroyed host always wins.
+- A covered level is capped at created; a destroyed host always wins. [0350](../adr/0350-app-owned-back-stack.md)
 
 ## Saved data
 
@@ -238,12 +239,11 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `viewerKeepsScreenOn`, `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`,
   `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerChapterCard`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
   `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`, `ViewerUnits`,
-  `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
+  `ViewerSaveButton`, `PostInfoSheet`, `viewerPrefetchAction`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`, `rollsOn`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
-  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`, `ViewerSharpLayer`, `ViewerSharpWindows`
+  `ViewerUpNextChip`, `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerSharpLayer`, `ViewerSharpWindows`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
-  `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
-  `launchViewer`
+  `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`, `launchViewer`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/comments/`: `PostCommentsController`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/`: `ViewerEpisodeHandoff`, `playsNextEpisode`, `readsAheadFreely`

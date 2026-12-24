@@ -23,6 +23,7 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.copyCachedImageEntry
 import com.theoriacodex.app.viewer.MAX_VIEWER_GIF_BYTES
 import com.theoriacodex.app.viewer.viewerSpool
+import com.theoriacodex.sources.http.RateLimitInterceptor.UnrecordedRateLimits
 import java.io.Closeable
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -47,7 +48,7 @@ class SpoolGifFetcher private constructor(
     private var served: SpoolFetch.Fetched? = null
 
     override suspend fun fetch(): FetchResult? {
-        val request = feedGifRequest(data.toString(), options.headers)
+        val request = feedGifRequest(data.toString(), options.headers, isRetry = options.tags.tag<UnrecordedRateLimits>() != null)
         if (!factory.knownTooLarge(request.key)) {
             when (val result = factory.fetchFromSpool(request, options, imageLoader)) {
                 is SpoolFetch.Fetched -> {
@@ -147,8 +148,8 @@ internal sealed interface SpoolFetch {
     data object Fallback : SpoolFetch
 }
 
-internal fun feedGifRequest(url: String, headers: Headers): SpoolRequest =
-    SpoolRequest(url, headers.associate { (name, value) -> name to value }, usage = NetworkUsage.Stack.IMAGE)
+internal fun feedGifRequest(url: String, headers: Headers, isRetry: Boolean = false): SpoolRequest =
+    SpoolRequest(url, headers.associate { (name, value) -> name to value }, NetworkUsage.Stack.IMAGE, recordsRateLimits = !isRetry)
 
 private fun classify(failure: IOException): SpoolFetch = when (failure) {
     is SpoolFailure.Http, is SpoolFailure.Trickle -> SpoolFetch.Failed(failure)

@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SeriesYearActivity
+import com.theoriacodex.data.repository.saturatingAdd
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
@@ -379,7 +380,7 @@ private fun sourcesSlide(library: YearLibrary, statistics: LifetimeStatistics): 
         .entries
         .sortedWith(
             compareByDescending<Map.Entry<SourceKey, List<PostId>>> {
-                saturatingAdd((statistics.watchedBySource[it.key] ?: 0L).coerceAtLeast(0L), it.value.size.toLong())
+                (statistics.watchedBySource[it.key] ?: 0L).coerceAtLeast(0L).saturatingAdd(it.value.size.toLong())
             }
                 .thenByDescending { it.value.size }
                 .thenBy { it.key.id },
@@ -429,7 +430,7 @@ private fun seriesSlide(
         ofKind.asSequence()
             .flatMap { it.readEntriesInYear.asSequence() }
             .mapNotNull { entry -> entry.length?.takeIf { ms -> ms in 1L..MAX_ANIME_EPISODE_MS } }
-            .fold(0L, ::saturatingAdd)
+            .fold(0L, Long::saturatingAdd)
             .takeIf { it > 0L }
     } else {
         null
@@ -504,8 +505,6 @@ private fun longestStreak(days: List<LocalDate>): WrappedStreak? {
 internal fun localDate(epochMs: Long, zoneId: ZoneId): LocalDate = Instant.ofEpochMilli(epochMs).atZone(zoneId).toLocalDate()
 
 private fun percentageOf(count: Int, total: Int): Int = if (total <= 0) 0 else (count * 100.0 / total).roundToInt()
-
-private fun saturatingAdd(first: Long, second: Long): Long = if (first > Long.MAX_VALUE - second) Long.MAX_VALUE else first + second
 
 private const val COVER_POSTS = 6
 private const val COVERAGE_GRACE_DAY = 15

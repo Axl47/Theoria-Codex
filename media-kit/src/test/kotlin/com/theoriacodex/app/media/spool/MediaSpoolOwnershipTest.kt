@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.Protocol
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -107,7 +106,7 @@ class MediaSpoolOwnershipTest {
 
     @Test
     fun `a resumable entry whose driver ignores cancellation is resumed beside it, so reopening it completes while the old body is still blocked (ADR 0233, 0308)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(MIB), protocol = Protocol.HTTP_2).apply {
+        val host = ScriptedMediaHost(gif(MIB)).apply {
             holdWholeAfter = HELD.toLong()
             ignoresCancel = true
         }
@@ -187,7 +186,8 @@ class MediaSpoolOwnershipTest {
             throttleRanges = true
         }
         val spool = spool(host)
-        spool.open(request, AdmissionRole.ACTIVE) { until { host.throttledRanges.get() >= 1 } }
+        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.entry.state.first { it.pausedUntil != null } }
+        delay(SETTLE_MS)
         val sent = host.requests.size
         spool.open(request, AdmissionRole.ACTIVE) { lease ->
             delay(QUIET_MS)

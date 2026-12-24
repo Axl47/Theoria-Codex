@@ -101,6 +101,19 @@ class ProfileBackupServiceTest {
         assertEquals(statistics.watchedTagFloors, codec.decode(codec.encode(plain.copy(statistics = statistics))).statistics?.watchedTagFloors)
     }
 
+    @Test fun `a follow's baseline posts survive a backup without raising its version, and an older backup restores none (ADR 0019, 0024)`() {
+        val plain = backup()
+        val follow = plain.settings.followedCreators.single()
+            .copy(marks = NewPostMarks(listOf("1", "2"), listOf("3", "2", "1"), baselinePostIds = listOf("1")))
+        val written = plain.copy(settings = plain.settings.copy(followedCreators = listOf(follow)))
+
+        val restored = codec.decode(codec.encode(written)).settings.followedCreators.single()
+        assertEquals(listOf("1"), restored.marks.baselinePostIds)
+        assertEquals(follow.marks, restored.marks)
+        assertEquals(encodedTree(plain)["version"], encodedTree(written)["version"])
+        assertEquals(emptyList<String>(), codec.decode(codec.encode(plain)).settings.followedCreators.single().marks.baselinePostIds)
+    }
+
     @Test fun `a chapter's place inside its page is backed up with its page without raising the version (ADR 0024, 0192)`() {
         val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
         val inside = StoredSeriesEntry(SeriesEntry("/chapter/2", "Ch.2"), sourceOrder = 0, firstSeenAtEpochMs = 6L, position = 3, length = 20, pageFraction = PageFraction(3, 0.4f))
@@ -542,7 +555,7 @@ class ProfileBackupServiceTest {
             byteArrayOf(0xc3.toByte(), 0x28),
             "{}".toByteArray(),
             ("[".repeat(65) + "]".repeat(65)).toByteArray(),
-            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":10").toByteArray(),
+            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":11").toByteArray(),
             codec.encode(backup()).toString(Charsets.UTF_8).replace("\"PIXIV\"", "\"UNKNOWN\"").toByteArray(),
         )
         invalid.forEach { assertTrue(runCatching { codec.decode(it) }.isFailure) }

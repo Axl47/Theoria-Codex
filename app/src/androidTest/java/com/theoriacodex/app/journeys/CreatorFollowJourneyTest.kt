@@ -7,6 +7,11 @@ import com.theoriacodex.app.fixtures.JourneyTestActivity
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.FollowedCreator
 import kotlinx.coroutines.flow.first
+import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SeriesUpdateInterval
+import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -22,10 +27,33 @@ class CreatorFollowJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun someoneWhoAlreadySavedASearchIsAskedForNotificationsOnceWhileChecksAreOn() {
+        io {
+            container.data.savedSearches.save("Landscapes", RecentSearchEntry(Query.newest(SourceKey.PIXIV), "landscapes", 1))
+            container.data.settingsRepository.updateSettings { it.copy(seriesUpdateInterval = SeriesUpdateInterval.OFF) }
+        }
+        val asked = JourneyTestActivity.notificationAsks.get()
+        launch()
+        library(LibrarySection.Saved)
+        assertEquals("nobody is asked while checks are off", asked, JourneyTestActivity.notificationAsks.get())
+
+        io { container.data.settingsRepository.updateSettings { it.copy(seriesUpdateInterval = SeriesUpdateInterval.HOURS_12) } }
+        waitFor("the notification permission is asked") {
+            JourneyTestActivity.notificationAsks.get() == asked + 1 && io { container.data.uiRestoreRepository.wereNotificationsAsked() }
+        }
+
+        coldGraphRelaunch()
+        library(LibrarySection.Saved)
+        assertEquals("a restart does not ask again", asked + 1, JourneyTestActivity.notificationAsks.get())
+    }
+
+    @Test
     fun unfollowingOffersUndoInTheButtonAndUndoRestoresTheSameFollow() {
         openCreatorPage()
         activate(compose.onNodeWithText("Follow"))
         waitFor("one creator is followed") { follows().size == 1 }
+        waitFor("the cards on screen count as seen for the follow") { follows().single().marks.userSeenPostIds.isNotEmpty() }
+        compose.waitForIdle()
         val followed = follows().single()
 
         activate(compose.onNodeWithText("Following"))

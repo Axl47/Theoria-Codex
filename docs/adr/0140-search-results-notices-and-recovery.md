@@ -8,7 +8,7 @@ A search can fail for one source, for several, or entirely, and the cause decide
 
 ## Decision
 
-- A failed page continuation belongs beside its usable grid, with the exact page kept for Retry (`pageFailure`). The grid's footer counts a failed source as a failure because unified paging drops it, which would otherwise read as the end (`searchFooterMessage`); when filters hide every loaded post there is no grid and the empty state speaks instead.
+- A failure belongs above the posts the search still has, never in their place (`failureAboveGrid`): a failed page keeps the exact page for Retry, and a failed refresh repeats the search. A failed refresh speaks for its sources, so they get no second notice (`statusesBesideFailure`). The grid's footer counts a failed source as a failure because unified paging drops it, which would otherwise read as the end (`searchFooterMessage`); when filters hide every loaded post there is no grid and the empty state speaks instead.
 - A multi-source search names missing sources and why (`SourceOutageNotices`); a single-source search skips these because its own error already says so and its action verifies or retries. Sources with a notice of their own are left out of both the generic message and its action. Each notice stays dismissed as long as its outage lasts. A challenge notice is always for one source (`verifiableSource`) because verification happens one site at a time.
 - `retrySearchAfterReconnect` waits for any request begun offline to settle first, since it may still be failing and its outcome should get the retry too. It retries the whole search when the search itself failed, otherwise each source that `retriesOnReconnect` one at a time so each keeps its own continuation.
 - `RetryVerifiedSources` loads a failed source again by itself once its browser check passes, here or anywhere else. It retries one at a time and only while the search is not asking anything else, because a retry is ignored while a request runs.
@@ -23,7 +23,7 @@ Users see one notice per outage instead of one per source chip, and offline fail
 
 ## Applies to
 
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFailurePresentation.kt`: `pageFailure`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFailurePresentation.kt`: `failureAboveGrid`, `statusesBesideFailure`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchEmptyStatePolicy.kt`: `searchFooterMessage`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchResultsBody.kt`: `RetryVerifiedSources`, the outage notice and grid-card wiring
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchRecovery.kt`: `retrySearchAfterReconnect`

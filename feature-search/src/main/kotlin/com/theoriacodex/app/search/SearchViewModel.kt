@@ -79,6 +79,7 @@ class SearchViewModel internal constructor(
     private val restoring = SoleJob(viewModelScope)
     private var pendingRootSearch: (() -> Unit)? = null
     private var draftStaged = false
+    private val editsBeforeRestoration = mutableListOf<SearchAction.DraftEdit>()
     private var firstSearchSuperseded = false
     private var latestEnvironmentSettings: AppSettings? = null
     private var runtime: SourceRuntimeSettings? = null
@@ -156,15 +157,13 @@ class SearchViewModel internal constructor(
 
             SearchAction.RedoSearch -> stepHistory(back = false)
 
-            SearchAction.ApplyDraft -> {
-                if (mutableState.value.showsDraft) settlement.settle() else applyDraft()
-                clearSuggestionState()
-            }
+            SearchAction.ApplyDraft -> if (editsBeforeRestoration.isEmpty()) applyShownDraft() else runAfterRestoration(::applyShownDraft)
 
             SearchAction.SettleSearch -> if (liveSearch.cancel()) applyDraft() else settlement.settle()
 
             is SearchAction.ApplyHistoricalQuery -> runAfterRestoration {
                 applyHistoricalQuery(action.query, action.sourceScope, action.play)
+                action.fromInbox?.let(::rememberInboxOpened)
             }
 
             is SearchAction.PlayResults -> publishReduction(SearchStateReducer.play(mutableState.value, action))
@@ -235,11 +234,33 @@ class SearchViewModel internal constructor(
         requests.runDraft(acceptance = SearchAcceptance.Step(step.target.scrollState))
     }
 
+    private fun applyShownDraft() {
+        if (mutableState.value.showsDraft) settlement.settle() else applyDraft()
+        clearSuggestionState()
+    }
+
     private fun applyDraftAction(action: SearchAction.DraftEdit) {
-        mutateDraft { SearchDraftReducer.edit(it, action) }
+        if (!holdUntilRestored(action)) mutateDraft { SearchDraftReducer.edit(it, action) }
+    }
+
+    private fun holdUntilRestored(edit: SearchAction.DraftEdit): Boolean {
+        val restoration = mutableState.value.restoration
+        val waits = restoration == SearchRestorationUiState.NotStarted || restoration == SearchRestorationUiState.Restoring
+        if (waits) editsBeforeRestoration += edit
+        return waits
+    }
+
+    private fun applyHeldEdits(): Boolean {
+        val edits = editsBeforeRestoration.toList().also { editsBeforeRestoration.clear() }
+        mutableState.value = edits.fold(mutableState.value, SearchDraftReducer::edit)
+        return edits.isNotEmpty()
     }
 
     private fun stageDraftEdit(edit: SearchAction.DraftEdit) {
+        if (holdUntilRestored(edit)) {
+            draftStaged = true
+            return
+        }
         liveSearch.cancel()
         mutableState.value = SearchDraftReducer.edit(mutableState.value, edit)
         persistDraftQuery()
@@ -342,6 +363,12 @@ class SearchViewModel internal constructor(
         if (play) mutableState.value = mutableState.value.let { it.copy(playRequestId = it.execution.activeRequestId) }
     }
 
+    private fun rememberInboxOpened(savedSearchId: String) {
+        val opened = mutableState.value.inboxOpenedSearches + savedSearchId
+        persistence.inboxOpenedSearches = opened
+        mutableState.value = mutableState.value.copy(inboxOpenedSearches = opened)
+    }
+
     private fun startTitleSearch(input: String) {
         liveSearch.cancel()
         draftStaged = false
@@ -365,6 +392,7 @@ class SearchViewModel internal constructor(
     }
 
     private fun endSavedSearchEdit() {
+        persistence.editingSavedSearchId = null
         val current = mutableState.value
         if (current.editingSavedSearchId != null) mutableState.value = current.copy(editingSavedSearchId = null)
     }
@@ -385,6 +413,7 @@ class SearchViewModel internal constructor(
             query = reduction.state.query.copy(draftSourceScope = restoredScope),
             editingSavedSearchId = editingSavedSearchId,
         )
+        persistence.editingSavedSearchId = editingSavedSearchId
         persistDraftQuery()
         return true
     }
@@ -510,11 +539,13 @@ class SearchViewModel internal constructor(
                     initialization.sourceScope,
                 )
                 mutableState.value = SearchStateReducer.restore(initialization, appliedHash)
+                    .copy(inboxOpenedSearches = persistence.inboxOpenedSearches)
                 val environmentChanged = latestEnvironmentSettings?.let { settings ->
                     reconcileEnvironment(settings, scheduleRetry = false)
                 } == true
                 restoreSavedDraft(savedDraft)
                 val scroll = persistence.restoredScroll(mutableState.value.query)
+                val edited = applyHeldEdits()
                 reduce(SearchStateChange.RestorationCompleted(scrollState = scroll))
                 persistDraftQuery()
                 suggestionRefresh.refreshTrending()
@@ -526,6 +557,7 @@ class SearchViewModel internal constructor(
                 } else {
                     requests.resumeSearchIfNeeded(keepsDraft = true)
                 }
+                if (edited && pendingSearch == null && !draftStaged) scheduleLiveSearch()
             }.onFailure {
                 reduce(SearchStateChange.RestorationFailed)
             }
@@ -537,8 +569,10 @@ class SearchViewModel internal constructor(
         val reduction = SearchDraftReducer.restoreDraft(mutableState.value, saved.query)
         val query = reduction.state.query
         val scope = saved.sourceScope ?: query.draftSourceScope
-        if (!reduction.accepted || !query.availableSources.containsAll(scope.explicitSources)) return
-        mutableState.value = reduction.state.copy(query = query.copy(draftSourceScope = scope))
+        if (!reduction.accepted || !query.availableSources.containsAll(scope.explicitSources)) return endSavedSearchEdit()
+        mutableState.value = reduction.state.copy(
+            query = query.copy(draftSourceScope = scope), editingSavedSearchId = persistence.editingSavedSearchId,
+        )
     }
 
     private fun persistScroll(action: SearchAction.ScrollChanged) {

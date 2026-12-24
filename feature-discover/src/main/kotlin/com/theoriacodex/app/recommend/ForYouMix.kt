@@ -9,6 +9,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
     val origin = DeckOrigin.Lane(lane.id, label)
@@ -85,6 +87,8 @@ internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
 
     val waiting: Int get() = buffer.size + unvetted.size
 
+    val spent: Boolean get() = waiting == 0 && cursor == null && !failed && !loading
+
     private companion object {
         const val EMPTY_PAGE_LIMIT = 3
     }
@@ -113,6 +117,8 @@ internal class ForYouMix(
 
     val wanted: Boolean get() = short != 0
 
+    val dry: Boolean get() = steering.pending.isEmpty() && lanes.all(MixLane::spent)
+
     fun owed(whole: Int): Int = short ?: whole
     private val dealt = leading.mapTo(mutableSetOf(), Post::id)
     private val leadCount = leading.size
@@ -124,6 +130,13 @@ internal class ForYouMix(
     private val holding: Boolean get() = holds && released.isEmpty() && lanes.any(::holdsBack)
 
     private fun holdsBack(lane: MixLane) = lane.lane.codexId != null && !lane.settled
+
+    var openingSorts: Job? = null
+
+    suspend fun awaitSortLimit() {
+        val opening = openingSorts?.takeIf { released.isEmpty() } ?: return delay(TASTE_BOUND_MS)
+        opening.join()
+    }
 
     fun stopHolding(): Boolean = holding.also { holds = false }
 
@@ -194,7 +207,7 @@ internal class ForYouMix(
 
     fun snapshot(): TriageFeedSnapshot {
         val loading = lanes.any { it.loading }
-        val stranded = if (lanes.isEmpty()) replan else Replan.Idle
+        val stranded = if (dry) replan else Replan.Idle
         val buffered = steering.pending.isNotEmpty() || lanes.any { it.buffer.isNotEmpty() }
         val vetting = lanes.any { it.unvetted.isNotEmpty() }
         return TriageFeedSnapshot(

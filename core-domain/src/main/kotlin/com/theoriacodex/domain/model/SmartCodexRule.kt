@@ -28,7 +28,7 @@ sealed interface SmartRuleEdit {
     data class SetSource(val source: SourceKey?) : SmartRuleEdit
     data class SetLanguage(val language: CodexLanguageFilter) : SmartRuleEdit
     data class SetFullColorOnly(val enabled: Boolean) : SmartRuleEdit
-    data object RemoveLookAlike : SmartRuleEdit
+    data class SetLookAlike(val anchor: PostId?) : SmartRuleEdit
 }
 
 fun SmartCodexRule.apply(edit: SmartRuleEdit): SmartCodexRule = when (edit) {
@@ -38,5 +38,5 @@ fun SmartCodexRule.apply(edit: SmartRuleEdit): SmartCodexRule = when (edit) {
     is SmartRuleEdit.SetSource -> copy(source = edit.source)
     is SmartRuleEdit.SetLanguage -> copy(language = edit.language)
     is SmartRuleEdit.SetFullColorOnly -> copy(fullColorOnly = edit.enabled)
-    SmartRuleEdit.RemoveLookAlike -> copy(lookAlike = null)
+    is SmartRuleEdit.SetLookAlike -> copy(lookAlike = edit.anchor)
 }

@@ -22,12 +22,15 @@ fun savedNewPosts(follows: List<FollowedCreator>, searches: Collection<NewPostMa
         SAVED_SEARCHES_CODEX_ID to searches.flatMapTo(mutableSetOf()) { it.newPostIds },
     ).filterValues { it.isNotEmpty() }
 
+fun savedUnseenPosts(follows: List<FollowedCreator>, searches: Collection<NewPostMarks>): Set<String> =
+    follows.flatMapTo(HashSet(), FollowedCreator::unseenMarkKeys) + searches.flatMap { it.unseenPostIds }
+
 data class SavedMarks(val news: Map<String, Set<String>> = emptyMap(), val seen: Set<String> = emptySet())
 
 fun savedMarks(follows: List<FollowedCreator>, searches: Collection<NewPostMarks>): SavedMarks = SavedMarks(
     news = savedNewPosts(follows, searches),
-    seen = follows.flatMapTo(HashSet(), FollowedCreator::seenMarkKeys) +
-        searches.flatMap { it.seenPostIds },
+    seen = follows.flatMapTo(HashSet(), FollowedCreator::userSeenMarkKeys) +
+        searches.flatMap { it.userSeenPostIds },
 )
 
 fun List<Codex>.newFirst(news: Map<String, Set<String>>): List<Codex> = sortedByDescending { it.codexId in news }

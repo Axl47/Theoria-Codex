@@ -48,7 +48,6 @@ class DataStoreFormatTest {
             favoriteTagsByProfile = mapOf(
                 "profile-main" to listOf(FavoriteTagEntryRecord("GELBOORU", "cat_ears", listOf("cat_ears", "fox_ears"), "Ears")),
             ),
-            providerHealth = listOf(ProviderHealthSnapshotRecord("PIXIV", "DEGRADED", 1L, 2L, "timeout", "slow")),
         )
         val full = SettingsDataStoreFile(settings = settings)
         assertStoredFormat(
@@ -56,6 +55,18 @@ class DataStoreFormatTest {
             golden("settings-subtitle-size.json") to SettingsDataStoreFile(settings = SettingsStoreRecord(viewerSubtitleSizePercent = 130)),
             golden("settings-follow-baseline.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", baselineAtEpochMs = 12L))),
+            ),
+            golden("settings-follow-baseline-ids.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(
+                    followedCreators = listOf(
+                        FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", seenPostIds = listOf("1"), baselinePostIds = listOf("1")),
+                    ),
+                ),
+            ),
+            golden("settings-hidden-creators.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(
+                    hiddenCreatorsByProfile = mapOf("profile-main" to listOf(CreatorProfileStorageRecord("PIXIV", "Artist", "3", "https://www.pixiv.net/users/3", "3"))),
+                ),
             ),
             golden("settings-follow-time.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", followedAtEpochMs = 11L))),
@@ -100,11 +111,22 @@ class DataStoreFormatTest {
             golden("ui-restore-left-unfiled.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(leftUnfiled = listOf("system_likes_codex/PIXIV:1")),
             ),
+            golden("ui-restore-inbox-sections.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(inboxSectionsOpen = mapOf("ANIME" to false)),
+            ),
+            golden("ui-restore-notifications-asked.json") to UiRestoreDataStoreFile(state = UiRestoreStoreRecord(notificationsAsked = true)),
             golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
             ),
             golden("ui-restore-search-baseline.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(marks = mapOf("saved" to NewPostMarks(latestPostIds = listOf("PIXIV:1"), baselineAtEpochMs = 9L)))),
+            ),
+            golden("ui-restore-search-baseline-ids.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(
+                    savedSearchNewPosts = SavedSearchNewPosts(
+                        marks = mapOf("saved" to NewPostMarks(listOf("PIXIV:1"), listOf("PIXIV:2", "PIXIV:1"), baselinePostIds = listOf("PIXIV:1"))),
+                    ),
+                ),
             ),
             golden("ui-restore-search-queries.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(queries = mapOf("saved" to "SEARCH||query"))),

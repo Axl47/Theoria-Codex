@@ -1,5 +1,6 @@
 package com.theoriacodex.app.feed
 
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -32,7 +33,7 @@ class FeedResultsTest {
             post(SourceKey.GELBOORU, "8"),
         )
 
-        val merged = mergeFeedPosts(shown, incoming)
+        val merged = (FeedCards(shown).refreshedBy(incoming) + incoming).posts
 
         assertEquals(listOf("1", "2", "3", "8"), merged.map { it.id.sourcePostId })
         assertEquals("fresher", merged[1].title)
@@ -43,7 +44,7 @@ class FeedResultsTest {
         val shown = listOf(post(SourceKey.PIXIV, "7", title = "pixiv"), post(SourceKey.DANBOORU, "8"))
         val incoming = listOf(post(SourceKey.GELBOORU, "7", title = "gelbooru"), post(SourceKey.PIXIV, "9"))
 
-        val merged = mergeFeedPosts(shown, incoming)
+        val merged = (FeedCards(shown).refreshedBy(incoming) + incoming).posts
 
         assertEquals(
             listOf(PostId(SourceKey.PIXIV, "7"), PostId(SourceKey.DANBOORU, "8"), PostId(SourceKey.GELBOORU, "7"), PostId(SourceKey.PIXIV, "9")),

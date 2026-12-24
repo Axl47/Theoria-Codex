@@ -37,6 +37,7 @@ import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.playable
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.withoutRateLimitRecording
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -166,6 +167,8 @@ class VideoPlaybackInfrastructure(
         local = DefaultDataSource.Factory(appContext),
         cache = cache,
     )
+    val feedLoaded = feedLoaded(feedLoad.idle, MediaAdmission.shared)
+
     init {
         FeedVideoLookahead(transfers, MediaAdmission.shared, feedLoad.idle)
     }
@@ -197,9 +200,10 @@ class VideoPlaybackInfrastructure(
         transfers: MediaStartListener.Transfers? = null,
         idleDrainOwner: Any? = null,
         viewerLease: VideoPlayerLease? = null,
+        isCardRetry: Boolean = false,
     ): BoundVideoPlaybackRequest {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
-        val playbackSources = playbackDataSourceFactory(request, boundedLocks, idleDrainOwner, viewerLease)
+        val playbackSources = playbackDataSourceFactory(request, boundedLocks, idleDrainOwner, viewerLease, isCardRetry)
         val dataSourceFactory = transfers?.let { listener ->
             DataSource.Factory {
                 SniffingDataSource(playbackSources.createDataSource(), listener::capturingResponse, listener::delivery, listener::noteResponse)
@@ -229,18 +233,20 @@ class VideoPlaybackInfrastructure(
         boundedLocks: Boolean = false,
         idleDrainOwner: Any? = null,
         viewerLease: VideoPlayerLease? = null,
+        isCardRetry: Boolean = false,
     ): DataSource.Factory {
+        val client = if (isCardRetry) videoClient.withoutRateLimitRecording() else videoClient
         val key = request.transferKey
         if (!request.usesSharedCache()) {
-            val sources = dataSourceFactory(request.headers)
+            val sources = localOrHttp(request.headers, AbandoningHttpDataSourceFactory(client))
             val uri = videoLocationToUri(request.location)
             return DataSource.Factory { PlaybackClaim(transfers, key, viewerLease).wrap(sources.createDataSource(), uri) }
         }
         val fallback = AbandoningHttpDataSourceFactory { call ->
-            videoClient.newCall(call.newBuilder().progressiveHeaders().build())
+            client.newCall(call.newBuilder().progressiveHeaders().build())
         }
-        val http = if (boundedLocks) IdleCompletingHttpDataSourceFactory(videoClient, transfers, owner = idleDrainOwner)
-        else VideoChunkSource.Factory { ProgressiveVideoHttp(videoClient) }
+        val http = if (boundedLocks) IdleCompletingHttpDataSourceFactory(client, transfers, owner = idleDrainOwner)
+        else VideoChunkSource.Factory { ProgressiveVideoHttp(client) }
         return requestScopedHttp(request.headers, DataSource.Factory {
             val claim = PlaybackClaim(transfers, key, viewerLease)
             val playback = videoCacheDataSourceFactory(
@@ -385,8 +391,11 @@ class VideoPlaybackInfrastructure(
 
     internal fun dataSourceFactory(headers: Map<String, String>, calls: CancellableCalls? = null): DataSource.Factory {
         val http = calls?.let { AbandoningHttpDataSourceFactory(it.over(videoClient)) } ?: sharedFactories.http
-        return DefaultDataSource.Factory(appContext, requestScopedHttp(headers, http))
+        return localOrHttp(headers, http)
     }
+
+    private fun localOrHttp(headers: Map<String, String>, http: DataSource.Factory): DataSource.Factory =
+        DefaultDataSource.Factory(appContext, requestScopedHttp(headers, http))
 
     private fun requestScopedHttp(headers: Map<String, String>, http: DataSource.Factory = sharedFactories.http): DataSource.Factory {
         val immutableHeaders = headers.toMap()
@@ -544,10 +553,6 @@ private fun MessageDigest.updateLengthPrefixed(value: String) {
     val bytes = value.toByteArray(Charsets.UTF_8)
     update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
     update(bytes)
-}
-
-private fun ByteArray.toHexString(): String = joinToString(separator = "") { byte ->
-    (byte.toInt() and 0xff).toString(16).padStart(2, '0')
 }
 
 private const val PREFETCHED_VIDEOS_REMEMBERED = 64

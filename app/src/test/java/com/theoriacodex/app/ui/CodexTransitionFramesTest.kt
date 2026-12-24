@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.testing.TestScreenHost
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -11,9 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,14 +30,10 @@ class CodexTransitionFramesTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun `opening and closing a Codex never shows what is behind both screens`() {
-        lateinit var navigation: NavHostController
+        val navigation = AppBackStack()
         compose.setContent {
-            navigation = rememberNavController()
             Box(Modifier.fillMaxSize().background(Color.Blue).testTag("root")) {
-                TheoriaScreenHost(navigation, AppRoute.Home) {
-                    opaqueScreen(AppRoute.Home) { Box(Modifier.fillMaxSize().background(Color.Red)) }
-                    composable(AppRoute.CodexDetail) { Box(Modifier.fillMaxSize().background(Color.Green)) }
-                }
+                TestScreenHost(navigation) { Box(Modifier.fillMaxSize().background(if (it.screen == AppScreen.Home) Color.Red else Color.Green)) }
             }
         }
         compose.waitForIdle()
@@ -50,10 +46,10 @@ class CodexTransitionFramesTest {
                 assertEquals("$label frame $frame shows the backdrop: $pixel", 0f, pixel.blue, 0.02f)
             }
         }
-        assertNoBackdropThrough({ navigation.navigate(AppRoute.codexDetail("codex")) }, "Opening")
+        assertNoBackdropThrough({ navigation.push(AppScreen.CodexDetail("codex")) }, "Opening")
         val opened = compose.onNodeWithTag("root").captureToImage().toPixelMap()[200, 400]
         assertTrue("The Codex should have opened: $opened", opened.green > 0.9f)
-        assertNoBackdropThrough({ navigation.popBackStack() }, "Closing")
+        assertNoBackdropThrough({ navigation.pop() }, "Closing")
         val closed = compose.onNodeWithTag("root").captureToImage().toPixelMap()[200, 400]
         assertTrue("The library should be back: $closed", closed.red > 0.9f)
     }

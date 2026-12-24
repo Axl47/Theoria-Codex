@@ -13,6 +13,7 @@ import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.Opened
 import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesTransport
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.SourceKey
@@ -25,6 +26,7 @@ import com.theoriacodex.domain.series.NewExtensionRepo
 import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.series.SeriesCovers
 import com.theoriacodex.domain.series.SeriesExtensions
+import com.theoriacodex.domain.series.SeriesId
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +55,7 @@ internal class FixtureSeriesStack(
     )
 
     val dependencies = SeriesDependencies(
-        repository = repository,
+        repository = OpensMayFail(repository),
         sources = { sources },
         source = { key -> sources.firstOrNull { it.key == key } },
         extensions = NoExtensions,
@@ -77,7 +79,7 @@ internal class FixtureSeriesStack(
     }
 
     private fun writeSubtitles(file: File): File = file.apply {
-        writeText("WEBVTT\n\n00:01.000 --> 00:05.000\nFirst fixture cue\n\n00:10.000 --> 00:15.000\nSecond fixture cue\n")
+        writeText("WEBVTT\n\n00:00.000 --> 00:30.000 line:0\nFixture sign\n\n00:00.000 --> 00:30.000\nFixture dialogue\n")
     }
 
     private fun writeSolidPng(file: File, color: Int): String {
@@ -91,6 +93,11 @@ internal class FixtureSeriesStack(
         const val PAGE_WIDTH = 320
         const val PAGE_HEIGHT = 480
     }
+}
+
+private class OpensMayFail(private val stored: SeriesRepository) : SeriesRepository by stored {
+    override suspend fun listedEntry(id: SeriesId, address: String) =
+        if (FixtureSeries.opensFail) error("Fixture open failure") else stored.listedEntry(id, address)
 }
 
 private class FixturePages(private val write: suspend (String, File) -> String) : SeriesTransport {

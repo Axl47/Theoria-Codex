@@ -37,7 +37,7 @@ class ProfileBackupPreferencesTest {
 
     private val notPreferences = setOf(
         "followedCreators", "creatorAliases", "recommendationProfiles", "activeProfileId",
-        "forYouBlacklistByProfile", "favoriteTagsByProfile", "providerHealth",
+        "forYouBlacklistByProfile", "hiddenCreatorsByProfile", "favoriteTagsByProfile",
     )
 
     private val defaults = RepositoryPolicies.normalizeSettings(AppSettings())

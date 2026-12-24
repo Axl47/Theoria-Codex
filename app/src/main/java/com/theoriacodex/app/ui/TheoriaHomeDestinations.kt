@@ -1,8 +1,10 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import com.theoriacodex.app.series.SeriesTabDestination
 import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,16 +33,13 @@ import com.theoriacodex.app.ui.routes.ForYouRouteCallbacks
 import com.theoriacodex.app.ui.routes.ForYouRouteConfig
 import com.theoriacodex.app.ui.routes.ForYouRouteServices
 import com.theoriacodex.app.ui.routes.SearchRoute
+import com.theoriacodex.app.ui.routes.searchRouteOwner
 import com.theoriacodex.app.ui.routes.SearchRouteCallbacks
 import com.theoriacodex.app.ui.routes.SearchRouteConfig
 import com.theoriacodex.app.ui.trails.isTrailSearchSaved
 import com.theoriacodex.app.ui.trails.saveTrailSearch
 import com.theoriacodex.app.ui.trails.shellTrailSources
 import com.theoriacodex.app.ui.trails.trailSpec
-import com.theoriacodex.data.repository.CodexSortMode
-import com.theoriacodex.data.repository.RecentPostEntry
-import com.theoriacodex.data.repository.RecentPostSection
-import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.Post
@@ -50,6 +49,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun HomePager(shell: TheoriaShell) {
+    SearchOwnerForTagEdits(shell)
     val pagerState = shell.navigation.pagerState
     val forYouGrid = shell.feedFabRestoreRegistry.state(FOR_YOU_FEED_FAB_CONTEXT)?.grid == true
     ReportsLaunchContent(settledTab = { TopLevelDestination.entries[pagerState.settledPage] }) {
@@ -76,6 +76,17 @@ internal fun HomePager(shell: TheoriaShell) {
 }
 
 @Composable
+private fun SearchOwnerForTagEdits(shell: TheoriaShell) {
+    val search = shell.routes.home
+    if (!search.awaitsOwner) return
+    val owner = searchRouteOwner(shell.features.search, shell.features.relatedPosts)
+    LaunchedEffect(owner) {
+        shell.routes.publishSearch(search, owner)
+        owner.onAction(SearchAction.Restore)
+    }
+}
+
+@Composable
 internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.routes.home, initial: SearchAction? = null) {
     val routes = shell.routes
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
@@ -97,13 +108,13 @@ internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.
                 fabRestoreState = fabRestoreState,
                 onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(SEARCH_FEED_FAB_CONTEXT, updated) },
                 callbacks = SearchRouteCallbacks(
-                    onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
+                    onBack = if (initial != null) ({ shell.backStack.pop() }) else null,
                     onOpenSavedSearch = { shell.openSearch(it.search, scope = search) },
                     onPlaySavedSearch = { shell.playSavedSearch(it, search) },
                     onSaveSearch = shell.owners.savedSearches::save,
                     onUpdateSavedSearch = { saved, search -> shell.owners.savedSearches.update(saved.id, search) },
                     onManageSavedSearches = { shell.overlays.showSavedSearchManagement = true },
-                    onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
+                    onOpenSourceAccounts = { shell.openSites() },
                     onSetSourceWeights = { sources, weights -> shell.owners.settings.onAction(SettingsAction.SetSourceWeights(sources, weights)) },
                     onOpenViewer = { effect -> shell.openSearchViewer(effect, search) },
                     onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
@@ -140,7 +151,7 @@ private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewe
         )
     }
     if (!effect.startsChannel) return launch(null)
-    val owns = if (navigation.currentRoute == AppRoute.BranchSearch) channelOrigin() else channelOriginOn(TopLevelDestination.Search) ?: return
+    val owns = if (backStack.current.screen is AppScreen.BranchSearch) channelOrigin() else channelOriginOn(TopLevelDestination.Search) ?: return
     channelStart.launchReplacing { launch(ViewerChannelStart(owns)) }
 }
 
@@ -180,7 +191,7 @@ private fun ForYouDestination(shell: TheoriaShell) {
                     onOpenRelated = shell::openForYouRelated,
                     onPickCodex = { post, onPick -> shell.pendingSave.request(listOf(post), fromForYou = true, onPick = onPick) },
                     onSaveSearch = shell::saveTrailSearch,
-                    onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
+                    onOpenSourceAccounts = { shell.openSites() },
                     onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
                     onSelectProfile = { id -> shell.owners.settings.onAction(SettingsAction.SetActiveProfile(id)) },
                     onGoToSearch = { shell.navigation.showTab(TopLevelDestination.Search) },

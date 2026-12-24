@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer.state
 import com.theoriacodex.app.viewer.EpisodeClipRange
 
 import com.theoriacodex.app.viewer.ViewerSeries
+import com.theoriacodex.app.viewer.viewerOverviewAvailable
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -96,7 +97,6 @@ internal fun ViewerPageState.loadingChapterPages(series: ViewerSeries?): Boolean
     resolution.status != ViewerResolutionStatus.FAILED && hasPendingChapterPages(series)
 
 data class ViewerPlaybackControlsState(
-    val available: Boolean = false,
     val playing: Boolean = false,
     val playbackRate: Float = 1f,
     val restartRequest: Long = 0L,
@@ -124,6 +124,7 @@ enum class ViewerPanel(
     EPISODE_SUBTITLES(inChrome = true),
     EPISODE_AUDIO(inChrome = true),
     SUBTITLE_TUNING(inChrome = true),
+    UP_NEXT(inChrome = true),
 }
 
 data class ViewerControlsState(
@@ -139,11 +140,6 @@ data class ViewerControlsState(
 )
 
 data class ViewerClipState(val mediaKey: ViewerMediaKey, val range: EpisodeClipRange? = null)
-
-data class ViewerOverviewState(
-    val visible: Boolean = false,
-    val available: Boolean = false,
-)
 
 sealed interface ViewerMediaError {
     val mediaKey: ViewerMediaKey?
@@ -175,7 +171,7 @@ data class ViewerUiState(
     val stream: List<PostId> = emptyList(),
     val currentPageIndex: Int = 0,
     val controls: ViewerControlsState = ViewerControlsState(),
-    val overview: ViewerOverviewState = ViewerOverviewState(),
+    val overviewOpen: Boolean = false,
     val mediaError: ViewerMediaError? = null,
     val related: ViewerRelatedBranch = ViewerRelatedBranch(),
     val visit: Long = 0L,
@@ -190,6 +186,15 @@ data class ViewerUiState(
 
     val currentMedia: ViewerMediaState?
         get() = currentPage?.selectedMedia
+
+    val playbackAvailable: Boolean
+        get() = currentMedia?.kind?.animated == true
+
+    val overviewAvailable: Boolean
+        get() = viewerOverviewAvailable(currentPage, series)
+
+    val overviewVisible: Boolean
+        get() = overviewOpen && overviewAvailable
 
     companion object {
         val Empty = ViewerUiState()

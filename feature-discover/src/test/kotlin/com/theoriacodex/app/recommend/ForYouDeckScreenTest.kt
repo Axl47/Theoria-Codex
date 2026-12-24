@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -33,6 +34,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
@@ -170,6 +173,15 @@ class ForYouDeckScreenTest {
 
     private fun assertDrawn(expected: Boolean) =
         compose.runOnIdle { assertEquals(if (expected) setOf(TopLevelDestination.ForYou) else emptySet(), launch.drawn) }
+
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @Test fun `a slow downward drag decides the card on a sideways phone`() {
+        render()
+        card("fog-0-0").assertExists()
+        compose.onNodeWithTag("triage-deck").performTouchInput { swipe(center, center + Offset(0f, 140f), durationMillis = 2_000) }
+        compose.waitForIdle()
+        card("fog-0-0").assertDoesNotExist()
+    }
 
     @Test fun `the deck counts as drawn once it deals a card (ADR 0213)`() {
         val plan = CompletableDeferred<Unit>().also { engine.planGate = it }
@@ -553,11 +565,19 @@ class ForYouDeckScreenTest {
         compose.onNodeWithTag(FOR_YOU_FILTERS_ACTIVE_TAG, useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun `Hidden tags is a row that leaves the sheet for the profile's hidden tags`() {
+    @Test fun `Hidden is a row that leaves the sheet for what the profile hides`() {
         render()
         compose.onNodeWithTag(FOR_YOU_FILTERS_TAG).performClick()
-        compose.onNode(hasText("Hidden tags") and hasClickAction() and SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).performClick()
+        compose.onNode(hasText("Hidden") and hasClickAction() and SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).performClick()
         compose.runOnIdle { assertEquals(1, hiddenTagsOpened) }
         compose.onNodeWithText("Animated only").assertDoesNotExist()
+    }
+
+    @Test fun `Hidden lists what it can unhide and says so when nothing is hidden`() {
+        var entries by mutableStateOf(listOf(HiddenEntry("sea", "Gelbooru", { true }, { true })))
+        compose.setContent { MaterialTheme { HiddenTagsSheet(entries, onUnhide = { entries -= it }, onDismiss = {}) } }
+
+        compose.onNodeWithContentDescription("Unhide sea").performClick()
+        compose.onNodeWithText("Nothing hidden").assertExists()
     }
 }

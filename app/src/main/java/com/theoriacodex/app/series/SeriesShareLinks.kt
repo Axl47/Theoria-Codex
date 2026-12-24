@@ -1,8 +1,8 @@
 package com.theoriacodex.app.series
 
-import android.os.Bundle
-import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.TheoriaShell
+import com.theoriacodex.app.ui.openSharedRepoPage
+import com.theoriacodex.app.ui.openSharedSeriesPage
 import com.theoriacodex.app.ui.openSharedSite
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.viewer.SeriesShareSpot
@@ -84,29 +84,14 @@ internal suspend fun TheoriaShell.openShareLink(raw: String): Boolean {
 
 private fun TheoriaShell.openSharedRepo(link: TheoriaShareLink.ExtensionRepo) {
     if (container.series == null) return toast("Extensions are unavailable")
-    if (navController.currentBackStackEntry?.destination?.route in EXTENSIONS_ROUTES) navController.popBackStack()
-    navController.navigate(AppRoute.extensions(ExtensionsSubpage.REPOS, addRepo = link.url))
+    backStack.openSharedRepoPage(link.url)
 }
 
 private suspend fun TheoriaShell.openSharedSeries(link: TheoriaShareLink.Series) {
     val series = container.series ?: return toast("Series are unavailable")
     val id = series.repository.rememberShared(link)
-    val focus = link.focus()
-    val top = navController.currentBackStackEntry
-    val arguments = top?.arguments
-    if (top != null && arguments != null && top.destination.route in SERIES_ROUTES && arguments.isSeries(id)) {
-        val shownFocus = arguments.sharedFocus()?.takeUnless { top.savedStateHandle.get<Boolean>(ROUTE_SHARED_CONSUMED) == true }
-        val sameLink = arguments.getString("link") != null && arguments.getString("sharedWeb") == link.webUrl
-        if (sameLink && shownFocus == focus) return
-        navController.popBackStack()
-    }
-    navController.navigate(AppRoute.series(id, shared = focus, link = SeriesPageLink(link.webUrl)))
+    backStack.openSharedSeriesPage(id, link.focus(), link.webUrl)
 }
-
-private fun Bundle.isSeries(id: SeriesId): Boolean = getString("source") == id.source.id && getString("address") == id.address
-
-private val SERIES_ROUTES = setOf(AppRoute.Series, AppRoute.SharedSeries)
-private val EXTENSIONS_ROUTES = setOf(AppRoute.Extensions, AppRoute.SharedExtensions)
 
 internal fun TheoriaShell.shareSeriesEntry(session: ViewerSession, post: Post, spot: SeriesShareSpot?) {
     val series = container.series ?: return

@@ -41,7 +41,7 @@ sealed interface ViewerAction {
     data class Navigate(val pageIndex: Int, val mediaIndex: Int) : ViewerAction
     data object ToggleChrome : ViewerAction
     data class SetChromeVisible(val visible: Boolean) : ViewerAction
-    data object ToggleOverview : ViewerAction
+    data class SetOverviewVisible(val visible: Boolean) : ViewerAction
     data class ShowPanel(val panel: ViewerPanel) : ViewerAction
     data class HidePanel(val panel: ViewerPanel) : ViewerAction
 

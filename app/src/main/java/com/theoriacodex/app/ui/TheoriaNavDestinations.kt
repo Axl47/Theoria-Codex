@@ -1,29 +1,22 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.settings.sites.SiteFormDestination
+import com.theoriacodex.app.settings.sites.BuiltInSiteDestination
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
+import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.series.ExtensionsDestination
-import com.theoriacodex.app.series.extensionsArguments
-import com.theoriacodex.app.series.seriesArguments
-import com.theoriacodex.app.series.seriesSourceResultsArguments
-import com.theoriacodex.app.series.sharedExtensionsArguments
-import com.theoriacodex.app.series.sharedSeriesArguments
+import com.theoriacodex.app.series.SeriesViewerChoices
 import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
-import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.PostId
-import kotlinx.coroutines.flow.emptyFlow
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,14 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.ui.routes.BrowsingDestinationState
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
-import androidx.navigation.NavGraphBuilder
-import androidx.navigation.NavType
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.navArgument
 import com.theoriacodex.app.BuildConfig
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.CodexLoadState
@@ -82,17 +69,12 @@ import com.theoriacodex.app.ui.routes.ViewerRouteEffectCallbacks
 import com.theoriacodex.app.ui.routes.ViewerRouteLiveSourceState
 import com.theoriacodex.app.ui.routes.virtualCodexUi
 import com.theoriacodex.app.ui.trails.forLevel
-import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.rememberViewerLevel
-import com.theoriacodex.app.viewer.LocalViewerEntryId
 import com.theoriacodex.app.viewer.PixivUgoiraClient
-import com.theoriacodex.app.viewer.ViewerCoveredLifecycle
-import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.app.viewer.ViewerScreenCallbacks
 import com.theoriacodex.app.viewer.ViewerScreenConfig
-import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.viewerMediaPrefetcher
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.CodexUsageTarget
@@ -108,76 +90,49 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-internal fun NavGraphBuilder.theoriaDestinations(
+@Composable
+internal fun TheoriaScreen(
     shell: TheoriaShell,
+    entry: BackStackEntry,
     sharedScope: SharedTransitionScope,
     homeChrome: @Composable (@Composable (Modifier) -> Unit) -> Unit,
-) {
-    opaqueScreen(AppRoute.Home, reachesBottomEdge = true) {
-        val codexMorph = remember { CodexMorphScope(sharedScope, this) }
+) = when (val screen = entry.screen) {
+    AppScreen.Home -> {
+        val codexMorph = rememberCodexMorph(sharedScope)
         homeChrome { modifier ->
             Box(modifier) {
                 CompositionLocalProvider(LocalCodexMorph provides codexMorph) { HomePager(shell) }
             }
         }
     }
-    composable(
-        route = AppRoute.CodexDetail,
-        arguments = listOf(navArgument("codexId") { type = NavType.StringType }),
-    ) { entry ->
-        CodexDetailEntry(shell, entry, sharedScope, this)
-    }
-    opaqueScreen(AppRoute.LibrarySearch, listOf(navArgument("profileId") { type = NavType.StringType })) { entry ->
-        LibrarySearchDestination(shell, entry)
-    }
-    opaqueScreen(AppRoute.BranchSearch) { entry ->
-        val initial = remember(entry) { entry.branchSearchAction() }
-        SearchDestination(shell, shell.routes.searchFor(entry), initial)
-    }
-    opaqueScreen(AppRoute.CreatorProfile) { entry -> CreatorDestination(shell, shell.routes.searchFor(entry)) }
-    composable(AppRoute.Viewer) { entry ->
-        val top by shell.navController.currentBackStackEntryAsState()
-        CompositionLocalProvider(LocalViewerEntryId provides entry.id) {
-            ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
-            ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && (it.destination.route == AppRoute.Viewer || it.destination.route == AppRoute.BranchSearch) }) {
-                Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) { ViewerDestination(shell, entry) }
-            }
-        }
-    }
-    opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
-    opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
-    opaqueScreen(AppRoute.SeriesSourceResults, seriesSourceResultsArguments) { entry -> SeriesSourceResultsDestination(shell, entry) }
-    opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
-    opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
-    opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
-    opaqueScreen(AppRoute.Triage, triageArguments) { entry -> TriageDestination(shell, entry.triageRequest(), shell.routes.searchFor(entry)) }
+    is AppScreen.CodexDetail -> CodexDetailEntry(shell, entry, screen.codexId)
+    is AppScreen.LibrarySearch -> LibrarySearchDestination(shell, entry, screen.profileId)
+    is AppScreen.BranchSearch -> SearchDestination(shell, shell.routes.searchFor(entry), remember(screen) { screen.openingAction() })
+    AppScreen.CreatorProfile -> CreatorDestination(shell, shell.routes.searchFor(entry))
+    AppScreen.Viewer -> ViewerDestination(shell, entry)
+    is AppScreen.Settings -> SettingsScreenDestination(shell, entry, screen.link)
+    is AppScreen.BuiltInSite -> BuiltInSiteDestination(shell, entry, screen.source)
+    AppScreen.SiteForm -> SiteFormDestination(shell, entry)
+    is AppScreen.Series -> SeriesPageDestination(shell, entry, screen)
+    is AppScreen.SeriesSourceResults -> SeriesSourceResultsDestination(shell, entry, screen)
+    is AppScreen.Extensions -> ExtensionsDestination(shell, entry, screen)
+    is AppScreen.Triage -> TriageDestination(shell, entry, screen.request, shell.routes.searchFor(entry))
 }
 
 @Composable
-private fun CodexDetailEntry(
-    shell: TheoriaShell,
-    entry: NavBackStackEntry,
-    sharedScope: SharedTransitionScope,
-    entryScope: AnimatedContentScope,
-) {
-    BackHandler { shell.navController.popBackStack() }
-    val codexId = requireNotNull(entry.arguments?.getString("codexId"))
+private fun CodexDetailEntry(shell: TheoriaShell, entry: BackStackEntry, codexId: String) {
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, activeProfileId)
     RecordCodexEntryEffect(entry, statisticsProfileId, codexId, shell.data.statisticsRepository, shell.data.codexRepository)
-    val codexMorph = remember { CodexMorphScope(sharedScope, entryScope) }
-    Box(
-        Modifier.fillMaxSize().codexMorph(codexId, codexMorph).background(MaterialTheme.colorScheme.background)
-            .padding(screenBottomInsets.asPaddingValues()),
-    ) {
-        if (codexId == SAVED_CODEX_ID) {
+    if (codexId == SAVED_CODEX_ID) {
+        Box(Modifier.fillMaxSize()) {
             SavedCodexRoute(
                 data = shell.data,
                 sources = shell.sources,
                 features = shell.features,
                 restoreRegistry = shell.feedFabRestoreRegistry,
-                header = { SavedBackHeader { shell.navController.popBackStack() } },
-                onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
+                header = { SavedBackHeader { shell.backStack.pop() } },
+                onOpenCodex = { shell.backStack.push(AppScreen.CodexDetail(it)) },
                 onOpenViewer = shell::openCodexViewer,
                 onOpenCodexActions = shell.overlays::openCollectionActions,
                 onMoreLike = shell::moreLikeCodex,
@@ -185,11 +140,11 @@ private fun CodexDetailEntry(
                 onGoToSearch = { shell.showSearch() },
             )
             CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
-        } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
-            SmartCodexDestination(shell, entry, codexId)
-        } else {
-            CodexDetailDestination(shell, codexId, entry.codexTagSheetRequest())
         }
+    } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
+        SmartCodexDestination(shell, entry, codexId)
+    } else {
+        CodexDetailDestination(shell, codexId, entry.codexTagSheetRequest())
     }
 }
 
@@ -241,7 +196,7 @@ private fun CodexDetailContent(
     val commands = shell.owners.codexCommands
     val virtualUi = virtualCodexUi(
         state, fabRestoreState, { shell.feedFabRestoreRegistry.update(fabContext, it) },
-        { shell.navController.popBackStack() }, { shell.overlays.showFollowedCreators = true },
+        { shell.backStack.pop() }, { shell.overlays.showFollowedCreators = true },
         { shell.overlays.showSavedSearchManagement = true }, shell.savedSearchActions, shell::moreLikeCodex,
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
@@ -260,6 +215,7 @@ private fun CodexDetailContent(
             onNewPostsSeen = newPosts?.onSeen,
             covered = shell::coversCollection,
             unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
+            copies = state.copies,
             newPostIds = state.newPostIds,
             related = liveOwner?.let { owner -> rememberRelatedShelfBinding(shell, owner.relatedState, owner.related) },
             customFilters = virtualUi?.filters,
@@ -280,7 +236,7 @@ private fun CodexDetailContent(
                 shell.transfers.showDownloads = true
             },
             onGoToSearch = { shell.showSearch() },
-            onBack = { shell.navController.popBackStack() },
+            onBack = { shell.backStack.pop() },
             fabRestoreState = fabRestoreState,
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
             onSearchSites = shell::searchFromCodex,
@@ -344,7 +300,7 @@ private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
                             singleTop = !effect.liveSearchBinding,
                         )
                     },
-                    onNavigateBack = { shell.navController.popBackStack() },
+                    onNavigateBack = { shell.backStack.pop() },
                     onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
                 ),
                 onOwnerAvailable = routes.creator::publish,
@@ -354,15 +310,15 @@ private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
 }
 
 @Composable
-private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+private fun ViewerDestination(shell: TheoriaShell, entry: BackStackEntry) {
     val routes = shell.routes
-    val level = rememberViewerLevel(shell.navController, entry, shell.viewerSessions.session.value?.sessionId)
+    val level = rememberViewerLevel(shell.backStack, entry, shell.viewerSessions.session.value?.sessionId)
     if (!level.isFork) ViewerReturnOriginLifetime(entry.id)
     val search = remember(entry) { routes.searchFor(entry) }
     val workflow = remember(shell, search) { shell.viewerWorkflowFor(search) }
     val tagActions = remember(search) { viewerTagSearchActions(search) }
     val effectCallbacks = remember(shell, level.isFork, level.feed, workflow) {
-        viewerEffectCallbacks(shell, tagActions, search, workflow).forLevel(level) { shell.navController.popBackStack() }
+        viewerEffectCallbacks(shell, tagActions, search, workflow).forLevel(level) { shell.backStack.pop() }
     }
     val screenCallbacks = remember(shell, workflow) { viewerScreenCallbacks(shell, search, workflow) }
     val onOwnerChanged = remember<(ViewerViewModel?) -> Unit>(routes.viewer) {
@@ -370,7 +326,6 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
         { owner -> if (owner != null) routes.viewer.publish(owner.also { published = it }) else published?.let(routes.viewer::withdraw) }
     }
     DisposableEffect(shell) { onDispose { shell.flushPendingWrites() } }
-    val forSeries = rememberSeriesViewerConfig(shell)
     val onCodexUsageTargetChanged = rememberViewerCodexUsageTargetHandler(shell, entry)
     ViewerDestinationStateBoundary(
         data = shell.data,
@@ -390,7 +345,8 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     viewerQueue = shell.features.viewerQueue,
                     restoreSession = workflow::restoreSession,
                 ),
-                config = forSeries(state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient, LocalPostMenuActions.current.likedPostIds.value)),
+                config = state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient, LocalPostMenuActions.current.likedPostIds.value),
+                seriesConfig = { owner, config -> rememberSeriesViewerConfig(shell, owner, config) },
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),
                 effectCallbacks = effectCallbacks,
                 screenCallbacks = screenCallbacks,
@@ -405,9 +361,9 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
 @Composable
 private fun rememberViewerCodexUsageTargetHandler(
     shell: TheoriaShell,
-    entry: NavBackStackEntry,
+    entry: BackStackEntry,
 ): (CodexUsageTarget?) -> Unit {
-    val currentEntryId = shell.navController.currentBackStackEntryAsState().value?.id
+    val currentEntryId = shell.backStack.current.id
     val isCurrent = currentEntryId == entry.id
     val latestTarget = remember { mutableStateOf<CodexUsageTarget?>(null) }
     val codexId = latestTarget.value?.codexId
@@ -419,7 +375,7 @@ private fun rememberViewerCodexUsageTargetHandler(
         }
     }
     val publish: (CodexUsageTarget?) -> Unit = { target ->
-        if (shell.navController.currentBackStackEntry?.id == entry.id) {
+        if (shell.backStack.current.id == entry.id) {
             val named = target?.let {
                 if (it.codexName == null && it.codexId == codexId) it.copy(codexName = codexName) else it
             }
@@ -434,30 +390,24 @@ private fun rememberViewerCodexUsageTargetHandler(
 }
 
 @Composable
-private fun rememberSeriesViewerConfig(shell: TheoriaShell): (ViewerScreenConfig) -> ViewerScreenConfig {
-    val owner = shell.routes.viewer.current ?: return { it }
-    val session = owner.session.collectAsStateWithLifecycle().value
-        ?.takeIf { it.context.streamSource == ViewerStreamSource.SERIES }
-        ?: return { it }
-    LaunchedEffect(owner) {
-        val reader = shell.seriesReader ?: return@LaunchedEffect
-        if (owner.getCloseable<AutoCloseable>(SERIES_READER_KEY) == null) {
-            reader.opened()
-            owner.addCloseable(SERIES_READER_KEY, AutoCloseable(reader::closed))
-        }
-    }
-    val reading = session.series as? ViewerSeries.Reading
-    val mode by remember(session.context.queryHash, reading != null) {
-        shell.seriesReader?.takeIf { reading != null }?.readingMode(session) ?: emptyFlow()
-    }.collectAsStateWithLifecycle(initialValue = reading?.mode)
-    val modes = mode?.let { chosen -> session.posts.associate { it.id to chosen } }.orEmpty()
-    val layout by remember(session.context.queryHash, reading != null) {
-        shell.seriesReader?.takeIf { reading != null }?.pageLayout(session) ?: emptyFlow()
-    }.collectAsStateWithLifecycle(initialValue = reading?.pageLayout ?: PageLayout.SINGLE)
-    val layouts = session.posts.associate { it.id to layout }
-    val marks by remember(session.sessionId) { shell.seriesReader?.stripMarks(session) ?: emptyFlow() }
+private fun rememberSeriesViewerConfig(shell: TheoriaShell, owner: ViewerViewModel, config: ViewerScreenConfig): ViewerScreenConfig {
+    val reader = shell.seriesReader ?: return config
+    val current = owner.session.collectAsStateWithLifecycle().value
+    val series = current?.context?.streamSource == ViewerStreamSource.SERIES
+    val choices = remember(owner, series) {
+        owner.getCloseable<SeriesViewerChoices>(SERIES_READER_KEY)
+            ?: if (series) SeriesViewerChoices(reader, owner.session, owner.viewModelScope).also { owner.addCloseable(SERIES_READER_KEY, it) } else null
+    } ?: return config
+    val session = choices.sessionShown(current) ?: return config
+    val live by choices.latest.collectAsStateWithLifecycle()
+    val shown = choices.shownFor(session, live)
+    val marks by remember(session.sessionId) { reader.stripMarks(session) }
         .collectAsStateWithLifecycle(initialValue = session.stripMarks)
-    return { it.copy(galleryReadingModes = modes, pageLayouts = layouts, stripMarks = marks) }
+    return config.copy(
+        galleryReadingModes = shown?.let { chosen -> session.posts.associate { it.id to chosen.mode } }.orEmpty(),
+        pageLayouts = shown?.let { chosen -> session.posts.associate { it.id to chosen.layout } }.orEmpty(),
+        stripMarks = marks,
+    )
 }
 
 private const val SERIES_READER_KEY = "series-reader"
@@ -473,6 +423,7 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
     subtitleSizePercent = settings.viewer.subtitleSizePercent,
     likedPostIds = shownLikes,
     galleryReadingModes = galleryReadingModes,
+    pageLayouts = galleryPageLayouts,
     creatorBrowsing = creatorBrowsing,
     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
 )
@@ -554,12 +505,12 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
     onLoadMore = workflow::loadMore,
     onDismiss = {
         shell.clearViewerContext(search)
-        shell.navController.popBackStack()
+        shell.backStack.pop()
     },
     onRestorationUnavailable = {
         shell.clearViewerContext(search)
         shell.toast("Viewer session expired")
-        shell.navController.popBackStack()
+        shell.backStack.pop()
     },
 )
 
@@ -573,17 +524,16 @@ private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, work
     onVideoQualitySelected = { shell.owners.settings.onAction(SettingsAction.SetChoice(SettingChoices.DefaultVideoQuality, it)) },
     onCommentOrderSelected = { shell.owners.settings.onAction(SettingsAction.SetCommentOrder(it)) },
     onSubtitleSizeAdjusted = { shell.owners.settings.onAction(SettingsAction.AdjustSubtitleSize(it)) },
-    onGalleryReadingModeSelected = { postId, mode ->
+    onGalleryReadingModeSelected = { session, postId, mode ->
         shell.scope.launch {
-            val session = shell.routes.viewer.current?.session?.value
             if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setReadingMode(session, mode)
             else shell.data.galleryReadingModes.set(postId, mode)
         }
     },
-    onPageLayoutSelected = { _, layout ->
+    onPageLayoutSelected = { session, postId, layout ->
         shell.scope.launch {
-            val session = shell.routes.viewer.current?.session?.value ?: return@launch
-            shell.seriesReader?.setPageLayout(session, layout)
+            if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setPageLayout(session, layout)
+            else shell.data.galleryReadingModes.setLayout(postId, layout)
         }
     },
     onVisiblePostChanged = workflow::recordVisiblePost,

@@ -29,7 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.nanoseconds
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
 import okhttp3.Response
 
 internal class SpoolTransfer(
@@ -131,7 +130,12 @@ internal class SpoolTransfer(
     private suspend fun stream(claim: SpoolClaim, turns: TurnPacer) {
         client.withResponse(request().build()) { response ->
             response.refusal()?.let { refusal ->
-                entry.update { it.attemptFailed(claim.id, SpoolFailure.Http(response.code), System.nanoTime(), refusal == RangeAnswer.Throttled) }
+                val failure = SpoolFailure.Http(response.code, response.headers.toMultimap())
+                val throttled = refusal == RangeAnswer.Throttled
+                entry.update {
+                    if (throttled && it.head == null && failure.outlastsPause) it.fail(claim.id, failure)
+                    else it.attemptFailed(claim.id, failure, System.nanoTime(), throttled)
+                }
                 return@withResponse
             }
             val length = try {
@@ -139,7 +143,7 @@ internal class SpoolTransfer(
             } catch (failure: IOException) {
                 return@withResponse end(claim, SpoolFailure.of(failure))
             }
-            val head = SpoolHead(length.takeIf { it >= 0 }, response.headValidator(), response.acceptsRanges(), response.multiplexed(), response.origin())
+            val head = SpoolHead(length.takeIf { it >= 0 }, response.headValidator(), response.acceptsRanges(), response.origin())
             val headed = advance { it.head(claim.id, head) }
             settle()
             if (headed.claims.any { it.id == claim.id }) pump(response.body.byteStream(), claim, turns)
@@ -245,6 +249,7 @@ internal class SpoolTransfer(
         throw IOException(invalid)
     }.newBuilder()
         .tag(NetworkUsage.Stack::class.java, entry.request.usage)
+        .apply { if (!entry.recordsRateLimits) withoutRateLimitRecording() }
 
     private fun end(claim: SpoolClaim, failure: SpoolFailure) {
         entry.update { it.fail(claim.id, failure) }
@@ -340,8 +345,6 @@ private fun Response.strongDate(): Boolean {
 }
 
 private fun Response.acceptsRanges(): Boolean = header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
-
-private fun Response.multiplexed(): Boolean = protocol != Protocol.HTTP_1_1 && protocol != Protocol.HTTP_1_0
 
 private const val HTTP_OK = 200
 private const val HTTP_PARTIAL_CONTENT = 206

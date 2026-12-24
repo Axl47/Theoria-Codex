@@ -50,6 +50,13 @@ class ViewerSpreadTest {
     private val id = PostId(SourceKey.NHENTAI, "spreads")
 
     @Test
+    fun `the label names the pair on the first frame, before the pager is registered (ADR 0328)`() {
+        compose.mainClock.autoAdvance = false
+        show(widths = listOf(40, 40), layout = PageLayout.SPREAD)
+        assertTrue(compose.onAllNodesWithText("1–2 / 2", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
     fun `a swipe moves by a pair, the wide page stays alone and the label names the pair (ADR 0328)`() {
         show(widths = listOf(40, 40, 120, 40, 40), layout = PageLayout.SPREAD)
         assertShown(selected = 0, label = "1–2 / 5")
@@ -191,18 +198,19 @@ class ViewerSpreadTest {
     @Test
     fun `a series read in landscape offers the page layout in its overview (ADR 0328)`() {
         show(widths = listOf(40, 40), layout = PageLayout.SINGLE, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Two pages").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Cover alone").performClick()
         compose.runOnIdle { assertEquals(listOf(PageLayout.SPREAD_COVER_ALONE), chosen) }
     }
 
     @Test
-    fun `a gallery outside a series offers no page layout yet (ADR 0328)`() {
+    fun `a gallery outside a series offers the page layout too (ADR 0328)`() {
         show(widths = listOf(40, 40), layout = PageLayout.SINGLE)
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
-        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Two pages").assertDoesNotExist()
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Two pages").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").performClick()
+        compose.runOnIdle { assertEquals(listOf(PageLayout.SPREAD), chosen) }
     }
 
     @Test
@@ -211,7 +219,7 @@ class ViewerSpreadTest {
             widths = listOf(40, 40), layout = PageLayout.SPREAD, mode = GalleryReadingMode.VERTICAL,
             series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL),
         )
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Vertical").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
@@ -219,7 +227,7 @@ class ViewerSpreadTest {
     @Test
     fun `a chapter of one page offers no page layout (ADR 0328)`() {
         show(widths = listOf(40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
@@ -230,7 +238,15 @@ class ViewerSpreadTest {
         show(widths = listOf(40, 40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
         assertShown(selected = 0, label = "1 / 2")
         compose.onNodeWithContentDescription("spreads, page 2").assertDoesNotExist()
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a gallery with no two images side by side offers no page layout (ADR 0328)`() {
+        show(widths = listOf(40, 40, 40), layout = PageLayout.SINGLE, videos = setOf(1))
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
@@ -265,12 +281,13 @@ class ViewerSpreadTest {
 
     private fun show(
         widths: List<Int>, layout: PageLayout, mode: GalleryReadingMode = GalleryReadingMode.LEFT_TO_RIGHT, series: ViewerSeries? = null,
+        videos: Set<Int> = emptySet(),
     ) {
         val folder = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
         val pages = widths.mapIndexed { index, width ->
             val file = File(folder, "spread-$index-$width.png")
             file.outputStream().use { Bitmap.createBitmap(width, 60, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
-            ImageRef(null, file.path, "image/png")
+            ImageRef(null, file.path, if (index in videos) "video/mp4" else "image/png")
         }
         val post = Post(
             id = id, preview = pages.first(), full = pages.first(), pageUrl = null, width = 40, height = 60,
@@ -278,6 +295,7 @@ class ViewerSpreadTest {
         )
         val session = ViewerSession(listOf(post), ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0), sessionId = "spreads", series = series)
         state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
+        state.onAction(ViewerAction.SetChromeVisible(true))
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
@@ -293,7 +311,6 @@ class ViewerSpreadTest {
                 )
             }
         }
-        compose.runOnIdle { state.onAction(ViewerAction.SetChromeVisible(true)) }
         settle()
     }
 }

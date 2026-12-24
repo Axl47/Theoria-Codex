@@ -1,7 +1,6 @@
 package com.theoriacodex.app.viewer
 
 import android.graphics.Bitmap
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifFrameIndex
 import com.theoriacodex.app.media.gif.GifInput
@@ -31,7 +30,9 @@ class ViewerGifTimeline internal constructor(
     val durationMs: Long = frames.durationMs.coerceAtLeast(1L)
     val playableUntilMs: Long = if (moving) minOf(durationMs, releasedUntilMs.coerceAtLeast(1L)) else frames.frameEndMs(0)
 
-    fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !complete && playing && positionMs >= playableUntilMs - 1
+    fun waiting(positionMs: Long, playing: Boolean): Boolean = playing && !complete && (!moving || positionMs >= playableUntilMs - 1)
+
+    fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && waiting(positionMs, playing)
 
     internal fun sameAs(other: ViewerGifTimeline?): Boolean = other != null && other.moving == moving &&
         other.frames.frameCount == frames.frameCount && other.complete == complete && other.settled == settled && other.width == width &&
@@ -42,7 +43,6 @@ class StreamedViewerGif internal constructor(
     val source: ViewerGifSource,
     private val currentView: () -> SpoolView,
     private val readSpool: (SpoolView, Long, ByteArray, Int, Int) -> Int,
-    val motionStart: MediaMotionStart,
     clock: () -> Long,
     limits: GifLimits = GifLimits(),
 ) {
@@ -54,7 +54,6 @@ class StreamedViewerGif internal constructor(
     internal val transferId: Long get() = source.transferId
 
     private class Raster(val index: GifFrameIndex, val decoder: StreamingGifDecoder) {
-        var pixels = IntArray(0)
         var shown = NONE
     }
 
@@ -83,6 +82,9 @@ class StreamedViewerGif internal constructor(
 
     private var releasedUntilMs = Long.MAX_VALUE
 
+    @Volatile
+    var playheadMs = 0L
+
     internal val failure: StateFlow<Exception?> = failed
 
     internal fun release() {
@@ -110,9 +112,9 @@ class StreamedViewerGif internal constructor(
         if (frames.frameCount == 0) return
         val progress = GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete)
         if (motionOpening == null) {
-            motionOpening = gifMotionRule(motionStart, progress)?.let { rule -> GifMotionOpening(rule, progress.arrivedBytes, progress.arrivedPlayMs, progress.bytesPerSecond) }
-            if (motionOpening != null && motionStart != MediaMotionStart.INSTANT) releasedUntilMs = progress.arrivedPlayMs
-        } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(motionStart, progress, heldAtMs = releasedUntilMs) != null) {
+            motionOpening = gifMotionRule(progress)?.let { rule -> GifMotionOpening(rule, progress.arrivedBytes, progress.arrivedPlayMs, progress.bytesPerSecond) }
+            if (motionOpening != null) releasedUntilMs = progress.arrivedPlayMs
+        } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(progress, maxOf(releasedUntilMs, playheadMs), held = playheadMs >= releasedUntilMs - GIF_HELD_MARGIN_MS) != null) {
             releasedUntilMs = progress.arrivedPlayMs
         }
         val next = ViewerGifTimeline(frames, moving = motionOpening != null, releasedUntilMs, transferEnded = view.outcome != null)
@@ -132,23 +134,21 @@ class StreamedViewerGif internal constructor(
 
     private fun decode(frame: Int): IntArray? {
         val held = raster ?: return null
-        if (frame == held.shown) return held.pixels
+        if (frame == held.shown) return held.decoder.pixels
         if (failed.value != null) return null
         val view = currentView()
         if (view.transferId != transferId) return null
         return try {
             val decoder = held.decoder
+            held.shown = NONE
             decoder.seek(frame)
             while (true) {
                 val step = decoder.advance(view.contiguousPrefix, view.outcome == SpoolOutcome.Complete)
                 if (step !is GifStep.Frame) return null
                 if (step.index == frame) break
             }
-            val size = decoder.width * decoder.height
-            if (held.pixels.size != size) held.pixels = IntArray(size)
-            decoder.copyPixels(held.pixels)
             held.shown = frame
-            held.pixels
+            decoder.pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure
             null

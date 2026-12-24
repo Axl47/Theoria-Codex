@@ -25,6 +25,17 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.Query
+import com.theoriacodex.app.related.RelatedPostsRouteController
+import com.theoriacodex.app.related.RelatedPostsUiState
+import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
+import com.theoriacodex.app.related.ViewerFeedOwner
+import com.theoriacodex.app.related.ViewerFeedSnapshot
+import com.theoriacodex.data.repository.NewPostMarks
+import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SavedSearchNewPosts
+import com.theoriacodex.data.repository.markKey
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
@@ -110,6 +121,33 @@ class ViewerRestorationWorkflowTest {
             }
         },
     )
+
+    @Test
+    fun `the Viewer clears the copies a creator card stands for only when opened from that creator's feed (ADR 0248)`() = runTest {
+        val card = testPost(SourceKey.PIXIV, "card")
+        val copy = testPost(SourceKey.PIXIV, "copy")
+        val snapshot = ViewerFeedSnapshot(queryHash = "creator:PIXIV:artist", results = listOf(card), copies = mapOf(card.id to setOf(copy.id)))
+        val creatorFeed = object : ViewerFeedOwner {
+            override val streamSource = ViewerStreamSource.CREATOR_PROFILE
+            override val viewerFeed = snapshot
+            override val viewerFeedChanges = flowOf(snapshot)
+            override val related = RelatedPostsRouteController(backgroundScope, UnsupportedRelatedPostsLoader, { RelatedPostsUiState.Idle }, { snapshot.results }, updateState = {})
+            override fun loadNextPage() = Unit
+            override fun rememberResolvedPost(post: Post) = Unit
+        }
+        withGraph(listOf(card), feedOwner = { source -> creatorFeed.takeIf { source == it.streamSource } }) { graph, workflow ->
+            val saved = graph.data.savedSearches.save("Art", RecentSearchEntry(Query.newest(SourceKey.PIXIV), "art", 1)).id
+            graph.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(saved to NewPostMarks(latestPostIds = listOf(card, copy).map { it.id.markKey() }, checkedAtEpochMs = 1)))
+            }
+            suspend fun stillNew() = graph.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.getValue(saved).newPostIds
+
+            workflow.recordVisiblePost(card, 1, ViewerSession(listOf(card), context(ViewerStreamSource.CREATOR_PROFILE, "creator:PIXIV:another")))
+            assertEquals(listOf(copy.id.markKey()), stillNew())
+            workflow.recordVisiblePost(card, 1, ViewerSession(listOf(card), context(ViewerStreamSource.CREATOR_PROFILE, "creator:PIXIV:artist")))
+            assertEquals(emptyList<String>(), stillNew())
+        }
+    }
 
     @Test
     fun `cold reconstruction preserves filtered order and canonical selection without a live route`() = runTest {
@@ -292,6 +330,7 @@ class ViewerRestorationWorkflowTest {
     private suspend fun TestScope.withGraph(
         posts: List<Post>,
         data: (JourneyAppContainer) -> DataDependencies = { it.data.copy(readingPositions = FileBackedReadingPositionRepository(it.data.storageDirectory)) },
+        feedOwner: (ViewerStreamSource) -> ViewerFeedOwner? = { null },
         block: suspend (JourneyAppContainer, ViewerRouteWorkflow) -> Unit,
     ) {
         val graph = JourneyAppContainer(
@@ -306,7 +345,7 @@ class ViewerRestorationWorkflowTest {
             )
             val workflow = ViewerRouteWorkflow(
                 data(graph),
-                this, graph.sources, { null }, offlineMedia,
+                this, graph.sources, feedOwner, offlineMedia,
                 providerDispatcher = StandardTestDispatcher(testScheduler),
             )
             block(graph, workflow)

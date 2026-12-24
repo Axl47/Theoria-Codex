@@ -16,7 +16,8 @@ import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.FeedCards
+import com.theoriacodex.domain.model.foldedByFile
 import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.feed.withPictureHashOf
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 data class LiveCodexFeedState(
-    val posts: List<Post> = emptyList(),
+    val cards: FeedCards = FeedCards(),
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val refreshes: Int = 0,
@@ -37,9 +38,11 @@ data class LiveCodexFeedState(
     val refreshFailedOnly: Boolean = false,
     val generation: Long = 0,
     val loadedAtEpochMs: Long? = null,
-    val copies: Map<PostId, Set<PostId>> = emptyMap(),
     val kept: CachedFirstPage = CachedFirstPage.NONE,
-)
+) {
+    val posts: List<Post> get() = cards.posts
+    val copies: Map<PostId, Set<PostId>> get() = cards.copies
+}
 
 fun LiveCodexFeedState.predates(marks: Collection<NewPostMarks>): Boolean = predates(marks.newestCheck())
 
@@ -83,7 +86,7 @@ interface LiveCodexFeedOwner {
 internal interface LiveCodexBranch {
     val id: String
     val posts: List<Post>
-    val folded: List<Post> get() = emptyList()
+    val listed: List<Post> get() = posts
     val canLoadMore: Boolean
     val error: String?
 }
@@ -124,6 +127,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         loader = relatedPostsLoader,
         currentState = { mutableRelated.value },
         canonicalPosts = { sortCodexPosts(state.value.posts, coverSort, coverUsage, coverDurations) },
+        copies = { state.value.copies },
         updateState = { mutableRelated.value = it },
     )
 
@@ -137,7 +141,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         val flipped = (coverSort == CodexSortMode.OLDEST_SAVED) != (sort == CodexSortMode.OLDEST_SAVED)
         coverSort = sort
         coverUsage = usage
-        if (flipped) mutableState.value = state.value.copy(posts = state.value.posts.sortedWith(feedOrder()))
+        if (flipped) mutableState.value = state.value.run { copy(cards = cards.copy(posts = posts.sortedWith(feedOrder()))) }
         related.clear("live codex re-sorted")
         scope.launch { cacheFirstPost(generation, root = true) }
     }
@@ -301,7 +305,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
 
     private fun rememberPage() {
         val key = kept.key ?: return
-        val page = branches.values.flatMap { it.posts }.distinctBy(Post::id).sortedByDescending { it.createdAtEpochMs ?: 0 }
+        val page = branches.values.flatMap { it.listed }.sortedByDescending { it.createdAtEpochMs ?: 0 }.foldedByFile().run { posts + folded }
         val previous = writes
         writes = scope.launch {
             previous?.join()
@@ -311,9 +315,8 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
 
     private fun keptState(loading: Boolean): LiveCodexFeedState {
         val errors = if (loading) emptyMap() else errors(loadErrors())
-        val grouped = kept.visible.sortedWith(feedOrder()).groupedByFile()
         return LiveCodexFeedState(
-            posts = grouped.kept,
+            cards = kept.visible.sortedWith(feedOrder()).foldedByFile(),
             loading = loading,
             refreshing = loading && previousBranches != null,
             refreshes = refreshes,
@@ -321,7 +324,6 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
             refreshFailedOnly = errors.isNotEmpty(),
             generation = generation,
             loadedAtEpochMs = loadedAt,
-            copies = grouped.copies,
             kept = kept.page,
         )
     }
@@ -343,17 +345,16 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         }
         val shown = slots.keys.withIndex().associate { (rank, id) -> id to rank }
         val left = kept.left.associateBy(Post::id)
-        val fresh = branches.values.flatMap { it.posts }.map { post -> left[post.id]?.let(post::withPictureHashOf) ?: post }
+        val fresh = branches.values.flatMap { it.listed }.map { post -> left[post.id]?.let(post::withPictureHashOf) ?: post }
         val freshIds = fresh.mapTo(HashSet(), Post::id)
         val listed = (fresh + kept.left.filter { it.id !in freshIds && kept.allows(it) }).sortedBy { shown[it.id] ?: Int.MAX_VALUE }
-        val grouped = (listed + branches.values.flatMap { it.folded }).groupedByFile()
-        val posts = grouped.kept
-        posts.forEach { post -> slots.getOrPut(post.id) { FeedSlot(batch, post.createdAtEpochMs) } }
-        if (posts.isNotEmpty()) kept.end()
+        val cards = listed.foldedByFile()
+        cards.posts.forEach { post -> slots.getOrPut(post.id) { FeedSlot(batch, post.createdAtEpochMs) } }
+        if (cards.posts.isNotEmpty()) kept.end()
         val loadErrors = loadErrors()
         val errors = errors(loadErrors)
         mutableState.value = LiveCodexFeedState(
-            posts = posts.sortedWith(feedOrder()),
+            cards = cards.copy(posts = cards.posts.sortedWith(feedOrder())),
             loading = loading,
             refreshing = loading && previousBranches != null,
             refreshes = refreshes,
@@ -362,7 +363,6 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
             refreshFailedOnly = loadErrors.isEmpty() && errors.isNotEmpty() && errors.keys.all(loadedOnce::contains),
             generation = generation,
             loadedAtEpochMs = loadedAt,
-            copies = grouped.copies,
         )
     }
 

@@ -12,6 +12,7 @@ import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.Post
@@ -35,6 +36,7 @@ data class SearchUiState(
     val relatedPosts: RelatedPostsUiState = RelatedPostsUiState.Idle,
     val history: SearchQueryHistory = SearchQueryHistory(),
     val editingSavedSearchId: String? = null,
+    val inboxOpenedSearches: Set<String> = emptySet(),
     val playRequestId: Long? = null,
 ) {
     val playWaiting: Boolean get() = playRequestId != null && playRequestId == execution.activeRequestId
@@ -170,13 +172,17 @@ data class SearchQueryUiState(
 }
 
 data class SearchContentUiState(
-    val results: List<Post> = emptyList(),
+    val cards: FeedCards = FeedCards(),
     val statuses: List<SourceRunStatus> = emptyList(),
     val canLoadMore: Boolean = false,
     val hasExecutedSearch: Boolean = false,
     val error: SearchErrorUiState? = null,
     val displayVersion: Int = 0,
-)
+) {
+    val results: List<Post> get() = cards.posts
+
+    val holdsPages: Boolean get() = results.isNotEmpty() || canLoadMore
+}
 
 data class SearchSuggestionsUiState(
     val input: String = "",
@@ -192,7 +198,6 @@ data class SearchExecutionUiState(
     val continuation: SearchContinuation? = null,
     val pageRetrySource: SourceKey? = null,
     val lastCompletedRequestId: Long? = null,
-    val lastCancelledRequestId: Long? = null,
     val liveSearchWaiting: Boolean = false,
 ) {
     val activeRequestId: Long? get() = request?.id
@@ -236,6 +241,7 @@ sealed interface SearchRestorationUiState {
         val scrollRequestId: Long = 0L,
         val resetToTop: Boolean = false,
         val keepLiveGrid: Boolean = false,
+        val onlyFromTop: Boolean = false,
     ) : SearchRestorationUiState
 
     data object Failed : SearchRestorationUiState
@@ -276,6 +282,7 @@ sealed interface SearchAction {
         val query: Query,
         val sourceScope: SearchSourceScope = SearchSourceScope.fromQuery(query),
         val play: Boolean = false,
+        val fromInbox: String? = null,
     ) : SearchAction
     data class PlayResults(val visibleResults: List<Post>, val visibilityFilters: SearchVisibilityFilters, val pagingPaused: Boolean = false) : SearchAction
     data object CancelPlay : SearchAction

@@ -9,6 +9,7 @@ import com.theoriacodex.app.search.resolveSupportedScope
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.NHENTAI_FULL_COLOR_TAG
 import com.theoriacodex.domain.model.NHENTAI_LANGUAGE_NAMESPACE
 import com.theoriacodex.domain.model.NHENTAI_TAG_NAMESPACE
@@ -397,7 +398,7 @@ object SearchDraftReducer {
         return SearchDraftReduction(
             state.switchDraft(query, selectedScope = FacetedSearchScope.All).copy(
                 content = state.content.copy(
-                    results = emptyList(),
+                    cards = FeedCards(),
                     statuses = emptyList(),
                     canLoadMore = false,
                     error = null,
@@ -553,9 +554,6 @@ private fun SearchTerm.normalizedOrNull(): SearchTerm? {
     val value = value.trim().takeIf(String::isNotBlank) ?: return null
     return copy(value = value, sourceNamespace = sourceNamespace?.trim()?.takeIf(String::isNotBlank))
 }
-
-private val SearchTerm.isGeneralTag: Boolean
-    get() = facet == SearchFacet.TAG && (sourceNamespace == null || sourceNamespace.equals("tag", ignoreCase = true))
 
 private const val MAX_GROUP_ALTERNATIVES = 8
 

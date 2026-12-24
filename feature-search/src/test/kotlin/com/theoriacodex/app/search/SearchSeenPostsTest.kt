@@ -8,8 +8,11 @@ import com.theoriacodex.app.search.state.SearchContentUiState
 import com.theoriacodex.app.search.state.SearchQueryUiState
 import com.theoriacodex.app.search.state.SearchRestorationUiState
 import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.ui.components.SeenPosts
+import com.theoriacodex.app.ui.components.SeenPostsReport
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.PostId
 import java.util.concurrent.CopyOnWriteArraySet
 import org.junit.Assert.assertFalse
@@ -35,7 +38,7 @@ class SearchSeenPostsTest {
                 SearchScreen(
                     state = SearchUiState(
                         query = SearchQueryUiState(appliedQueryHash = "query"),
-                        content = SearchContentUiState(results = posts, hasExecutedSearch = true),
+                        content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true),
                         restoration = SearchRestorationUiState.Restored(),
                     ),
                     related = testRelatedShelf(),
@@ -43,7 +46,7 @@ class SearchSeenPostsTest {
                     resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },
                     newPostIds = setOf(first, last),
-                    onNewPostsSeen = { seen += it },
+                    onNewPostsSeen = SeenPostsReport(SeenPosts()) { seen += it },
                 )
             }
         }
