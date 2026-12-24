@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -42,5 +43,16 @@ class VerticalPageShapesTest {
         assertEquals(720f / 40_000f, shapes.latest)
         shapes.painted(0, 300f, 15_534f)
         assertEquals(300f / 15_534f, shapes.shape(0))
+    }
+
+    @Test fun `a page first asked about while a composition is under way can be read inside it (ADR 0345)`() {
+        val shapes = VerticalPageShapes(fallback = 0.7f)
+        val composition = Snapshot.takeSnapshot()
+        try {
+            shapes.known(0)
+            assertEquals(null, composition.enter { shapes.shape(0) })
+        } finally {
+            composition.dispose()
+        }
     }
 }

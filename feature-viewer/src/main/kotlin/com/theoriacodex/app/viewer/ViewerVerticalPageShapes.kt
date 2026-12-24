@@ -3,9 +3,8 @@ package com.theoriacodex.app.viewer
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -21,17 +20,17 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 internal class VerticalPageShapes(fallback: Float) {
-    private val shapes = HashMap<Int, MutableFloatState>()
+    private val shapes = mutableStateMapOf<Int, Float>()
 
     var latest: Float = fallback
         private set
 
-    fun shape(index: Int): Float? = state(index).floatValue.takeUnless { it.isNaN() }
+    fun shape(index: Int): Float? = shapes[index]
 
     fun known(index: Int): Boolean = shape(index) != null
 
     fun measured(index: Int, width: Int, height: Int) {
-        if (width > 0 && height > 0 && !known(index)) state(index).floatValue = width.toFloat() / height
+        if (width > 0 && height > 0 && !known(index)) shapes[index] = width.toFloat() / height
     }
 
     fun declared(refs: List<ImageRef>) =
@@ -40,11 +39,9 @@ internal class VerticalPageShapes(fallback: Float) {
     fun painted(index: Int, width: Float, height: Float) {
         if (width <= 0f || height <= 0f) return
         val held = shape(index)
-        if (held == null || minOf(abs(width - held * height), abs(height - width / held)) > PAINT_ROUNDING_PX) state(index).floatValue = width / height
+        if (held == null || minOf(abs(width - held * height), abs(height - width / held)) > PAINT_ROUNDING_PX) shapes[index] = width / height
         latest = checkNotNull(shape(index))
     }
-
-    private fun state(index: Int) = shapes.getOrPut(index) { mutableFloatStateOf(Float.NaN) }
 }
 
 @Composable
