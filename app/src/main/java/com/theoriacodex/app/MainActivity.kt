@@ -26,7 +26,6 @@ import com.theoriacodex.app.viewer.ViewerRotationState
 import com.theoriacodex.domain.links.THEORIA_SHARE_LINK_SCHEME
 import com.theoriacodex.domain.links.TheoriaShareLinkParse
 import com.theoriacodex.domain.links.TheoriaShareLinks
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 class MainActivity : ViewerHostActivity() {
@@ -57,8 +56,8 @@ class MainActivity : ViewerHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) intent?.let(deliveries::receive) else deliveries.restore(savedInstanceState, intent)
-        lifecycleScope.launch { deliveries.withdrawOlder() }
+        if (savedInstanceState == null) deliveries.start(intent) else deliveries.restore(savedInstanceState, intent)
+        lifecycleScope.launch { deliveries.follow() }
         lifecycleScope.launch {
             ImagePicks.requests.collect { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
@@ -98,7 +97,17 @@ internal class IncomingDeliveries(
 ) {
     private var own: IncomingDelivery? = null
 
-    suspend fun withdrawOlder() = LatestDelivery.waiting.filterNotNull().collect { withdrawAccepted() }
+    suspend fun follow() {
+        LatestDelivery.waiting.collect { latest ->
+            if (latest !== own) own = null
+            if (latest != null) withdrawAccepted()
+        }
+    }
+
+    fun start(intent: Intent?) {
+        LatestDelivery.waiting.value?.takeUnless { it is IncomingDelivery.Notice }?.let(LatestDelivery::take)
+        intent?.let(::receive)
+    }
 
     fun receive(intent: Intent) {
         val picture = intent.sharedImageUri()

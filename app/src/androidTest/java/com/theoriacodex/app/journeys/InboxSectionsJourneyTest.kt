@@ -91,7 +91,10 @@ class InboxSectionsJourneyTest : SeriesJourneyFixture() {
 
     @Test
     fun aSeriesNotificationTappedAfterTheInboxOneOpensAlone_adr_0246() {
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
         launch()
+        fillInbox(saved.id)
         library(LibrarySection.Saved)
         compose.runOnUiThread {
             LatestDelivery.offer(IncomingDelivery.Inbox())

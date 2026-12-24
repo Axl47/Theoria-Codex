@@ -124,6 +124,18 @@ class IncomingDeliveryRuleTest {
         assertSame(tapped, LatestDelivery.waiting.value)
     }
 
+    @Test
+    fun `a fresh start drops what a removed task left waiting, never a tapped notification (ADR 0246)`() {
+        quietDeliveries().receive(Intent(Intent.ACTION_VIEW, "https://example.test/post/1".toUri()))
+        quietDeliveries().start(Intent(Intent.ACTION_MAIN))
+        assertNull(LatestDelivery.waiting.value)
+
+        val tapped = IncomingDelivery.Inbox()
+        LatestDelivery.offer(tapped)
+        quietDeliveries().start(Intent(Intent.ACTION_MAIN))
+        assertSame(tapped, LatestDelivery.waiting.value)
+    }
+
     private fun waiting(): Any? = when (val delivery = LatestDelivery.waiting.value) {
         null -> null
         is IncomingDelivery.Link -> delivery.uri

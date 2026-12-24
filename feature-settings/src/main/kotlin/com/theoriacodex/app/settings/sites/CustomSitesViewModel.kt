@@ -100,9 +100,13 @@ class CustomSitesViewModel(
         }
     }
 
+    private var awaiting: SitesRequest? = null
+
     suspend fun acceptSetupRequests() {
-        controller.setupRequest.filterNotNull().collectLatest { request ->
+        controller.setupRequest.filterNotNull().collectLatest { arrived ->
+            awaiting = arrived
             state.first { !it.form.isSaving() }
+            val request = controller.setupRequest.value ?: return@collectLatest
             controller.clearSetupRequest()
             when (request) {
                 is SitesRequest.Add -> {
@@ -206,6 +210,7 @@ class CustomSitesViewModel(
         liveEdits.close()
         removals.commitAll()
         controller.setSetupHost(null)
+        if (controller.setupRequest.value === awaiting) controller.clearSetupRequest()
     }
 
     private fun openForm(form: SiteForm) {

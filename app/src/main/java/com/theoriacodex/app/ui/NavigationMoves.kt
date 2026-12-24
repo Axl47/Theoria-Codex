@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.ui.backstack.showsSites
 import com.theoriacodex.app.settings.SettingsLink
+import com.theoriacodex.app.settings.SettingsPage
 import com.theoriacodex.app.series.ExtensionsSubpage
 import com.theoriacodex.app.series.SeriesPageLink
 import com.theoriacodex.app.series.SharedEntryFocus

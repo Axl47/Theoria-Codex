@@ -81,7 +81,7 @@ class DeliveryOrderingTest {
             baseRates = { emptyMap() }, modelId = { null }, scopeOverride = scope,
         )
         val shell = ShellDeliveries(appShell, imports)
-        private val withdrawing = scope.launch { activity.withdrawOlder() }
+        private val withdrawing = scope.launch { activity.follow() }
         var locked = false
         var navigated: String? = null
         val typeLookups = mutableListOf<Pair<PendingIncomingUri, CompletableDeferred<Boolean>>>()
