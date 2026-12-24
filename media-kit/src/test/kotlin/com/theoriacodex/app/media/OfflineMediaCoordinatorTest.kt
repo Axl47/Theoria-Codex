@@ -253,21 +253,25 @@ class OfflineMediaCoordinatorTest {
     }
 
     @Test
-    fun `an owner with neither copies nor a running job gets nothing when posts are saved (ADR 0110)`() = runTest {
+    fun `a post saved into an owner whose posts all failed is tried, and an owner never kept offline gets nothing (ADR 0110)`() = runTest {
         val store = OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler))
         val acquisitions = mutableListOf<String>()
-        val coordinator = OfflineMediaCoordinator(store, backgroundScope, { it }, { it.media }, { post, _, _ ->
+        val coordinator = OfflineMediaCoordinator(store, backgroundScope, { it }, { it.media }, { post, _, file ->
             acquisitions += post.id.sourcePostId
-            throw IOException("offline")
+            if (post.id.sourcePostId == "a") throw IOException("offline")
+            file.writeText("bytes")
         })
         coordinator.makeAvailableOffline("codex:a", listOf(post("a")))
         coordinator.jobs.first { it["codex:a"]?.isRunning == false }
 
+        coordinator.keepOffline("codex:other", listOf(post("x")))
         coordinator.keepOffline("codex:a", listOf(post("b")))
-        testScheduler.advanceUntilIdle()
+        val topped = coordinator.jobs.first { it["codex:a"]?.isRunning == false }
 
-        assertEquals(listOf("a"), acquisitions)
-        assertEquals(setOf(post("a").id), coordinator.jobs.value.getValue("codex:a").failedPosts)
+        assertEquals(listOf("a", "b"), acquisitions)
+        assertEquals(setOf(post("a").id), topped.getValue("codex:a").failedPosts)
+        assertEquals(mapOf("codex:a" to setOf(post("b").id)), store.snapshot.value!!.postsByOwner)
+        assertNull(topped["codex:other"])
     }
 
     @Test
