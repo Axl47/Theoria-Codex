@@ -485,7 +485,7 @@ class MediaSpoolCoordinatorTest {
         assertTrue("old entry has no lingering lease", oldEntry.leases.value.isEmpty() && oldEntry.state.value.readers == 0)
         assertEquals("the old reader's close released the doomed entry", 0, spool.audit().doomed)
         assertTrue("admission idle after replacement", admission.idle)
-        assertArrayEquals(bytes, spool.keptFile(request.key)?.readBytes())
+        assertArrayEquals(bytes, spool.audit().entries[request.key]?.finalFile?.value?.readBytes())
     }
 
     @Test

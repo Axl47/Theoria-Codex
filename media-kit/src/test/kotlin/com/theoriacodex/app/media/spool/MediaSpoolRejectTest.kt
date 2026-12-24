@@ -81,6 +81,50 @@ class MediaSpoolRejectTest {
     }
 
     @Test
+    fun `a dropped entry that publishes while its replacement downloads never overwrites or deletes the replacement (ADR 0237)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), etag = null).apply {
+            holdWholeAfter = HELD_BYTES
+            ignoresCancel = true
+        }
+        val spool = spool(host)
+        val publishing = CountDownLatch(1)
+        val publisher = CompletableDeferred<Thread>()
+        val dropped = async {
+            spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
+                while (host.heldBodies.get() == 0) delay(POLL_MS)
+                val entry = lease.entry
+                val holding = CountDownLatch(1)
+                val worker = thread {
+                    entry.withMonitorForTest {
+                        holding.countDown()
+                        publishing.await()
+                        entry.final.writeBytes(broken)
+                        entry.publish(entry.update { SpoolState.complete(broken.size.toLong(), it.policy) }.transferId)
+                    }
+                }
+                holding.await()
+                publisher.complete(worker)
+            }
+        }
+        try {
+            val worker = publisher.await()
+            while (blockedCount(worker) == 0) delay(POLL_MS)
+            host.holdWholeAfter = Long.MAX_VALUE
+            host.bytes = repaired
+            val replacement = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+            publishing.countDown()
+            dropped.await()
+            spool.awaitQuiescent()
+
+            assertTrue("the dropped entry's burial kept the replacement", replacement.isFile)
+            assertArrayEquals(repaired, replacement.readBytes())
+        } finally {
+            publishing.countDown()
+            host.release()
+        }
+    }
+
+    @Test
     fun `a last close that drops its entry while a worker is publishing it still deletes the published file, so the next open downloads again (ADR 0236, 0237)`() =
         spoolTest {
             val host = ScriptedMediaHost(gif(MIB), etag = null).apply {
