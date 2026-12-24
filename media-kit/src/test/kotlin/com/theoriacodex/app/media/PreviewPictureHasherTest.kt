@@ -65,6 +65,24 @@ class PreviewPictureHasherTest {
         assertEquals(3, loads.size)
     }
 
+    @Test fun `a listing neither loads nor waits for a gallery's cover, unless its length is unknown (ADR 0111)`() = runTest {
+        val loads = mutableListOf<String>()
+        val hasher = PreviewPictureHasher(backgroundScope) { candidate, _ ->
+            loads += candidate.url
+            delay(50)
+            PictureHashResult.Hashed(3)
+        }
+        val gallery = post("gallery").copy(mediaCount = 24)
+
+        assertEquals(listOf(gallery), hasher.annotate(listOf(gallery)))
+        assertEquals(0L, currentTime)
+
+        val mixed = hasher.annotate(listOf(gallery, post("single"), post("unnamed").copy(galleryLengthUnknown = true)))
+        assertEquals(listOf(null, 3L, 3L), mixed.map { it.pictureHash })
+        assertEquals(2, loads.size)
+        assertEquals(PictureHashResult.Hashed(3), hasher.hash(gallery))
+    }
+
     @Test fun `a listing waits 600 ms by default for its previews (ADR 0111)`() = runTest {
         val hasher = PreviewPictureHasher(backgroundScope) { candidate, _ ->
             delay(if ("inside" in candidate.url) 599 else 601)
