@@ -5,13 +5,15 @@ import kotlin.math.floor
 
 const val MAX_MISSING_CHAPTERS = 50
 
-private val VOLUME_NAME = Regex("""^\W*vol(?:ume)?[.\s]*(\d+(?:\.\d+)?)(.*)""", RegexOption.IGNORE_CASE)
+private val VOLUME = Regex("""\b(?:vol(?:umen?)?|tom[eo])[.\s]*(\d+)""", RegexOption.IGNORE_CASE)
 private val NAMED_NUMBER = Regex("""\d+(?:\.\d+)?""")
 
 val SeriesEntry.numberedByVolume: Boolean
     get() {
-        val (volume, rest) = VOLUME_NAME.find(name)?.destructured ?: return false
-        return volume.toFloat() == number && NAMED_NUMBER.findAll(rest).none { it.value.toFloat() == number }
+        val number = number ?: return false
+        val volume = VOLUME.find(name) ?: return false
+        return volume.groupValues[1].toFloat() == floor(number) &&
+            NAMED_NUMBER.findAll(name.removeRange(volume.range)).none { it.value.toFloat() == number }
     }
 
 fun missingChapters(previous: Float?, next: Float?, listed: Collection<Float> = emptyList()): List<IntRange> {

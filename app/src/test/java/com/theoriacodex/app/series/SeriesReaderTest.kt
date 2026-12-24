@@ -184,7 +184,10 @@ class SeriesReaderTest {
     }
 
     @Test fun `a listing that mixes volumes with chapters claims no gap beside a volume (ADR 0312)`() = runTest {
-        val names = listOf("Vol.1" to 1f, "Volume 2 - Extras 5" to 2f, "Vol. 3 Ch. 20" to 20f, "Ch. 21" to 21f, "Ch. 23 (Vol. 4)" to 23f, "🔒 Volume 5" to 5f, "Ch. 40" to 40f, "Vol. 42 Cap. 42" to 42f)
+        val names = listOf(
+            "Vol.1" to 1f, "Volume 2 - Extras 5" to 2f, "Vol. 3 Ch. 20" to 20f, "Ch. 21" to 21f, "Ch. 23 (Vol. 4)" to 23f, "🔒 Volume 5" to 5f,
+            "Ch. 40" to 40f, "Vol. 42 Cap. 42" to 42f, "Title Tome 6 Extra" to 6.99f, "Ch. 50" to 50f, "Vol. 7-9" to 7.9f, "Ch. 60" to 60f,
+        )
         val entries = names.mapIndexed { index, (name, number) ->
             StoredSeriesEntry(SeriesEntry("/e$index", name, number), sourceOrder = names.size - index, firstSeenAtEpochMs = 0)
         }
