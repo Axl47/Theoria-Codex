@@ -38,6 +38,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeWithVelocity
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.theoriacodex.app.DEVICE_WAIT_MS
@@ -390,7 +391,7 @@ abstract class AppJourneyFixture {
         }
         compose.registerIdlingResource(stores)
         try {
-            compose.waitForIdle()
+            Espresso.onIdle()
         } finally {
             compose.unregisterIdlingResource(stores)
         }

@@ -212,7 +212,7 @@ It runs on the connected emulator, never on a phone, which may stay connected. `
 prints that emulator's serial, or says why there is none; with several emulators, name one in `ANDROID_SERIAL`.
 
 Use `data` to run only the Room device owner. `DEVICE_TEST_SHARD=k/n` runs the k-th of n disjoint
-slices of the selected owners; CI uses it to split each API level across two emulators. The wrapper retains its task graph and build log under
+slices of the selected owners; CI uses it to split each API level across three emulators. The wrapper retains its task graph and build log under
 `build/reports/device-preflight/` and delegates all packaged checks to `scripts/verify_device_apk.py`.
 
 To measure a flaky test, repeat its class and count the passes, on a local emulator or on both API levels
