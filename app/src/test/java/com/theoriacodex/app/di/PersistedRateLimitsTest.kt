@@ -3,6 +3,7 @@ package com.theoriacodex.app.di
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimit
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicLong
@@ -21,7 +22,7 @@ import org.junit.Test
 
 class PersistedRateLimitsTest {
     private val directory = Files.createTempDirectory("rate-limits").toFile()
-    private val file = File(directory, "rate_limit_holds.json")
+    private val file = File(directory, "rate_limits.json")
     private val now = AtomicLong(1_700_000_000_000L)
     private val processes = mutableListOf<CoroutineScope>()
 
@@ -30,7 +31,7 @@ class PersistedRateLimitsTest {
         directory.deleteRecursively()
     }
 
-    private fun tracker() = HostOutageTracker(clock = now::get)
+    private fun tracker(ownsSite: (String) -> Boolean = { true }) = HostOutageTracker(clock = now::get, ownsSite = ownsSite)
 
     private fun TestScope.start(tracker: HostOutageTracker = tracker(), at: File = file): HostOutageTracker {
         val process = CoroutineScope(StandardTestDispatcher(testScheduler) + Job()).also(processes::add)
@@ -43,6 +44,9 @@ class PersistedRateLimitsTest {
         tracker.recordResponse(url, 429, retryAfter?.let { mapOf("Retry-After" to listOf(it)) } ?: emptyMap())
         advanceUntilIdle()
     }
+
+    private fun store(host: String, untilEpochMs: Long) =
+        file.writeText("""{"$host":{"untilEpochMs":$untilEpochMs,"coversSubdomains":true}}""")
 
     private fun kill() {
         processes.forEach { it.cancel() }
@@ -58,14 +62,28 @@ class PersistedRateLimitsTest {
         val restarted = start()
 
         assertTrue(restarted.isRateLimited("https://i.nhentai.net/1.jpg"))
-        assertEquals(mapOf("nhentai.net" to start + 1_800_000L), restarted.rateLimits())
+        assertEquals(mapOf("nhentai.net" to RateLimit(start + 1_800_000L, coversSubdomains = true)), restarted.rateLimits())
+    }
+
+    @Test fun `a shared host's hold still leaves its subdomains alone after a restart, a site's own hold still covers them (ADR 0315)`() = runTest {
+        val tracker = start(tracker(ownsSite = { it == "nhentai.net" }))
+        record429(tracker, "https://google.com/search")
+        record429(tracker, "https://nhentai.net/api")
+        kill()
+
+        val restarted = start()
+
+        assertEquals(
+            listOf(true, false, true),
+            listOf("https://google.com/", "https://drive.google.com/", "https://i.nhentai.net/1.jpg").map(restarted::isRateLimited),
+        )
     }
 
     @Test fun `a missing or corrupt file means no holds, a corrupt one is set aside, and the next hold replaces it (ADR 0315)`() = runTest {
         file.writeText("{not json")
         val tracker = start()
         assertTrue(tracker.rateLimits().isEmpty())
-        assertTrue(directory.list()!!.any { it.startsWith("rate_limit_holds.json.corrupt-") })
+        assertTrue(directory.list()!!.any { it.startsWith("rate_limits.json.corrupt-") })
 
         record429(tracker, "https://iwara.tv/")
         assertTrue(file.readText().contains("iwara.tv"))
@@ -75,7 +93,7 @@ class PersistedRateLimitsTest {
     }
 
     @Test fun `stored holds are merged with a limit that arrived first and are never overwritten by an empty start (ADR 0315)`() = runTest {
-        file.writeText("""{"stored.test":${now.get() + 1_200_000L}}""")
+        store("stored.test", now.get() + 1_200_000L)
         val tracker = tracker()
         tracker.recordResponse("https://early.test/", 429, emptyMap())
 
@@ -103,7 +121,7 @@ class PersistedRateLimitsTest {
 
     @Test fun `a save that failed is made on the next change (ADR 0315)`() = runTest {
         val blocker = File(directory, "blocked").apply { createNewFile() }
-        val held = File(blocker, "rate_limit_holds.json")
+        val held = File(blocker, "rate_limits.json")
         val tracker = start(at = held)
         record429(tracker, "https://nhentai.net/")
         assertFalse(held.exists())
@@ -117,8 +135,8 @@ class PersistedRateLimitsTest {
     }
 
     @Test fun `a hold the restore shortened is written back, so a clock set back holds a site at most an hour in all (ADR 0315)`() = runTest {
-        file.writeText("""{"ahead.test":${now.get() + 36_000_000L}}""")
-        assertEquals(mapOf("ahead.test" to now.get() + 3_600_000L), start().rateLimits())
+        store("ahead.test", now.get() + 36_000_000L)
+        assertEquals(mapOf("ahead.test" to RateLimit(now.get() + 3_600_000L, coversSubdomains = true)), start().rateLimits())
         assertTrue(file.readText().contains("${now.get() + 3_600_000L}"))
         kill()
         now.addAndGet(7_200_000L)
