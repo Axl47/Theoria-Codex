@@ -203,6 +203,7 @@ class ForYouLaneSnoozeTest {
         owner.skip(8)
         assertEquals(listOf("b", "c", "a"), owner.labels)
         assertTrue("a" in owner.posts.lanes().takeLast(4))
+        assertEquals(emptySet<ForYouLaneDialKey>(), owner.state.value.snoozed)
 
         now = at(day, LocalTime.NOON)
         val back = owner()

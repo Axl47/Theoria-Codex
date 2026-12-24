@@ -122,7 +122,7 @@ class ForYouDeckViewModel(
     private val toppingUp = SoleJob(workScope)
 
     private val vetting = ForYouVetting(wiring.pictures, hideRules, workScope, ::isKnown, ::shows) { mix ->
-        if (mix.wanted) makeUp(mix) else publish()
+        if (mix.wanted) makeUp(mix) else refill(mix)
     }
 
     private val levelFactory = ForYouLevelFactory(wiring, hideRules, viewModelScope.coroutineContext, ::keepUpcoming)
@@ -529,6 +529,7 @@ class ForYouDeckViewModel(
     }
 
     private fun switchLanes(mix: ForYouMix) {
+        ui.update { it.copy(snoozed = controls.snoozed()) }
         mix.hideLanes(laneOff())
         if (mix.dry) return
         toppingUp.cancel()
