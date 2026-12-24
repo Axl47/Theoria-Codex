@@ -93,8 +93,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - The home tabs are one pager: `tabTap` decides a bar tap, never from the nearest page, and every cross-tab jump
   uses `HomeNavigation.showTab` or `HomeNavigation.goToTab`. [0190](../adr/0190-home-pager-and-tab-navigation.md)
-- An unknown stored tab route restores to Search.
-  [0190](../adr/0190-home-pager-and-tab-navigation.md)
+- An unknown stored tab route restores to Search. [0190](../adr/0190-home-pager-and-tab-navigation.md)
+- A bottom sheet has no half-height stop, so one Back closes it however late its content loads. [0354](../adr/0354-sheets-have-no-half-height-stop.md)
 - The bottom bar and rail belong to Home, so the screen area keeps one size on every route and through every
   transition; each screen takes the bottom inset itself (`screenBottomInsets`).
   [0222](../adr/0222-navigation-chrome-belongs-to-home.md)
