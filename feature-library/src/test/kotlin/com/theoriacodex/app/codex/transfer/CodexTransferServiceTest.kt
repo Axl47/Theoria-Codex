@@ -28,7 +28,7 @@ class CodexTransferServiceTest {
         val base = InMemoryCodexLikesTransactions(codices = repository)
         var commits = 0
         val transactions = object : com.theoriacodex.data.repository.CodexLikesTransactions by base {
-            override suspend fun reorderCodices(codexIdsInOrder: List<String>): com.theoriacodex.data.repository.CodexBulkReorderResult {
+            override suspend fun reorderCodices(codexIdsInOrder: List<String>) {
                 commits++
                 assertEquals(listOf("last", "other-profile", "first"), codexIdsInOrder)
                 return base.reorderCodices(codexIdsInOrder)

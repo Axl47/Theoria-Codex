@@ -76,7 +76,7 @@ class LikesCodexSyncService constructor(
             post = canonicalizePost(post),
             tags = trainingTags,
             eligibleAutomaticCodexIds = automaticCodexIds,
-        ).nowLiked
+        )
         return if (nowLiked) LikeToggleOutcome.LIKED else LikeToggleOutcome.UNLIKED
     }
 
@@ -84,7 +84,7 @@ class LikesCodexSyncService constructor(
         transactions.clearLikesAndLikedMemberships(
             profileId = profileId,
             systemCodexId = ProfileLibraryIds.likes(profileId),
-        ).undo
+        )
 
     suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot) = transactions.restoreClearedLikes(snapshot)
 
