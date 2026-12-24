@@ -247,6 +247,18 @@ class SearchApplyScrollTest {
         compose.runOnIdle { assertEquals(listOf(cached.first().id), launch.opened) }
     }
 
+    @Test fun `a cached page whose first posts are hidden still counts as unscrolled at its top (ADR 0082)`() {
+        val cached = resetPosts(false).take(2) + resetPosts(true).map { it.copy(id = it.id.copy(sourcePostId = "moving-${it.id.sourcePostId}")) }
+        val newer = resetPosts(true).take(6).map { it.copy(id = it.id.copy(sourcePostId = "newer-${it.id.sourcePostId}")) }
+        val launch = launchOnCachedPage(cached, animatedOnly = true)
+        compose.onNodeWithTag(searchCardTestTag(cached[2].id)).assertIsDisplayed()
+
+        compose.runOnIdle { launch.answer(newer + cached) }
+
+        compose.onNodeWithTag(searchCardTestTag(newer.first().id)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(newer.first().id, launch.state.value.content.results.first().id) }
+    }
+
     @Test fun `a drag on the cached page keeps its posts in place when the answer lands (ADR 0082)`() {
         val cached = resetPosts(false)
         val newer = (0..5).map { testPost(sourcePostId = "newer-$it") }
@@ -288,7 +300,7 @@ class SearchApplyScrollTest {
     }
 
     private val shownLaunch by lazy {
-        CachedLaunch(mutableStateOf(SearchUiState(restoration = SearchRestorationUiState.Restored()))).also(::setLaunchContent)
+        CachedLaunch(mutableStateOf(SearchUiState(restoration = SearchRestorationUiState.Restored()))).also { setLaunchContent(it) }
     }
 
     private fun shownSearch(posts: List<com.theoriacodex.domain.model.Post>): CachedLaunch = shownLaunch.also { launch ->
@@ -308,18 +320,21 @@ class SearchApplyScrollTest {
         useUnmergedTree = true,
     )
 
-    private fun launchOnCachedPage(cached: List<com.theoriacodex.domain.model.Post>): CachedLaunch {
+    private fun launchOnCachedPage(cached: List<com.theoriacodex.domain.model.Post>, animatedOnly: Boolean = false): CachedLaunch {
         val launch = CachedLaunch(mutableStateOf(SearchUiState(restoration = SearchRestorationUiState.Restored())))
-        val request = SearchRequest(1L, SearchRequestKind.RETRY, launch.state.value.query.draft)
+        val media = if (animatedOnly) MediaFilter.ANIMATED else MediaFilter.ANY
+        val request = SearchRequest(1L, SearchRequestKind.RETRY, launch.state.value.query.draft.copy(media = media))
         launch.reduce(SearchStateChange.BeginRequest(request))
         launch.reduce(SearchStateChange.ShowCachedFirstPage(1L, cached))
-        setLaunchContent(launch)
+        setLaunchContent(launch, animatedOnly)
         return launch
     }
 
-    private fun setLaunchContent(launch: CachedLaunch) {
-        setSearchContent(launch.state, animatedOnly = false) { action ->
+    private fun setLaunchContent(launch: CachedLaunch, animatedOnly: Boolean = false) {
+        setSearchContent(launch.state, animatedOnly) { action ->
             when (action) {
+                is SearchAction.ScrollChanged ->
+                    if (action.firstVisibleItemIndex > 0) launch.reduce(SearchStateChange.CachedFirstPageScrolled)
                 is SearchAction.ScrollRestorationApplied -> launch.reduce(SearchStateChange.ScrollRestorationApplied(action.requestId))
                 is SearchAction.OpenResult -> launch.opened += action.postId
                 SearchAction.ScrollDragged -> launch.reduce(SearchStateChange.CachedFirstPageScrolled)

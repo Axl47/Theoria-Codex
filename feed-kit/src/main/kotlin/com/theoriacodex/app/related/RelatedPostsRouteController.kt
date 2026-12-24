@@ -50,7 +50,7 @@ class RelatedPostsRouteController(
         val group = if (onShelf) setOf(post.id) else setOf(post.id).withCopies(copies())
         val canonicalIndex = posts.indexOfFirst { candidate -> candidate.id in group }
         if (canonicalIndex >= 0) {
-            launch(post, canonicalIndex)
+            launch(post, canonicalIndex, ancestorSeedPostIds = group - post.id)
             return
         }
         if (!onShelf) return
@@ -58,7 +58,8 @@ class RelatedPostsRouteController(
         val anchor = current.requestOrNull?.anchorCanonicalIndex ?: return
         val retainedPages = current.withoutPost(post.id).availablePages
         promotePost(post, anchor + 1)
-        launch(post, if (post.id in copies()) anchor else anchor + 1, retainedPages, current.retainedLikedPostIds)
+        val joined = copies()[post.id].orEmpty()
+        launch(post, if (joined.isEmpty()) anchor + 1 else anchor, retainedPages, joined + current.retainedLikedPostIds)
     }
 
     fun retry() {

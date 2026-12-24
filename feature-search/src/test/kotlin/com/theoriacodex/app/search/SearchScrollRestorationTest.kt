@@ -72,23 +72,26 @@ class SearchScrollRestorationTest {
         }
     }
 
-    @Test fun `filter changes save the new post even when grid coordinates stay unchanged`() {
+    @Test fun `filter changes save the new post even when grid coordinates stay unchanged, and the top as the top`() {
         state.value = state.value.copy(restoration = SearchRestorationUiState.Restored())
         render()
+        compose.runOnIdle { grid.requestScrollToItem(3) }
+        val index = compose.runOnIdle { grid.firstVisibleItemIndex }
+        assertTrue(index > 0)
         compose.runOnIdle {
-            assertEquals(SearchAction.ScrollChanged(0, 0), writes.last())
-            hiddenIndices.value = setOf(0)
+            assertEquals(SearchAction.ScrollChanged(index, 0), writes.last())
+            hiddenIndices.value = setOf(index)
         }
         compose.runOnIdle {
-            assertEquals(0, grid.firstVisibleItemIndex)
+            assertEquals(index, grid.firstVisibleItemIndex)
             assertEquals(0, grid.firstVisibleItemScrollOffset)
-            assertEquals(SearchAction.ScrollChanged(1, 0), writes.last())
-            hiddenIndices.value = posts.indices.toSet()
+            assertEquals(SearchAction.ScrollChanged(index + 1, 0), writes.last())
+            hiddenIndices.value = (0..4).toSet()
+            grid.requestScrollToItem(0)
         }
-        compose.runOnIdle { hiddenIndices.value = (0..4).toSet() }
         compose.runOnIdle {
             assertEquals(0, grid.firstVisibleItemIndex)
-            assertEquals(SearchAction.ScrollChanged(5, 0), writes.last())
+            assertEquals(SearchAction.ScrollChanged(0, 0), writes.last())
         }
     }
 

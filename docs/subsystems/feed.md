@@ -199,10 +199,10 @@ A Triage deck:
 
 ## Saved data
 
-- Search's draft: one compact string in saved state (`SearchSavedQueryCodec`), so it survives process death.
-- The applied search per mode (never a temporary source pick), its scroll anchor, and first pages keyed by
-  `searchExecutionKey`, all written through `SearchCoordinator` in formats [persistence.md](persistence.md) owns. Only
-  Home's Search stores these; a search pushed above another screen keeps its own in its entry's saved state.
+- Each Search screen's saved state holds its draft and applied search (`SearchSavedQueryCodec`), their sources and the saved
+  search being edited, so process death keeps them. [0139](../adr/0139-search-live-run-and-settlement.md) [0218](../adr/0218-editing-saved-searches.md)
+- Home's Search also stores the applied search per mode (never a temporary source pick), its scroll anchor, and first pages
+  keyed by `searchExecutionKey`, through `SearchCoordinator` in formats [persistence.md](persistence.md) owns.
 - Tag suggestions: one file, seeded from a bundled asset, bounded by a byte budget, with trending refresh times.
 - Date presets are stored as a number of days and picked dates as fixed dates; ranges stored before presets
   existed stay fixed.
