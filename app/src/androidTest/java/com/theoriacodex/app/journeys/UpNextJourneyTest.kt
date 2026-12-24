@@ -47,7 +47,7 @@ class UpNextJourneyTest : AppJourneyFixture() {
         pressSystemBack()
         waitFor("Back closes only the sheet") { !sheetClose().isDisplayed() && chip().isDisplayed() && selectedPost() == opened }
 
-        activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
+        activate(compose.onNodeWithTag("viewer-trail-chip-tag:blue"))
         waitFor("the trail opens", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-path").isDisplayed() }
         chipReads("Up next · 2")
         activate(chip())
