@@ -226,6 +226,7 @@ class JourneyAppContainer(
             override fun save(host: String, userAgent: String) = Unit
         },
         clearsChallenge = { _, _ -> true },
+        retryRateLimit = {},
         runBuiltInSearch = { true },
     )
     suspend fun awaitReady() {

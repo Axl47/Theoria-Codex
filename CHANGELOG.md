@@ -9,6 +9,7 @@
 ### Fixed
 
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
+- Re-test in Settings › Sites now asks a site that said "too many requests" once more, and unblocks it if the limit is over, instead of making you wait out the time.
 
 ## [2.4.0] - 2026-12-24
 
