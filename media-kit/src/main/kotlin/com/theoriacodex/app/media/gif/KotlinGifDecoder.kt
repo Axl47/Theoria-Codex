@@ -46,10 +46,7 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
         }
     }
 
-    override fun copyPixels(into: IntArray) {
-        require(into.size >= canvas.size) { "Pixel buffer holds ${into.size} of ${canvas.size} pixels" }
-        canvas.copyInto(into)
-    }
+    override val pixels: IntArray get() = canvas
 
     override fun seek(frameIndex: Int) {
         require(frameIndex >= 0)

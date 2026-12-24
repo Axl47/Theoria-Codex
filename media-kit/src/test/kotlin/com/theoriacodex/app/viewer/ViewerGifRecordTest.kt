@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import coil.decode.DataSource
 import com.theoriacodex.app.diagnostics.MediaKind
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
@@ -30,10 +29,10 @@ class ViewerGifRecordTest {
 
     @Test
     fun `an owner token tells the streamed player and its Movie apart and keeps neither reachable (ADR 0238)`() {
-        val player = FakeSpool(ByteArray(0)).gif(MediaMotionStart.INSTANT)
+        val player = FakeSpool(ByteArray(0)).gif()
         assertNotEquals(player.owner, ViewerGifDecoded(Any(), player.source).owner)
         val owned = listOf(
-            weaklyOwned { FakeSpool(ByteArray(0)).gif(MediaMotionStart.INSTANT).let { it to it.owner } },
+            weaklyOwned { FakeSpool(ByteArray(0)).gif().let { it to it.owner } },
             weaklyOwned { ViewerGifDecoded.local(Any()).let { it to it.owner } },
         )
 

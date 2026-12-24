@@ -20,13 +20,11 @@ class GifDecodeBenchmarkTest {
 
     private fun measure(case: Case): String {
         val bytes = filmGif(case)
-        val pixels = IntArray(case.width * case.height)
         val timings = List(WARMUP_RUNS + MEASURED_RUNS) {
             val started = System.nanoTime()
             val decoder = streamingGifDecoder(ByteArrayGifInput(bytes))
             var frames = 0
             while (decoder.advance(bytes.size.toLong(), inputComplete = true) is GifStep.Frame) {
-                decoder.copyPixels(pixels)
                 frames += 1
             }
             check(frames == case.frames)

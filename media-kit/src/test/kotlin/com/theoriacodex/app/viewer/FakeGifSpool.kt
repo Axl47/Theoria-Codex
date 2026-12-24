@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.media.gif.GifLimits
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
@@ -21,8 +20,8 @@ internal class FakeSpool(private val bytes: ByteArray, transferId: Long = 1L) {
         view = SpoolView(view.transferId + 1, 0L, bytes.size.toLong(), null)
     }
 
-    fun gif(policy: MediaMotionStart, limits: GifLimits = GifLimits(), attempt: Long = 0L) =
-        StreamedViewerGif(ViewerGifSource(attempt, view.transferId), { view }, ::read, policy, { now }, limits)
+    fun gif(limits: GifLimits = GifLimits(), attempt: Long = 0L) =
+        StreamedViewerGif(ViewerGifSource(attempt, view.transferId), { view }, ::read, { now }, limits)
 
     private fun read(at: SpoolView, position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
         check(at.transferId == view.transferId) { "Read from transfer ${at.transferId} after ${view.transferId}" }

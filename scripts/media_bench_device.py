@@ -766,7 +766,6 @@ def run_instrument(serial: str, scenario: str, args: argparse.Namespace, variant
     result = json.loads(payloads[-1])
     check_conditions(scenario, result, args, variant_extras.get("mediaBenchRanges") != "false",
                      variant_extras.get("mediaBenchLargeClips") == "true")
-    check_motion_start(scenario, result, variant_extras.get("gifMotionStart"))
     return result
 
 
@@ -785,14 +784,6 @@ def check_conditions(scenario: str, result: dict, args: argparse.Namespace, rang
         raise RuntimeError(f"{scenario}: the installed test APK does not report the conditions it ran under; rebuild it")
     if reported is not None and any(reported.get(key) != value for key, value in requested.items()):
         raise RuntimeError(f"{scenario}: the test ran under {reported}, not the requested {requested}")
-
-
-def check_motion_start(scenario: str, result: dict, requested: str | None) -> None:
-    if requested is None or scenario not in GIF_STARTUP_SCENARIOS:
-        return
-    played = result.get("metrics", {}).get("diagnostics", {}).get("motionStart")
-    if played != requested:
-        raise RuntimeError(f"{scenario}: the GIF played with motion start {played}, not the requested {requested}; rebuild the test APK")
 
 
 def summarize(samples: list[dict]) -> dict:
@@ -999,8 +990,8 @@ def main() -> None:
                             help="bitrate of the 90 s clips the Viewer scenarios play (viewerHttpHosts, viewerSeekAndScrub, viewerInstantDrag, viewerSwipe); not feed or cold-start clips")
     run_parser.add_argument("--swipe-watch-ms", type=int, help="how long viewerSwipe plays the middle video (default 20000)")
     run_parser.add_argument("--variant-extra", action="append", default=[], metavar="NAME=KEY=VALUE",
-                            help="an instrumentation argument for one variant, e.g. head-instant=gifMotionStart=INSTANT "
-                                 "or head-single=mediaBenchRanges=false (a server without range support)")
+                            help="an instrumentation argument for one variant, e.g. head-single=mediaBenchRanges=false "
+                                 "(a server without range support)")
     run_parser.add_argument("--cold-scroll-index", type=int, choices=[*range(55), 120], default=0, metavar="0-54|120",
                             help="feedColdStart: restore the timed cards at 0-54, or use 120 to time the top cards while page two loads")
     run_parser.add_argument("--extra", action="append", default=[], metavar="KEY=VALUE",

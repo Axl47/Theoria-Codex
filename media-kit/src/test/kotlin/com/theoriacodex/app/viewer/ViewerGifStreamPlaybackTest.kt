@@ -3,7 +3,6 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaStreamRejection
@@ -91,7 +90,6 @@ class ViewerGifStreamPlaybackTest {
             val partial = checkNotNull(streamed.timeline.value)
             assertFalse(partial.complete)
             assertTrue(partial.frames.frameCount < played.size)
-            assertEquals(MediaMotionStart.ADAPTIVE_GATE, start.motionStart)
             assertEquals(MediaDecoder.STREAMING, start.decoder)
             assertArrayEquals(played[0].pixels, streamed.decodeFrame(0))
             assertArrayEquals(played[1].pixels, streamed.decodeFrame(1))
@@ -183,7 +181,7 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a 4K canvas streams, and a canvas over the decoder's 8 MP limit shows no player, records a rejection before frame 1 and is kept from the complete-file decoder (ADR 0231, 0238)`() {
+    fun `a 4K canvas streams, and a canvas over the decoder's 12 MP limit shows no player, records a rejection before frame 1 and is kept from the complete-file decoder (ADR 0231, 0238)`() {
         val uhd = withCanvas(gif, UHD_WIDTH, UHD_HEIGHT)
         playback(uhd, holdAt = Long.MAX_VALUE) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
@@ -349,8 +347,8 @@ class ViewerGifStreamPlaybackTest {
     fun `two candidates over equal transfers tag their players apart, so a frame one paints never counts as the other's (ADR 0238)`() =
         playback(gif, holdAt = Long.MAX_VALUE) { _, lease ->
             val transfer = lease.view.transferId
-            val first = ViewerGifStream(lease).streamed(transfer, MediaMotionStart.ADAPTIVE_GATE)
-            val second = ViewerGifStream(lease).streamed(transfer, MediaMotionStart.ADAPTIVE_GATE)
+            val first = ViewerGifStream(lease).streamed(transfer)
+            val second = ViewerGifStream(lease).streamed(transfer)
             assertEquals(first.transferId, second.transferId)
 
             paint(first)
@@ -579,7 +577,7 @@ class ViewerGifStreamPlaybackTest {
         const val RGB_BYTES = 3
         const val UHD_WIDTH = 3_840
         const val UHD_HEIGHT = 2_160
-        const val OVERSIZE_HEIGHT = 2_185
+        const val OVERSIZE_HEIGHT = 3_277
         const val NEWER_VERSION = "\"v2\""
         const val STALLED_PAST_FRAME = 1_000L
         const val PADDING_BLOCKS = 4_096
