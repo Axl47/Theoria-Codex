@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.media.SeriesHttpTransport
@@ -220,7 +221,7 @@ class EpisodeDownloadDeviceTest {
         return (offlineEntryMedia(media) as EntryMedia.Streams).streams.single()
     }
 
-    private fun playOffline(stream: MediaStream, subtitle: String?, cue: String = FIXTURE_CUE, then: (Player) -> Unit = {}): Long? {
+    private fun playOffline(stream: MediaStream, subtitle: String?, cue: String = FIXTURE_CUE, then: (ExoPlayer) -> Unit = {}): Long? {
         val request = VideoPlaybackRequest(stream.url, stream.headers, stream.mime, stream.subtitles, stream.audioTracks, cache = false)
         val lease = onMain { pool.acquire(request, loop = false) }
         val player = lease.player
