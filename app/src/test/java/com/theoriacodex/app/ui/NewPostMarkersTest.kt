@@ -268,10 +268,7 @@ class NewPostMarkersTest {
 
         marks()
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data, listOf(posts[0], posts[2], posts[3], posts[4], posts[5]), mapOf(posts[5].id to setOf(posts[1].id))) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data, listOf(posts[0], posts[2], posts[3], posts[4], posts[5]), mapOf(posts[5].id to setOf(posts[1].id))) }
         }
         awaitLiveNewPosts(data)
     }
@@ -286,10 +283,7 @@ class NewPostMarkersTest {
             }
         }
         compose.setContent {
-            val navigation = rememberNavController()
-            if (show.value) NavHost(navigation, startDestination = "collection") {
-                composable("collection") { Collection(data) }
-            }
+            if (show.value) TestScreenHost(remember { AppBackStack() }) { Collection(data) }
         }
         compose.waitUntilSettled(10_000) {
             runBlocking { data.uiRestoreRepository.observeSavedSearchNewPosts().first() }.marks.values.single().baselinePostIds == listOf(posts[5].id.markKey())
