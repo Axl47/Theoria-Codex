@@ -27,10 +27,11 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
   that can pass: decoder errors, network errors, 408, 429 and 5xx. A refusal such as 404, or a file that cannot be
   decoded, keeps the poster. A card off screen or behind the Viewer waits.
 - A retry never starts or prolongs a rate-limit hold ([0050](0050-source-host-outages-and-challenges.md)), which would
-  keep the site's search refused for as long as a refused card stays on screen. A card's retry
-  therefore marks its requests (`UnrecordedRateLimits`), and a marked request's 429 is not recorded. The mark travels as
-  a tag on Coil's request, on the spool's request for a GIF, and on every request of the player's data source, so it
-  covers segments and separate audio. Everything else records every 429: a card the user scrolls to, a prefetch, and the
+  keep the site's search refused for as long as a refused card stays on screen. A card's retry therefore marks its
+  requests (`UnrecordedRateLimits`), and a marked request's 429 is not recorded. The mark travels as a tag on Coil's
+  request, on the spool's request for a GIF, and on every request of the player's data source, so it covers segments
+  and separate audio. A download several users share is unmarked as soon as one of them is not a retry. Any other
+  request for a picture, GIF or video records every 429: a card the user scrolls to, a prefetch, the Viewer, and the
   picture tagger, which pauses on the hold. The address alone cannot decide this, since the tagger asks for the same
   files as the cards. A Pixiv archive loads through one download that several cards share, so none is recorded while
   its card or page is on screen.
@@ -49,9 +50,10 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
 
 A card whose decoder cannot start gives up 250 ms later than before. A host that stays down gets one round of requests
 per visible card every minute, so after a long outage, of the host or of the phone's connection, a card can take a
-minute to notice; scrolling it away and back asks at once. A first try can move a hold's end by the few
-seconds in which the player or the spool repeats it. A video's count of failures does not reset when it plays, so a file whose decoder
-fails partway each time cannot restart in a tight loop.
+minute to notice; scrolling it away and back asks at once. A first try can move a hold's end by the few seconds in
+which the player or the spool repeats it, and the one decoder retry of a lease can record a 429 of its own. A video's
+count of failures does not reset when it plays, so a file whose decoder fails partway each time cannot restart in a
+tight loop.
 
 ## Applies to
 
@@ -67,9 +69,9 @@ fails partway each time cannot restart in a tight loop.
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedCardRetryTest.kt`: `only a failure that can pass is retried, whichever player or loader reports it (ADR 0301)`, `each failure in a row waits longer, and longest at a rate limit that names no time (ADR 0301)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/network/AppHttpClientsTest.kt`: `a picture or video asked for again still marks its host, since only a card's own retry is left out (ADR 0301)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/CardRetryRateLimitTest.kt`: `a picture, GIF or video a card asks for again leaves a 429 out of the site's hold, and any other request records it (ADR 0301)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/CardRetryRateLimitTest.kt`: `a picture, GIF or video a card asks for again leaves a 429 out of the site's hold, and any other request records it (ADR 0301)`, `a GIF download started by a card's retry records a 429 once someone else takes it over, and the other way round (ADR 0301)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/PixivUgoiraRateLimitTest.kt`: `the tagger's own 429 holds the source even while a card is asking for the same frame list (ADR 0301)`, `a 429 for an archive holds its host when a warm-up meets it, not when a card on screen does (ADR 0301)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolRefusalTest.kt`: `a 429 that names a long wait ends the download at once, and a card waits that long (ADR 0233, 0301)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolRefusalTest.kt`: `a 429 that names a long wait ends the download at once, and a card waits that long (ADR 0233, 0301)`, `a 503 that names a wait is tried four times, and a card waits that long (ADR 0233, 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedCardRecoveryTest.kt`: `a visible video card the host keeps refusing plays once it answers, untouched (ADR 0301)`, `a video the host does not have is not asked for again after the player gives up (ADR 0301)`, `a visible card keeps asking a site that answers 429 without prolonging its hold, and plays within a minute of its answer (ADR 0301)`, `a card whose first try fails another way starts no hold when its retries meet a 429 (ADR 0301)`, `a refused card that left the screen asks again only when it is back (ADR 0301)`, `an animated card whose download fails animates once it loads, with or without a poster (ADR 0301)`, `a Pixiv animation whose frame list fails is asked for again while its card shows (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a card retries a decoder error once and falls back on the second (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a card falls back at once on an error a retry cannot fix (ADR 0301)`

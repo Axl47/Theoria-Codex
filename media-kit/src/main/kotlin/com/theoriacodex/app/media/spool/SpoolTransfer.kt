@@ -250,7 +250,7 @@ internal class SpoolTransfer(
         throw IOException(invalid)
     }.newBuilder()
         .tag(NetworkUsage.Stack::class.java, entry.request.usage)
-        .apply { if (!entry.request.recordsRateLimits) withoutRateLimitRecording() }
+        .apply { if (!entry.recordsRateLimits) withoutRateLimitRecording() }
 
     private fun end(claim: SpoolClaim, failure: SpoolFailure) {
         entry.update { it.fail(claim.id, failure) }

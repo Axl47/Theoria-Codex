@@ -232,6 +232,29 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
+    fun `a 503 that names a wait is tried four times, and a card waits that long (ADR 0233, 0301)`() = spoolTest {
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/") { exchange ->
+                requests.incrementAndGet()
+                exchange.responseHeaders.add("Retry-After", "300")
+                exchange.sendResponseHeaders(HTTP_UNAVAILABLE, -1)
+                exchange.close()
+            }
+            start()
+        }
+        try {
+            val spool = MediaSpool(temporary.newFolder(), OkHttpClient(), scope = scope, stallMs = STALL_MS)
+            val address = "http://127.0.0.1:${server.address.port}/busy.gif"
+            val failure = spool.open(SpoolRequest(address, emptyMap()), AdmissionRole.ACTIVE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+            assertEquals(300_000L, failure?.feedCardRetryDelayMs(0))
+            assertEquals(SpoolPolicy().maxFailures + 1, requests.get())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `a 503 that says retry at once is seen by the spool every time, so a host that keeps answering it costs only the four tries the bound allows (ADR 0233)`() = spoolTest {
         val requests = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {

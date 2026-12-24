@@ -60,6 +60,7 @@ internal class SpoolLease internal constructor(
     private val consumer: AdmissionConsumer?,
     internal val hold: suspend () -> Unit,
     val origin: SpoolOrigin,
+    internal val recordsRateLimits: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
     init {
@@ -155,6 +156,8 @@ internal class SpoolEntry(
     var lastUsed = 0L
 
     private val rejectedTransfer = AtomicLong()
+
+    val recordsRateLimits: Boolean get() = leases.value.let { current -> current.isEmpty() || current.any(SpoolLease::recordsRateLimits) }
 
     val rejection: Long? get() = rejectedTransfer.get().takeIf { it > 0 }
 

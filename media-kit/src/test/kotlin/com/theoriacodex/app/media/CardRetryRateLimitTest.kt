@@ -9,10 +9,13 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSpec
 import coil.ImageLoader
 import coil.request.CachePolicy
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolGifFetcher
+import com.theoriacodex.app.media.spool.SpoolPolicy
+import com.theoriacodex.app.media.spool.feedGifRequest
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructure
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.readThrough
@@ -23,7 +26,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Headers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,6 +70,29 @@ class CardRetryRateLimitTest {
         }
     }
 
+    @Test
+    fun `a GIF download started by a card's retry records a 429 once someone else takes it over, and the other way round (ADR 0301)`() = runBlocking {
+        for (retryFirst in listOf(true, false)) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val host = ScriptedMediaHost(ByteArray(FILE_BYTES), acceptsRanges = false).apply { holdWholeAfter = FILE_BYTES / 2L }
+            val spool = MediaSpool(temporary.newFolder(), host.client, SpoolPolicy(backoffMs = 1L), scope = scope)
+            fun request(isRetry: Boolean) = feedGifRequest(ScriptedMediaHost.URL, Headers.EMPTY, isRetry)
+            val first = spool.open(request(retryFirst), AdmissionRole.VISIBLE_CARD) { lease ->
+                withTimeout(LOAD_TIMEOUT_MS) { lease.entry.state.first { it.head != null } }
+                lease.entry
+            }
+            host.status = 429
+            val second = spool.open(request(!retryFirst), AdmissionRole.VISIBLE_CARD) { lease ->
+                withTimeout(LOAD_TIMEOUT_MS) { runCatching { lease.awaitComplete() } }
+                lease.entry
+            }
+            assertSame(first, second)
+            assertTrue("${host.requests.size}", host.requests.size > 1)
+            assertEquals("retry first: $retryFirst", retryFirst, host.outages.isRateLimited(ScriptedMediaHost.URL))
+            scope.cancel()
+        }
+    }
+
     private fun image(host: ScriptedMediaHost, url: String, gif: ProgressiveGif?, isRetry: Boolean) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val spool = MediaSpool(temporary.newFolder(), host.client, scope = scope)
@@ -89,5 +120,6 @@ class CardRetryRateLimitTest {
 
     private companion object {
         const val LOAD_TIMEOUT_MS = 20_000L
+        const val FILE_BYTES = 200_000
     }
 }
