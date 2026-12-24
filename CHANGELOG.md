@@ -12,6 +12,7 @@
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
+- Posts you add to a Codex kept offline are saved offline too, even when every earlier post in it failed. Before, they were skipped until one had been saved.
 ### Added
 
 - Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. Hidden tags lists the creators you hid, and backups keep them.
