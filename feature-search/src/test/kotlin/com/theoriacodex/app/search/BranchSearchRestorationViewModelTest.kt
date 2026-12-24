@@ -118,6 +118,72 @@ internal class BranchSearchRestorationViewModelTest : SearchViewModelTestFixture
             assertTrue(recreated.state.value.content.results.isNotEmpty())
         }
 
+    @Test fun `Home brings back a search of several sources after process death, and a normal launch does not (ADR 0139)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val state = SavedStateHandle()
+            val queries = InMemoryQueryRepository()
+            val restores = InMemoryUiRestoreRepository()
+            val scope = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.NHENTAI))
+            fun home(saved: SavedStateHandle) = viewModel(
+                ViewModelSearchAdapter(), saved, additionalAdapters = listOf(ViewModelSearchAdapter(SourceKey.NHENTAI)),
+                queryRepository = queries, uiRestoreRepository = restores,
+            )
+            val first = home(state)
+            restore(first)
+            first.onAction(SearchAction.ApplyHistoricalQuery(opening.query))
+            advanceUntilIdle()
+            first.onAction(SearchAction.SelectTemporarySources(scope.explicitSources.toSet()))
+            first.onAction(SearchAction.AddIncludeTerm(SearchTerm("group")))
+            first.onAction(SearchAction.ApplyDraft)
+            advanceUntilIdle()
+            first.onAction(SearchAction.StageDraftEdit(SearchAction.AddIncludeTerm(SearchTerm("evening"))))
+            val before = first.state.value.query
+            assertEquals(scope, before.appliedSourceScope)
+
+            val recreated = home(state)
+            restore(recreated)
+            val after = recreated.state.value
+            assertEquals(before.applied, after.query.applied)
+            assertEquals(scope, after.query.appliedSourceScope)
+            assertEquals(before.draft, after.query.draft)
+            assertEquals(scope, after.query.draftSourceScope)
+            assertTrue(after.content.results.isNotEmpty())
+
+            val launched = home(SavedStateHandle())
+            restore(launched)
+            assertEquals(opening.query, launched.state.value.query.applied)
+            assertEquals(SearchSourceScope.Single(SourceKey.PIXIV), launched.state.value.query.appliedSourceScope)
+        }
+
+    @Test fun `Home keeps the newer one-source search that finished after its screen was last saved (ADR 0139)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val several = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.NHENTAI))
+            for (shownScope in listOf(SearchSourceScope.Single(SourceKey.PIXIV), several)) {
+                val state = SavedStateHandle()
+                val queries = InMemoryQueryRepository()
+                fun home(saved: SavedStateHandle) = viewModel(
+                    ViewModelSearchAdapter(), saved, additionalAdapters = listOf(ViewModelSearchAdapter(SourceKey.NHENTAI)),
+                    queryRepository = queries,
+                )
+                val first = home(state)
+                restore(first)
+                val shown = if (shownScope == several) opening.query.copy(mode = QueryMode.Unified) else opening.query
+                first.onAction(SearchAction.ApplyHistoricalQuery(shown, shownScope))
+                advanceUntilIdle()
+                assertEquals(shownScope, first.state.value.query.appliedSourceScope)
+                val newer = Query(pixiv, listOf("newer"), emptyList(), SortMode.NEWEST, null)
+                first.onAction(SearchAction.ApplyHistoricalQuery(newer))
+                val lastSaved = SavedStateHandle(state.keys().associateWith { state.get<Any>(it) })
+                advanceUntilIdle()
+
+                val recreated = home(lastSaved)
+                restore(recreated)
+
+                assertEquals(newer, recreated.state.value.query.applied)
+                assertEquals(SearchSourceScope.Single(SourceKey.PIXIV), recreated.state.value.query.appliedSourceScope)
+            }
+        }
+
     @Test fun `tags picked before Search is restored join the saved search and the draft not yet searched (ADR 0139)`() =
         runTest(mainDispatcherRule.dispatcher) {
             for (searchesAtOnce in listOf(false, true)) {
