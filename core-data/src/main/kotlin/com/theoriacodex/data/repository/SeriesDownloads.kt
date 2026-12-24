@@ -163,6 +163,8 @@ class SeriesDownloads(
     private val drains = Mutex()
     private val queue = MutableStateFlow<List<QueuedChapter>>(emptyList())
     private val fetching = MutableStateFlow<Pair<QueuedChapter, Float?>?>(null)
+    private val finished = MutableStateFlow<List<QueuedChapter>>(emptyList())
+    private val passedOver = MutableStateFlow<Map<Boolean, Set<SourceKey>>>(emptyMap())
     private var loaded = false
 
     private val draining = mutableMapOf<Boolean, Any>()
@@ -179,6 +181,11 @@ class SeriesDownloads(
                 } + downloaded.associateWith { ChapterDownload.OnDevice }
             },
         )
+    }
+
+    internal fun queued(): Flow<QueueSnapshot> = flow {
+        lock.withLock { load() }
+        emitAll(combine(queue, fetching, finished, passedOver, ::QueueSnapshot))
     }
 
     suspend fun chapter(id: SeriesId, entry: String): Post? = store.find(PostId(id.source, entry))
@@ -219,9 +226,16 @@ class SeriesDownloads(
     private suspend fun reschedule(automatic: Boolean, evenDraining: Boolean) {
         val schedule = lock.withLock {
             load()
-            queue.value.any { it.automatic == automatic } && (evenDraining || automatic !in draining)
+            val idle = isIdle(automatic)
+            queue.value.any { it.automatic == automatic } && (evenDraining || idle)
         }
         if (schedule) scheduler.schedule(automatic)
+    }
+
+    private fun isIdle(automatic: Boolean): Boolean {
+        if (automatic in draining) return false
+        passedOver.value -= automatic
+        return true
     }
 
     suspend fun deleteRead(noReaderOpen: () -> Boolean = { true }) {
@@ -265,7 +279,7 @@ class SeriesDownloads(
                 active?.takeIf { fetch -> waiting.any { it === fetch.chapter } }?.let { fetch ->
                     fetch.chapter = added.firstOrNull(fetch.chapter::asksFor) ?: fetch.chapter
                 }
-                automatic !in draining
+                isIdle(automatic)
             }
         }
         if (schedule) scheduler.schedule(automatic)
@@ -335,6 +349,8 @@ class SeriesDownloads(
 
     private suspend fun promises(): Set<String> = files.read(promisesFile, emptySet(), PROMISES_SERIALIZER)
 
+    suspend fun cancel(id: SeriesId, entry: String) = withContext(NonCancellable) { discard { it.series == id && it.entry == entry } }
+
     suspend fun cancelAll() = withContext(NonCancellable) { discard { true } }
 
     suspend fun drain(automatic: Boolean, onProgress: suspend (DrainProgress) -> Unit = {}): DrainResult {
@@ -377,7 +393,7 @@ class SeriesDownloads(
             stopped = error
         } finally {
             withContext(NonCancellable) {
-                lock.withLock { draining.remove(automatic, token) }
+                lock.withLock { if (draining.remove(automatic, token)) passedOver.value -= automatic }
                 if (!automatic) reschedule(automatic = true, evenDraining = false)
             }
         }
@@ -398,6 +414,7 @@ class SeriesDownloads(
     ): Pair<ChapterName, Outcome>? {
         val (next, remaining) = lock.withLock {
             if (held.changes != sourceChanges) held.releaseOff(sourceChanges)
+            passedOver.value += automatic to held.sources - held.off
             val lane = queue.value.filter { it.automatic == automatic && it.series.source !in held.sources }
             if (lane.isEmpty()) draining.remove(automatic, token)
             lane.firstOrNull() to lane.size
@@ -429,6 +446,7 @@ class SeriesDownloads(
     }
 
     private suspend fun settled(fetch: Fetch, ended: Outcome): Outcome = lock.withLock {
+        if (ended == Outcome.DOWNLOADED) finished.value += fetch.chapter
         active = null
         fetching.value = null
         val outcome = when {
@@ -542,6 +560,7 @@ class SeriesDownloads(
 
     private suspend fun save(chapters: List<QueuedChapter>) {
         files.write(queueFile, chapters.map(QueuedChapterRecord::fromDomain), QUEUE_SERIALIZER)
+        if (queue.value.isEmpty()) finished.value = emptyList()
         queue.value = chapters
     }
 
