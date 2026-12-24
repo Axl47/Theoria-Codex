@@ -5,9 +5,10 @@ import android.content.res.Configuration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -43,23 +44,24 @@ class SeriesDownloadQueueJourneyTest : SeriesJourneyFixture() {
 
         activate(compose.onNodeWithContentDescription("Downloads"))
         waitFor("the sheet lists the queue") { compose.onNodeWithText("Cancel all").isDisplayed() }
-        sheetHolding("Chapter 5").performScrollToNode(hasText(FixtureSeries.EPISODE_NAME))
+        sheetList().performScrollToNode(hasText(FixtureSeries.EPISODE_NAME))
         waitFor("the automatic download comes last") { compose.onNodeWithText(FixtureSeries.EPISODE_NAME).isDisplayed() }
+        val firstRow = checkNotNull(firstRow())
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         try {
             automation.setRotation(UiAutomation.ROTATION_FREEZE_90)
             waitFor("the screen turns to landscape") { orientation() == Configuration.ORIENTATION_LANDSCAPE }
-            waitFor("the sheet keeps its place in landscape") { compose.onNodeWithText(FixtureSeries.EPISODE_NAME).isDisplayed() }
+            waitFor("the sheet keeps its place in landscape") { firstRow() == firstRow }
         } finally {
             automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         }
         waitFor("the screen turns back") { orientation() == Configuration.ORIENTATION_PORTRAIT }
         scenario.recreate()
         waitFor("the rebuilt screen keeps the sheet and its place") {
-            compose.onNodeWithText("Cancel all").isDisplayed() && compose.onNodeWithText(FixtureSeries.EPISODE_NAME).isDisplayed()
+            compose.onNodeWithText("Cancel all").isDisplayed() && firstRow() == firstRow
         }
 
-        sheetHolding(FixtureSeries.EPISODE_NAME).performScrollToNode(hasText("Chapter 5"))
+        sheetList().performScrollToNode(hasText("Chapter 5"))
         io { downloads.drain(automatic = false) }
         waitFor("finished chapters leave the open sheet and the held one says why") {
             compose.onAllNodesWithContentDescription("Cancel Chapter 5").fetchSemanticsNodes().isEmpty() &&
@@ -77,7 +79,12 @@ class SeriesDownloadQueueJourneyTest : SeriesJourneyFixture() {
     private fun ring(): String? = compose.onAllNodesWithContentDescription("Downloads").fetchSemanticsNodes()
         .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
 
-    private fun sheetHolding(text: String) = compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText(text)))
+    private fun sheetList() = compose.onNode(hasScrollToNodeAction() and hasAnyAncestor(isDialog()))
+
+    private fun firstRow(): String? = compose.onAllNodesWithContentDescription("Cancel Chapter", substring = true).fetchSemanticsNodes()
+        .filterNot { it.boundsInRoot.isEmpty }
+        .minByOrNull { it.positionInRoot.y }
+        ?.config?.getOrNull(SemanticsProperties.ContentDescription)?.single()
 
     private fun orientation(): Int {
         var shown = Configuration.ORIENTATION_UNDEFINED
