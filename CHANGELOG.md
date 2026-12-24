@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
+
 ### Added
 
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
@@ -9,6 +13,9 @@
 ### Fixed
 
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
+- When Android closes the app in the background, Search comes back with the tags and sites of a Select several search, and a saved search you were editing still offers Update instead of Save.
+- When filters hide the first posts of a search, opening the app shows the newest posts at the top. They used to go below the old ones as if you had scrolled.
+- Back inside a group of the source picker, such as R34 or Custom, returns to the list and keeps the sites ticked in Select several. It used to close the picker.
 
 ## [2.4.0] - 2026-12-24
 
