@@ -81,7 +81,7 @@ class TagSuggestionStoreGoldenTest {
             block(store)
             assertTrue(recoveries.recoveries.value.isEmpty())
         } finally {
-            store.close()
+            store.flush()
         }
     }
 }

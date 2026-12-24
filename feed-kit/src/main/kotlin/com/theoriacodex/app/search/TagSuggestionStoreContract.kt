@@ -54,9 +54,6 @@ interface TagSuggestionStore {
     fun markTrendingRefreshed(source: SourceKey, atEpochMs: Long) = Unit
 
     suspend fun awaitLoaded() = Unit
-    suspend fun flush() = Unit
-    suspend fun close() = Unit
-    fun requestClose() = Unit
 
     fun getFaceted(
         source: SourceKey,

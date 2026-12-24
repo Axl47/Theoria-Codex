@@ -23,9 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,8 +60,6 @@ class FileBackedTagSuggestionStore(
             persistPending()
         }
     }
-    private var closing = false
-    private var closed = false
     private val loadJob: Deferred<Unit>
 
     init {
@@ -168,7 +164,6 @@ class FileBackedTagSuggestionStore(
 
     override fun markTrendingRefreshed(source: SourceKey, atEpochMs: Long) {
         synchronized(lock) {
-            if (closing || closed) return
             trendingRefreshes[source] = atEpochMs
             mutationVersion += 1L
         }
@@ -178,7 +173,6 @@ class FileBackedTagSuggestionStore(
     override fun replaceTrending(source: SourceKey, suggestions: List<TagSuggestion>) {
         if (suggestions.isEmpty()) return
         synchronized(lock) {
-            check(!closing && !closed) { "Tag suggestion store is closing or closed" }
             val retained = inMemory[source].orEmpty().mapNotNull { suggestion ->
                 val remainingOrigins = suggestion.origins - TagSuggestionOrigin.TRENDING
                 suggestion.copy(origins = remainingOrigins).takeIf { remainingOrigins.isNotEmpty() }
@@ -247,7 +241,6 @@ class FileBackedTagSuggestionStore(
     private fun putCached(source: SourceKey, suggestions: List<CachedSuggestion>) {
         if (suggestions.isEmpty()) return
         synchronized(lock) {
-            check(!closing && !closed) { "Tag suggestion store is closing or closed" }
             val merged = mergeByIdentity(
                 existing = inMemory[source].orEmpty(),
                 incoming = suggestions,
@@ -263,45 +256,12 @@ class FileBackedTagSuggestionStore(
         loadJob.await()
     }
 
-    override suspend fun flush() {
+    suspend fun flush() {
         loadJob.await()
         while (true) {
             val hasPending = synchronized(lock) { persistedVersion < mutationVersion }
             if (!hasPending) return
             persistPending()
-        }
-    }
-
-    override suspend fun close() {
-        synchronized(lock) {
-            if (closed) return
-            closing = true
-        }
-        try {
-            withContext(NonCancellable) {
-                flush()
-            }
-        } finally {
-            synchronized(lock) {
-                closed = true
-            }
-            scope.cancel()
-        }
-    }
-
-    override fun requestClose() {
-        val shouldClose = synchronized(lock) {
-            if (closing || closed) {
-                false
-            } else {
-                closing = true
-                true
-            }
-        }
-        if (shouldClose) {
-            scope.launch {
-                close()
-            }
         }
     }
 
@@ -350,7 +310,6 @@ class FileBackedTagSuggestionStore(
 
     private fun markDirty() {
         synchronized(lock) {
-            if (closed) return
             mutationVersion += 1L
         }
         markChanged()

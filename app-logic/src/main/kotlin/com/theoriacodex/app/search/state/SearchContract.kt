@@ -201,7 +201,6 @@ data class SearchExecutionUiState(
     val continuation: SearchContinuation? = null,
     val pageRetrySource: SourceKey? = null,
     val lastCompletedRequestId: Long? = null,
-    val lastCancelledRequestId: Long? = null,
     val liveSearchWaiting: Boolean = false,
 ) {
     val activeRequestId: Long? get() = request?.id
