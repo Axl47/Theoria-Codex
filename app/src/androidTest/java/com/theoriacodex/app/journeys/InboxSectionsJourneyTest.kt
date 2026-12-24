@@ -79,8 +79,9 @@ class InboxSectionsJourneyTest : SeriesJourneyFixture() {
             }
             container.data.settingsRepository.updateSettings { current ->
                 val artist = CreatorProfile(SourceKey.PIXIV, "Aster Vale", "aster", uploadsQuery = "user:aster")
-                current.copy(followedCreators = listOf(FollowedCreator(artist, "aster", latestPostIds = listOf(post.sourcePostId),
-                    checkedAtEpochMs = now, attemptedAtEpochMs = now)))
+                current.copy(followedCreators = listOf(FollowedCreator(
+                    artist, "aster", NewPostMarks(latestPostIds = listOf(post.sourcePostId), checkedAtEpochMs = now), attemptedAtEpochMs = now,
+                )))
             }
         }
         waitFor("one creator, one search and two series have something new") {

@@ -25,7 +25,7 @@ class InboxSectionsTest {
     fun `the Inbox groups what is new by kind and leaves out kinds with nothing new (ADR 0250)`() {
         val manga = series(SeriesKind.MANGA, "Harbor of Glass")
         val anime = series(SeriesKind.ANIME, "Skyward Post")
-        val creator = FollowedCreator(CreatorProfile(SourceKey.PIXIV, "Aster Vale", "1", uploadsQuery = "user:1"), "m1", latestPostIds = listOf("9"))
+        val creator = FollowedCreator(CreatorProfile(SourceKey.PIXIV, "Aster Vale", "1", uploadsQuery = "user:1"), "m1", NewPostMarks(latestPostIds = listOf("9")))
         val search = SavedSearchEntry("s", "Umbrella rain", RecentSearchEntry(Query.newest(SourceKey.PIXIV), "h", 0L), 0L)
         val read = alerts(manga, anime)
         val units = buildUnits(
