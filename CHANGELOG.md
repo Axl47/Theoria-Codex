@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
