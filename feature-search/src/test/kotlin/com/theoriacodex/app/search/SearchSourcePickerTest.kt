@@ -29,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -189,6 +190,44 @@ class SearchSourcePickerTest {
             assertEquals(SearchSourceScope.Single(SourceKey.IWARA), scope)
             assertEquals(emptyList<QueryMode>(), modes)
         }
+    }
+
+    @Test
+    fun backInsideASourceFolderReturnsToTheListAndKeepsTheTicks() {
+        val applied = mutableListOf<Set<SourceKey>>()
+        composeRule.setContent {
+            MaterialTheme {
+                SearchSourcePicker(
+                    draftSourceScope = SearchSourceScope.Single(SourceKey.PIXIV),
+                    sources = listOf(SourceKey.PIXIV, SourceKey.RULE34XXX, SourceKey.RULE34PAHEAL),
+                    unifiedSources = emptySet(),
+                    onModeSelected = {},
+                    onSourcesSelected = { applied += it },
+                    onTemporarySourceToggled = {},
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Search source: Pixiv").performClick()
+        composeRule.onNodeWithText("Select several").performClick()
+        composeRule.onNodeWithContentDescription("R34").performClick()
+        composeRule.onNodeWithContentDescription(SourceKey.RULE34XXX.displayName()).performClick()
+        pressBack()
+        composeRule.onNodeWithContentDescription("Pixiv").assertIsOn()
+        composeRule.onNodeWithText("Use 2 sources").performClick()
+        composeRule.runOnIdle { assertEquals(listOf(setOf(SourceKey.PIXIV, SourceKey.RULE34XXX)), applied) }
+
+        composeRule.onNodeWithContentDescription("Search source: Pixiv").performClick()
+        composeRule.onNodeWithContentDescription("R34").performClick()
+        pressBack()
+        composeRule.onNodeWithContentDescription("Unified").assertExists()
+        pressBack()
+        composeRule.onNodeWithContentDescription("Unified").assertDoesNotExist()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pressBack() {
+        composeRule.runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
+        composeRule.waitForIdle()
     }
 
     private fun assertHoldShortcut(node: SemanticsNodeInteraction) {

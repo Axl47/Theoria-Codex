@@ -140,10 +140,12 @@ class RelatedPostsRouteControllerTest {
 
         assertEquals(listOf("seed", "tail", "card"), cards.posts.map { it.id.sourcePostId })
         assertEquals(listOf("next"), state.loadedPosts.map { it.id.sourcePostId })
-        assertEquals(0, state.requestOrNull?.anchorCanonicalIndex)
+        assertEquals(0, state.requestOrNull?.anchorIndexIn(cards.posts.map { it.id }))
+        assertEquals(setOf(seed.id, card.id, copy.id), state.retainedLikedPostIds)
 
         controller.show(copy)
-        assertEquals(2, state.requestOrNull?.anchorCanonicalIndex)
+        assertEquals(2, state.requestOrNull?.anchorIndexIn(cards.posts.map { it.id }))
+        assertEquals(setOf(card.id, copy.id), state.retainedLikedPostIds)
     }
 
     @Test
