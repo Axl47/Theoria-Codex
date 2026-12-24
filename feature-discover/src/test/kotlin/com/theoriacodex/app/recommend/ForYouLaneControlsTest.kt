@@ -1,6 +1,7 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.triage.TriageChoice
+import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouLaneDials
@@ -180,5 +181,13 @@ class ForYouLaneControlsTest {
 
         owner.synchronize(deckEnvironment())
         assertEquals(listOf("a", "c", "b"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+    }
+
+    @Test fun `only a creator's trail tells its deck that every card is theirs (ADR 0089)`() {
+        val owner = owner()
+        assertFalse(owner.top.deck.ofCreator)
+        owner.fork(TrailRequest.Creator(CreatorProfile(DECK_SOURCE, "b", "b", uploadsQuery = "b"), owner.current))
+        assertEquals(2, owner.levels.value.size)
+        assertTrue(owner.top.deck.ofCreator)
     }
 }

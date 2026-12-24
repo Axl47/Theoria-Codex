@@ -46,9 +46,9 @@ internal class ForYouLevelFactory(
         val feed = combine(fuller, hideRules, wiring.pictures.library) { snapshot, hidden, _ ->
             snapshot.copy(posts = snapshot.posts.filterNot { it.hiddenBy(hidden, wiring.pictures) })
         }.stateIn(scope, SharingStarted.Eagerly, LOADING_FEED)
-        val shared = paging(feed, source)
+        val shared = paging(feed, source, fork)
         val deck = TriageDeck(
-            scope, paging(fuller, source), wiring.actions, wiring.quickSave, query, fromForYou = true, wiring.writeScope,
+            scope, paging(fuller, source, fork), wiring.actions, wiring.quickSave, query, fromForYou = true, wiring.writeScope,
             pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hideRules, pictures = wiring.pictures, lead = lead,
         )
         return ForYouLevel(id, label, fork, query, deck, feed, shared, scope, { resolved.value }) { post ->
@@ -57,8 +57,9 @@ internal class ForYouLevelFactory(
         }
     }
 
-    private fun paging(snapshots: Flow<TriageFeedSnapshot>, source: TriageFeed) = object : TriageFeed {
+    private fun paging(snapshots: Flow<TriageFeedSnapshot>, source: TriageFeed, fork: TrailRequest?) = object : TriageFeed {
         override val snapshots = snapshots
+        override val ofCreator = fork is TrailRequest.Creator
         override fun loadNextPage() = source.loadNextPage()
         override fun retryPage() = source.retryPage()
     }

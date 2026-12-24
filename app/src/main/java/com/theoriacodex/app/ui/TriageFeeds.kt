@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 internal class SeededTriageFeed(
     override val snapshots: Flow<TriageFeedSnapshot>,
     val candidates: Flow<List<Post>>,
+    override val ofCreator: Boolean = false,
     private val nextPage: () -> Unit,
     private val retry: () -> Unit = {},
 ) : TriageFeed {
@@ -58,7 +59,7 @@ internal class SeededTriageFeed(
 internal fun TheoriaShell.triageFeed(request: TriageRequest, seed: TriageSeed, search: SearchScope): SeededTriageFeed? = when (request.source) {
     ViewerStreamSource.SEARCH, ViewerStreamSource.CREATOR_PROFILE ->
         routes.feed(request.source, search)?.takeIf { it.viewerFeed.queryHash == request.feedKey }
-            ?.seededTriageFeed(request.feedKey, seed, features.mediaDurationCoordinator.states)
+            ?.seededTriageFeed(request.feedKey, seed, request.source == ViewerStreamSource.CREATOR_PROFILE, features.mediaDurationCoordinator.states)
     ViewerStreamSource.CODEX -> request.codexId?.let { codexId ->
         val alsoIn = (request.mode as? TriageMode.RemoveFromCodex)?.alsoIn.orEmpty()
         val snapshots = if (alsoIn.isEmpty()) flowOf(TriageFeedSnapshot(seed.posts, canLoadMore = false))
@@ -92,6 +93,7 @@ private fun TriageSeed.offeringUnfiled(request: TriageRequest, left: Set<String>
 private fun ViewerFeedOwner.seededTriageFeed(
     queryHash: String,
     seed: TriageSeed,
+    ofCreator: Boolean,
     lengths: Flow<Map<MediaDurationKey, MediaDurationState>>,
 ): SeededTriageFeed {
     val owner = this
@@ -111,6 +113,7 @@ private fun ViewerFeedOwner.seededTriageFeed(
     return SeededTriageFeed(
         snapshots,
         feed.map { current -> current?.results.orEmpty() },
+        ofCreator,
         nextPage = { if (owner.viewerFeed.queryHash == queryHash) owner.loadNextPage() },
         retry = { if (owner.viewerFeed.queryHash == queryHash) owner.retryPage() },
     )

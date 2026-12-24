@@ -6,6 +6,9 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,15 +55,17 @@ class HideRulesTest {
         assertEquals(listOf("one", "three"), creatorsOffered(post, HideRules(links = listOf(artists.take(2)))))
     }
 
-    @Test fun `a feed with more to load that holds only one creator does not offer them (ADR 0089)`() {
+    @Test fun `a creator's own feed and a search for them do not offer them, a Mix that opens on their cards does (ADR 0089)`() {
         val own = post(SourceKey.PIXIV, creators = listOf(pixiv))
         val shared = post(SourceKey.PIXIV, creators = listOf(pixiv, pixiv.copy(displayName = "Guest", profileId = "8", uploadsQuery = "8")))
-        fun offered(vararg unfinished: Post) = hideTargets(shared, nothing, HideRules(), query = null, unfinished.toList())
-            .map { (it as HideTarget.Creator).creator.displayName }
+        fun offered(post: Post, creatorFeed: List<Post> = emptyList(), vararg searched: String) =
+            hideTargets(post, nothing, HideRules(), Query(QueryMode.Unified, searched.toList(), emptyList(), SortMode.NEWEST, null), creatorFeed)
+                .map { (it as HideTarget.Creator).creator.displayName }
 
-        assertEquals(listOf("Guest"), offered(own, shared))
-        assertEquals(listOf("Mika", "Guest"), offered(own, shared, post(SourceKey.PIXIV)))
-        assertEquals(listOf("Mika", "Guest"), offered())
+        assertEquals(listOf("Guest"), offered(shared, creatorFeed = listOf(own, shared)))
+        assertEquals(listOf("Mika"), offered(own))
+        assertEquals(emptyList<String>(), offered(post(SourceKey.DANBOORU, creators = listOf(danbooru)), emptyList(), "mika_pikazo"))
+        assertEquals(emptyList<String>(), offered(post(SourceKey.GELBOORU, creators = listOf(uploader)), emptyList(), "user:poster"))
     }
 
     @Test fun `an artist who is also a tag is offered once, as the artist (ADR 0089)`() {
