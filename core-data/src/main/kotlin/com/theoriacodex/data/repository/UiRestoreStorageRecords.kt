@@ -41,7 +41,7 @@ internal data class UiRestoreStoreRecord(
                 }
             }.toMap(),
             feedFabRestoreStates = feedFabRestoreStates,
-            viewerLaunchContext = viewerLaunchContext?.toDomain(),
+            viewerLaunchContext = viewerLaunchContext,
             librarySection = librarySection,
             savedSearchNewPosts = savedSearchNewPosts,
             switchSourceSkipped = switchSourceSkipped.mapNotNullTo(LinkedHashSet(), SourceKey::parse),
@@ -61,7 +61,7 @@ internal data class UiRestoreStoreRecord(
                     SearchScrollStateRecord.fromDomain(value)
                 },
                 feedFabRestoreStates = state.feedFabRestoreStates,
-                viewerLaunchContext = state.viewerLaunchContext?.let(ViewerLaunchContextRecord::fromDomain),
+                viewerLaunchContext = state.viewerLaunchContext,
                 librarySection = state.librarySection,
                 savedSearchNewPosts = state.savedSearchNewPosts,
                 switchSourceSkipped = state.switchSourceSkipped.map(SourceKey::id),
@@ -79,7 +79,7 @@ internal data class PersistedUiRestoreState(
     val lastTab: String?,
     val scrollStates: Map<String, SearchScrollState>,
     val feedFabRestoreStates: Map<String, FeedFabRestoreState>,
-    val viewerLaunchContext: ViewerLaunchContext?,
+    val viewerLaunchContext: ViewerLaunchContextRecord?,
     val librarySection: String? = null,
     val savedSearchNewPosts: SavedSearchNewPosts = SavedSearchNewPosts(),
     val switchSourceSkipped: Set<SourceKey> = emptySet(),
@@ -121,28 +121,4 @@ internal data class ViewerLaunchContextRecord(
     @SerialName("streamSource") val streamSource: String = ViewerStreamSource.SEARCH.name,
     @SerialName("scrollOffsetHint") val scrollOffsetHint: Int = 0,
     @SerialName("recentsSection") val recentsSection: String? = null,
-) {
-    fun toDomain(): ViewerLaunchContext {
-        val decodedStreamSource = runCatching { ViewerStreamSource.valueOf(streamSource) }
-            .getOrDefault(ViewerStreamSource.SEARCH)
-        return ViewerLaunchContext(
-            queryHash = queryHash,
-            startIndex = startIndex,
-            streamSource = decodedStreamSource,
-            scrollOffsetHint = scrollOffsetHint,
-            recentsSection = decodeRestoredRecentsSection(recentsSection, decodedStreamSource, queryHash),
-        )
-    }
-
-    companion object {
-        fun fromDomain(context: ViewerLaunchContext): ViewerLaunchContextRecord {
-            return ViewerLaunchContextRecord(
-                queryHash = context.queryHash,
-                startIndex = context.startIndex,
-                streamSource = context.streamSource.name,
-                scrollOffsetHint = context.scrollOffsetHint,
-                recentsSection = context.recentsSection?.name,
-            )
-        }
-    }
-}
+)

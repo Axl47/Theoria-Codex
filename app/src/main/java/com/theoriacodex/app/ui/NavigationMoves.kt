@@ -9,6 +9,7 @@ import com.theoriacodex.app.series.SharedEntryFocus
 import com.theoriacodex.app.ui.backstack.AppBackStack
 import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.backstack.BackStackEntry
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.series.SeriesId
 
 internal inline fun AppBackStack.onTop(entry: BackStackEntry, move: AppBackStack.() -> Unit) {
@@ -22,9 +23,9 @@ internal fun AppBackStack.closeViewers() {
     popToLast { it != AppScreen.Viewer }
 }
 
-internal fun AppBackStack.openCreatorPage(closingViewer: Boolean) {
+internal fun AppBackStack.openCreatorPage(creator: CreatorProfile, closingViewer: Boolean) {
     if (closingViewer && current.screen == AppScreen.Viewer) pop()
-    if (current.screen == AppScreen.CreatorProfile) replaceTop(AppScreen.CreatorProfile) else push(AppScreen.CreatorProfile)
+    if (current.screen is AppScreen.Creator) replaceTop(AppScreen.Creator(creator)) else push(AppScreen.Creator(creator))
 }
 
 internal fun AppBackStack.openExtensionsPage(page: ExtensionsSubpage?, extension: String?) {

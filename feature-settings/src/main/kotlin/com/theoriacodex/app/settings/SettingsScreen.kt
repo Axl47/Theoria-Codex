@@ -1,7 +1,7 @@
 package com.theoriacodex.app.settings
 
 import com.theoriacodex.data.repository.SettingToggles
-import androidx.activity.compose.BackHandler
+import com.theoriacodex.app.ui.ScreenBackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,7 +105,7 @@ private fun SettingsHome(
     var showAddProfile by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<RecommendationProfile?>(null) }
     val closeSearch = if (initialSearch == null) ({ query = null }) else host.onClose
-    BackHandler(enabled = query != null, onBack = closeSearch)
+    ScreenBackHandler(enabled = query != null, onBack = closeSearch)
     SettingsPageColumn {
         if (query != null) {
             SettingsSearchField(query.orEmpty(), { query = it }, closeSearch)

@@ -30,7 +30,7 @@ Runtime state is local-first. The production owners are:
 
 - `databases/theoria_content.db`: Room owns Codices, ordered membership, reusable versioned post snapshots, profile Likes, Recents, durable media-duration decisions, and cross-boundary transactions.
 - `theoria_codex/settings_store_v3.json`: typed DataStore file for source settings, profiles, favorites, blacklists, Viewer settings, health snapshots, and cache preferences.
-- `theoria_codex/ui_restore_store_v2.json`: typed DataStore file for the selected tab, Search scroll state, and Viewer launch restoration.
+- `theoria_codex/ui_restore_store_v2.json`: typed DataStore file for the selected tab, Library section, Search scroll state, and feed filters.
 - `theoria_codex/query_store.json`: applied queries; Search scroll state belongs to UI restore storage.
 - `theoria_codex/pinned_searches.json`: bounded named searches independent of rolling history.
 - `theoria_codex/reading_positions.json`: last gallery page, separate from Recents' highest-page progress.

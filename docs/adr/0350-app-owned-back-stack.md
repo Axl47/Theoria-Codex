@@ -31,7 +31,11 @@ The host also lets a covered screen run until the transition over it ends, so tw
 - A back gesture that ends after another screen opened over the one it began on closes nothing (`AppBackStack.backFrom`).
   One whose screen has already closed counts for the screen now on top, since a Codex answers Back until it redraws.
   The screen it began on is the one last drawn, not the one on top when the gesture is first noticed a frame later.
-  Every Back handler that closes a screen asks `backFrom`, and a covered Viewer drops its own (`LocalViewerCovered`).
+  Every Back handler that closes a screen asks `backFrom`.
+- A covered screen drops its Back handlers at once, though its cards still play, so Back during a slide closes the
+  screen that is arriving. Screens other than the Viewer handle Back only through `ScreenBackHandler`, which reads
+  `LocalScreenCovered`; the Viewer stops when covered and reads it for a gesture already under way. Disabling a covered
+  screen's whole dispatcher instead would reach into its dialogs, which inherit locals but get Back in their own window.
 - Each entry owns a `SavedStateRegistryOwner` (`EntrySavedState`), saved with the list whether or not it is drawn.
 - `CoveredLifecycle` caps a covered Viewer, and any screen a Viewer opens over, at created from the moment the other
   screen opens. Any other covered screen runs until the transition over it ends, so its cards keep playing while they
@@ -67,6 +71,7 @@ The entry's lifecycle must be created on the main thread, so building or decodin
 - `app/src/main/java/com/theoriacodex/app/ui/backstack/BackStackEntry.kt`: `BackStackEntry`, `EntryMarks`, `EntrySavedState`
 - `app/src/main/java/com/theoriacodex/app/ui/backstack/CoveredLifecycle.kt`: `CoveredLifecycle`
 - `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `TheoriaScreenHost`, `rememberVisitOwner`, `ScreenFrame`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/SharedNavigation.kt`: `ScreenBackHandler`, `LocalScreenCovered`
 
 ## Guarded by
 
@@ -76,6 +81,8 @@ The entry's lifecycle must be created on the main thread, so building or decodin
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a Viewer replaced in place shows the new post (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a covered Viewer stops at once, and Home wakes only while a gesture previews it (ADR 0350)`, `Home plays on until the screen sliding over it has arrived, and stops at once under a Viewer (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a screen on its way out takes no touches (ADR 0350)`
+- `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `Back while a screen slides in closes that screen, whatever it covers (ADR 0350)`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/ui/TabBackHandlerTest.kt`: `back passes over a covered screen, also inside its tabs (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `Home never leaves, and every closed screen not yet released is released once (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `reusing the top keeps its id and marks but is a new entry, and only the same kind is reused (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `a screen belongs to the nearest Search under it, and a trail is the unbroken run of Viewers (ADR 0350)`

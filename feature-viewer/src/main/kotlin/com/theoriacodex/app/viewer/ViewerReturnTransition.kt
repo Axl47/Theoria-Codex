@@ -43,7 +43,6 @@ internal const val VIEWER_RETURN_HOLD_MS = 700
 private const val VIEWER_RETURN_TARGET_WAIT_MS = 300L
 
 val LocalViewerEntryId = staticCompositionLocalOf<String?> { null }
-val LocalViewerCovered = staticCompositionLocalOf { { false } }
 
 @Composable
 fun ViewerReturnLifetime(scope: AnimatedVisibilityScope, holdsExit: () -> Boolean) {

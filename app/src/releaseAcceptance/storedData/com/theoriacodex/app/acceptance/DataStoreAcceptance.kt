@@ -16,8 +16,6 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.SITE_PROFILES_FILE_NAME
 import com.theoriacodex.data.repository.SearchAnimationFilterRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
-import com.theoriacodex.data.repository.ViewerLaunchContext
-import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
@@ -45,7 +43,6 @@ internal suspend fun writeDataStores(current: File, shipped: File) {
             setSearchScrollState("h", SearchScrollState(7, 12))
             setFeedFabRestoreState("ctx", currentFeedFilters)
             updateUnitAlerts { unitAlerts }
-            setViewerLaunchContext(launchContext)
             updateInProgressHidden { hiddenPositions }
             updateLeftUnfiled { leftUnfiled }
         }
@@ -81,8 +78,6 @@ internal suspend fun verifyDataStores(current: File, shipped: File) {
             check(fabStates == mapOf("ctx" to currentFeedFilters)) { "fab restore states were $fabStates" }
             val alerts = observeUnitAlerts().first()
             check(alerts == unitAlerts) { "unit alerts were $alerts" }
-            val launch = observeViewerLaunchContext().first()
-            check(launch == launchContext) { "viewer launch context was $launch" }
             val hidden = observeInProgressHidden().first()
             check(hidden == hiddenPositions) { "hidden reading positions were $hidden" }
             val left = observeLeftUnfiled().first()
@@ -123,15 +118,13 @@ private fun verifyCurrentKeys(current: File) {
     val state = restore.getValue("state").jsonObject
     check(
         state.keys == setOf(
-            "lastTab", "searchScrollStates", "feedFabRestoreStates", "viewerLaunchContext", "savedSearchNewPosts",
+            "lastTab", "searchScrollStates", "feedFabRestoreStates", "savedSearchNewPosts",
             "switchSourceSkipped", "unitAlerts", "inProgressHidden", "leftUnfiled",
             "inboxSectionsOpen", "notificationsAsked",
         ),
     ) { "state keys were ${state.keys}" }
     check(state.getValue("searchScrollStates").jsonObject.getValue("h").jsonObject.keys ==
         setOf("firstVisibleItemIndex", "firstVisibleItemOffsetPx")) { "scroll state keys were ${state.getValue("searchScrollStates").jsonObject.getValue("h").jsonObject.keys}" }
-    check(state.getValue("viewerLaunchContext").jsonObject.keys ==
-        setOf("queryHash", "startIndex", "streamSource", "scrollOffsetHint")) { "launch context keys were ${state.getValue("viewerLaunchContext").jsonObject.keys}" }
     val alert = state.getValue("unitAlerts").jsonObject.getValue(ALERT_UNIT).jsonObject
     check(alert.keys == setOf("pending", "since", "announcedAt", "baselineAt", "listed", "witness")) { "unit alert keys were ${alert.keys}" }
     val filters = state.getValue("feedFabRestoreStates").jsonObject.getValue("ctx").jsonObject
@@ -167,8 +160,6 @@ private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
         check(scroll == SearchScrollState(7, 12)) { "search scroll state was $scroll" }
         val fabStates = getFeedFabRestoreStates()
         check(fabStates.getValue("ctx") == feedFilters) { "fab restore states were $fabStates" }
-        val launch = observeViewerLaunchContext().first()
-        check(launch == launchContext) { "viewer launch context was $launch" }
         check(observeInProgressHidden().first().isEmpty()) { "shipped data unexpectedly hid reading positions" }
         check(observeLeftUnfiled().first().isEmpty()) { "shipped data unexpectedly left likes unfiled" }
     }
@@ -247,7 +238,6 @@ private val searchedTerms = setOf(SearchTerm("cat"), SearchTerm("artist name", S
 private val hiddenPositions = mapOf("gallery:WATCHED:PIXIV:1" to "5:5")
 private val leftUnfiled = setOf("system_likes_codex/PIXIV:1")
 
-private val launchContext = ViewerLaunchContext("q", 4, ViewerStreamSource.CODEX, 21)
 
 private const val SHIPPED_SETTINGS = """{"schemaVersion":3,"settings":{"followedCreators":[{"source":"PIXIV",""" +
     """"name":"Artist","profileId":"3","uploadsQuery":"user:3","membershipId":"follow-1","seenPostIds":[],""" +
