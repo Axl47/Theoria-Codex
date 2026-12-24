@@ -54,7 +54,7 @@ class SeriesDependencies(
 
     val sourceResults = SourceResultsHandover()
 
-    val downloadQueue = SeriesDownloadQueue(downloads, repository, extensions.revision, waitsForWifi, scope)
+    val downloadQueue: SeriesDownloadQueue by lazy { SeriesDownloadQueue(downloads, repository, extensions.revision, waitsForWifi, scope) }
 
     val extensionChanges: Flow<*> = merge(extensions.revision, repos.changes)
 
