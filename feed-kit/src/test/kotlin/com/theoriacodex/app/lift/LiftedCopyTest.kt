@@ -4,21 +4,27 @@ import android.app.Application
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.search.searchVideoTestTag
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.ImageRef
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -43,5 +49,17 @@ class LiftedCopyTest {
         }
 
         compose.onAllNodesWithTag(searchCardTestTag(post.id)).assertCountEquals(0)
+    }
+
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `on a sideways screen the targets stay in front of a card that fills it`() {
+        val tall = LiftSession(touchSlopPx = 8f).also { it.start(testPost(), Rect(0f, 0f, 891f, 411f), Offset(100f, 100f)) }
+        compose.setContent {
+            MaterialTheme(lightColorScheme(surfaceContainerHigh = Color.Red)) { LiftOverlay(tall, {}, { _, _, _ -> }, {}, { false }) }
+        }
+        val target = compose.onNodeWithTag("Collect target new", useUnmergedTree = true).captureToImage().toPixelMap()
+        assertEquals(Color.Red, target[target.width / 2, target.height / 5])
     }
 }

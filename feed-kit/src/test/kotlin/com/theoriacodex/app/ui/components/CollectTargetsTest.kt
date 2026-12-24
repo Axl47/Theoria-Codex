@@ -5,13 +5,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.testing.countCompositions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +50,25 @@ class CollectTargetsTest {
         compose.waitForIdle()
         assertEquals(Color.Red, fillOf("first"))
         assertEquals(Color.Blue, fillOf("second"))
+    }
+
+    @Config(qualifiers = "w891dp-h363dp-land-mdpi")
+    @Test fun `a column of targets wraps on a short screen so none is cut off, large text included`() {
+        val menu = listOf("sky", "sea", "city", "new", "more").map { CollectTarget(it, it, CollectTargetVisual.Icon(Icons.Outlined.CollectionsBookmark), it) }
+        val shown = mutableStateOf<CollectTargetsLayout>(CollectTargetsLayout.EdgeColumn())
+        val fontScale = mutableStateOf(1f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale.value)) {
+                MaterialTheme { CollectTargets(menu, { null }, shown.value) }
+            }
+        }
+        for (layout in listOf(CollectTargetsLayout.EdgeColumn(), CollectTargetsLayout.Rising(Offset(830f, 300f)))) for (scale in listOf(1f, 1.3f)) {
+            compose.runOnIdle { shown.value = layout; fontScale.value = scale }
+            val screen = compose.onRoot().fetchSemanticsNode().size
+            val bounds = menu.map { target -> compose.onNodeWithTag("Collect target ${target.key}").getUnclippedBoundsInRoot() }
+            assertTrue("$layout at $scale: $bounds in $screen", bounds.all { it.top >= 0.dp && it.bottom <= screen.height.dp && it.left >= 0.dp && it.right <= screen.width.dp })
+            assertEquals("$layout at $scale overlaps", menu.size, bounds.map { it.left to it.top }.distinct().size)
+        }
     }
 
     @Test fun `a pointer moving within one target recomposes the targets only when the armed target changes (ADR 0216)`() = countCompositions { counter ->

@@ -1,15 +1,19 @@
 package com.theoriacodex.app.tags
 
 import android.app.Application
+import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
+import com.theoriacodex.domain.model.SortMode
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,5 +42,21 @@ class QueryTrayTest {
         compose.onNodeWithText("rain", substring = true).performClick()
         compose.onNodeWithText("Your search").assertExists()
         compose.onNodeWithText("+ or").assertExists()
+    }
+
+    @Test fun `turning the phone sideways folds an open tray, and turning it back opens it`() {
+        val query = Query(QueryMode.Unified, listOf(SearchTermGroup(listOf(SearchTerm("rain")))), emptyList(), SortMode.NEWEST, null)
+        val orientation = mutableIntStateOf(Configuration.ORIENTATION_PORTRAIT)
+        compose.setContent {
+            val turned = Configuration(LocalConfiguration.current).apply { this.orientation = orientation.intValue }
+            CompositionLocalProvider(LocalConfiguration provides turned) {
+                MaterialTheme { QueryTray("Your search", "Tap a tag to start a search.", query, targetGroup = null, onTargetGroup = {}, onSearch = {}) }
+            }
+        }
+        compose.onNodeWithText("Your search").assertExists()
+        compose.runOnIdle { orientation.intValue = Configuration.ORIENTATION_LANDSCAPE }
+        compose.onNodeWithText("Your search").assertDoesNotExist()
+        compose.runOnIdle { orientation.intValue = Configuration.ORIENTATION_PORTRAIT }
+        compose.onNodeWithText("Your search").assertExists()
     }
 }
