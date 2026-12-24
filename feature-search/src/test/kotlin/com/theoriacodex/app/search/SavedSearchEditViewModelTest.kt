@@ -90,6 +90,22 @@ internal class SavedSearchEditViewModelTest : SearchViewModelTestFixture() {
             assertEquals(null, owner.state.value.editingSavedSearchId)
         }
 
+    @Test fun `the saved searches the Inbox opened are remembered through other searches and after the process dies (ADR 0152)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val savedState = SavedStateHandle()
+            val owner = viewModel(ViewModelSearchAdapter(), savedState = savedState)
+            owner.onAction(SearchAction.ApplyHistoricalQuery(query("landscape"), fromInbox = "evening"))
+            advanceUntilIdle()
+            owner.onAction(SearchAction.ApplyHistoricalQuery(query("portrait"), fromInbox = "morning"))
+            owner.onAction(SearchAction.ApplyHistoricalQuery(query("other")))
+            advanceUntilIdle()
+            assertEquals(setOf("evening", "morning"), owner.state.value.inboxOpenedSearches)
+
+            val recreated = viewModel(ViewModelSearchAdapter(), savedState = savedState)
+            restore(recreated)
+            assertEquals(setOf("evening", "morning"), recreated.state.value.inboxOpenedSearches)
+        }
+
     @Test fun `process death keeps the edit and its sources until it ends (ADR 0218)`() =
         runTest(mainDispatcherRule.dispatcher) {
             val scope = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.AIBOORU))

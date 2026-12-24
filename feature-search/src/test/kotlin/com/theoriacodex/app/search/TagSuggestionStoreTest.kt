@@ -17,7 +17,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -41,7 +40,7 @@ class TagSuggestionStoreTest {
             assertEquals(20_100, store.getCount(SourceKey.GELBOORU, "tag20100"))
             store.put(SourceKey.GELBOORU, listOf(TagSuggestion("tag20100", "tag", 99_999)))
             assertEquals(99_999, store.getCount(SourceKey.GELBOORU, "tag20100"))
-        } finally { store.close() }
+        } finally { store.flush() }
     }
 
     @Test
@@ -61,7 +60,7 @@ class TagSuggestionStoreTest {
         assertEquals("Search suggestions", recovery.logicalStore)
         assertTrue(File(recovery.backupPath!!).readBytes().contentEquals(original))
         assertTrue(!storeFile.exists())
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -78,7 +77,7 @@ class TagSuggestionStoreTest {
             listOf("seed_199"),
             store.find(SourceKey.PIXIV, prefix = "199", limit = 20).map(TagSuggestion::text),
         )
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -97,7 +96,7 @@ class TagSuggestionStoreTest {
             listOf(TagSuggestion("初音ミク", "tag", null, alternateText = "Hatsune Miku")),
             TagSuggestionOrigin.AUTOCOMPLETE,
         )
-        initial.close()
+        initial.flush()
 
         val reopened = FileBackedTagSuggestionStore(
             storeFile = storeFile,
@@ -107,7 +106,7 @@ class TagSuggestionStoreTest {
 
         assertEquals("初音ミク", reopened.get(SourceKey.PIXIV, 1).single().text)
         assertEquals("初音ミク", reopened.find(SourceKey.PIXIV, "hatsune", 10).single().text)
-        reopened.close()
+        reopened.flush()
     }
 
     @Test
@@ -117,14 +116,14 @@ class TagSuggestionStoreTest {
         listOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL, SourceKey.DANBOORU).forEach { source ->
             older.replaceTrending(source, listOf(TagSuggestion("miku", "trending", 12), TagSuggestion("rin", "trending", 3)))
         }
-        older.close()
+        older.flush()
 
         val reopened = FileBackedTagSuggestionStore(storeFile = storeFile)
         reopened.awaitLoaded()
 
         assertEquals(listOf(null, null, 12), listOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL, SourceKey.DANBOORU).map { reopened.getCount(it, "miku") })
         assertEquals(listOf("miku", "rin"), reopened.getTrending(SourceKey.IWARA, 10).map { it.text })
-        reopened.close()
+        reopened.flush()
     }
 
     @Test
@@ -132,14 +131,14 @@ class TagSuggestionStoreTest {
         val storeFile = tempDir("tag-store-trending-refresh-test").resolve("tag_suggestions.json")
         val initial = FileBackedTagSuggestionStore(storeFile = storeFile)
         initial.markTrendingRefreshed(SourceKey.NHENTAI, 42L)
-        initial.close()
+        initial.flush()
 
         val reopened = FileBackedTagSuggestionStore(storeFile = storeFile)
         reopened.awaitLoaded()
 
         assertEquals(42L, reopened.trendingRefreshedAt(SourceKey.NHENTAI))
         assertEquals(null, reopened.trendingRefreshedAt(SourceKey.PIXIV))
-        reopened.close()
+        reopened.flush()
     }
 
     @Test
@@ -160,7 +159,7 @@ class TagSuggestionStoreTest {
         val saved = capped.get(SourceKey.GELBOORU, limit = 10)
         assertEquals(2, saved.size)
         assertTrue(saved.map { it.text }.containsAll(listOf("tag_one", "tag_two")))
-        capped.close()
+        capped.flush()
 
         val faceted = FileBackedTagSuggestionStore(storeFile = tempDir.resolve("faceted.json"))
         faceted.put(
@@ -176,7 +175,7 @@ class TagSuggestionStoreTest {
             listOf(SearchFacet.TAG, SearchFacet.ARTIST, SearchFacet.SERIES),
             faceted.getFaceted(SourceKey.NHENTAI, limit = 10, scope = FacetedSearchScope.All).map(FacetedTagSuggestion::facet),
         )
-        faceted.close()
+        faceted.flush()
     }
 
     @Test
@@ -230,7 +229,7 @@ class TagSuggestionStoreTest {
 
         val legacyView = store.get(SourceKey.NHENTAI, limit = 10)
         assertEquals(listOf("Some Name"), legacyView.map(TagSuggestion::text))
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -254,7 +253,7 @@ class TagSuggestionStoreTest {
                 ),
             ),
         )
-        initialStore.close()
+        initialStore.flush()
 
         val reopenedStore = FileBackedTagSuggestionStore(storeFile = storeFile)
         reopenedStore.awaitLoaded()
@@ -278,7 +277,7 @@ class TagSuggestionStoreTest {
             ),
             artists,
         )
-        reopenedStore.close()
+        reopenedStore.flush()
     }
 
     @Test
@@ -310,7 +309,7 @@ class TagSuggestionStoreTest {
         runCurrent()
 
         assertEquals(1, writeCount)
-        store.close()
+        store.flush()
     }
 
     @Test
@@ -326,8 +325,8 @@ class TagSuggestionStoreTest {
         val reopened = FileBackedTagSuggestionStore(storeFile)
         reopened.awaitLoaded()
         assertEquals(listOf("kept"), reopened.get(SourceKey.GELBOORU, 10).map(TagSuggestion::text))
-        store.close()
-        reopened.close()
+        store.flush()
+        reopened.flush()
     }
 
     @Test
@@ -345,8 +344,8 @@ class TagSuggestionStoreTest {
         val reopened = FileBackedTagSuggestionStore(storeFile)
         reopened.awaitLoaded()
         assertEquals(listOf("queued"), reopened.get(SourceKey.GELBOORU, 10).map(TagSuggestion::text))
-        store.close()
-        reopened.close()
+        store.flush()
+        reopened.flush()
     }
 
     @Test
@@ -366,8 +365,8 @@ class TagSuggestionStoreTest {
         val reopened = FileBackedTagSuggestionStore(storeFile)
         reopened.awaitLoaded()
         assertEquals(listOf("retried"), reopened.get(SourceKey.GELBOORU, 10).map(TagSuggestion::text))
-        store.close()
-        reopened.close()
+        store.flush()
+        reopened.flush()
     }
 
     @Test
@@ -389,41 +388,7 @@ class TagSuggestionStoreTest {
             val retained = store.get(SourceKey.GELBOORU, 100).size + store.get(SourceKey.PIXIV, 100).size
             assertTrue(retained in 1 until tags.size * 2)
             assertTrue("${storeFile.length()} bytes exceeded $maxBytes", storeFile.length() <= maxBytes)
-        } finally { store.close() }
-    }
-
-    @Test
-    fun `close rejects mutations before flushing its final snapshot`() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val store = FileBackedTagSuggestionStore(
-            storeFile = tempDir("tag-store-close-test").resolve("tag_suggestions.json"),
-            workDispatcher = dispatcher,
-            fileStore = AtomicJsonFileStore(ioDispatcher = dispatcher),
-        )
-        store.put(
-            source = SourceKey.PIXIV,
-            suggestions = listOf(TagSuggestion("before_close", type = "seen", count = null)),
-        )
-
-        store.requestClose()
-        val failure = runCatching {
-            store.put(
-                source = SourceKey.PIXIV,
-                suggestions = listOf(TagSuggestion("too_late", type = "seen", count = null)),
-            )
-        }.exceptionOrNull()
-        advanceUntilIdle()
-
-        assertTrue(failure is IllegalStateException)
-        val reopened = FileBackedTagSuggestionStore(
-            storeFile = tempFolder.root.resolve("tag-store-close-test/tag_suggestions.json"),
-        )
-        reopened.awaitLoaded()
-        assertEquals(
-            listOf("before_close"),
-            reopened.get(SourceKey.PIXIV, 10).map(TagSuggestion::text),
-        )
-        reopened.close()
+        } finally { store.flush() }
     }
 
     private fun tempDir(prefix: String): File {

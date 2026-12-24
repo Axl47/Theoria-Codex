@@ -17,6 +17,7 @@ internal interface SearchPersistence : AutoCloseable {
     val savedScroll: SearchScrollState?
     val savedDraft: SavedSearchDraft?
     var editingSavedSearchId: String?
+    var inboxOpenedSearches: Set<String>
     val awaitsOpeningAction: Boolean get() = false
 
     suspend fun initialize(): SearchInitialization
@@ -96,6 +97,10 @@ internal class BranchSearchPersistence(
         get() = savedStateHandle[EDITING_SAVED_SEARCH]
         set(id) { savedStateHandle[EDITING_SAVED_SEARCH] = id }
 
+    override var inboxOpenedSearches: Set<String>
+        get() = savedStateHandle.get<ArrayList<String>>(INBOX_OPENED).orEmpty().toSet()
+        set(ids) { savedStateHandle[INBOX_OPENED] = ArrayList(ids) }
+
     override val awaitsOpeningAction: Boolean
         get() = !savedStateHandle.contains(APPLIED_QUERY) && !savedStateHandle.contains(USER_EDITED)
 
@@ -151,5 +156,6 @@ internal class BranchSearchPersistence(
         const val DRAFT_SOURCES = "branch_draft_sources"
         const val USER_EDITED = "branch_edited"
         const val EDITING_SAVED_SEARCH = "editing_saved_search"
+        const val INBOX_OPENED = "inbox_opened"
     }
 }
