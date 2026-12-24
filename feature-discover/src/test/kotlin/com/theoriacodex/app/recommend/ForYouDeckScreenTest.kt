@@ -553,10 +553,10 @@ class ForYouDeckScreenTest {
         compose.onNodeWithTag(FOR_YOU_FILTERS_ACTIVE_TAG, useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun `Hidden tags is a row that leaves the sheet for the profile's hidden tags`() {
+    @Test fun `Hidden is a row that leaves the sheet for what the profile hides`() {
         render()
         compose.onNodeWithTag(FOR_YOU_FILTERS_TAG).performClick()
-        compose.onNode(hasText("Hidden tags") and hasClickAction() and SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).performClick()
+        compose.onNode(hasText("Hidden") and hasClickAction() and SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).performClick()
         compose.runOnIdle { assertEquals(1, hiddenTagsOpened) }
         compose.onNodeWithText("Animated only").assertDoesNotExist()
     }

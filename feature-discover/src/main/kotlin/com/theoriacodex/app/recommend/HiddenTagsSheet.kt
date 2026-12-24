@@ -55,8 +55,8 @@ fun HiddenTagsSheet(
     onDismiss: () -> Unit,
 ) {
     ActionMenuSheet(onDismiss) {
-        SheetHeader("Hidden tags", "Close hidden tags", onDismiss)
-        if (entries.isEmpty()) EmptyState("No hidden tags")
+        SheetHeader("Hidden", "Close hidden", onDismiss)
+        if (entries.isEmpty()) EmptyState("Nothing hidden")
         entries.forEach { entry ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

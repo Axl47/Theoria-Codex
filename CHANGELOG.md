@@ -14,7 +14,7 @@
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
 ### Added
 
-- Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. Hidden tags lists the creators you hid, and backups keep them.
+- Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. The Hidden tags list in Filters is now called Hidden, because it lists the creators you hid too. Backups keep them.
 - While chapters or episodes are queued for download, a ring beside the Series tab's Settings button fills as they finish. Tap it for Downloads, which lists the whole queue across series in the order it will download, and lets you cancel one or all.
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
