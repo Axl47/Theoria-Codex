@@ -24,7 +24,7 @@ internal suspend fun ForYouLane.tasteOrdered(
     if (sentence != null && !descriptions.ready.value) return posts
     suspend fun score(post: Post): Double? =
         if (sentence != null) descriptions.fit(sentence, post)?.toDouble()
-        else likeness.saveLikeness(listOf(post), analyse = true, setOf(codexId))?.let(::codexVisualEvidence)?.get(codexId)
+        else codexVisualEvidence(likeness.saveLikeness(listOf(post), analyse = true, setOf(codexId)))?.get(codexId)
     val scored = mutableListOf<Pair<Post, Double>>()
     coroutineScope {
         val scoring = launch(start = CoroutineStart.LAZY) {
