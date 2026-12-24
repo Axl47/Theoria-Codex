@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,14 +59,8 @@ fun PixivUgoiraPlayer(
         load.show(client.cached(postId, sizeBucket))
         if (load.playback != null || !shouldLoad) return@LaunchedEffect
         if (sizeBucket == UgoiraSizeBucket.CARD) gate.awaitStart()
-        coroutineScope {
-            val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
-            client.observeLoad(postId, sizeBucket, role).collect { result ->
-                result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
-                    load.fail(error, card = sizeBucket == UgoiraSizeBucket.CARD)?.let { events.onError(it) }
-                }
-            }
-            coroutineContext.cancelChildren()
+        retryingFeedCard {
+            listOfNotNull(client.loadInto(load, postId, sizeBucket, active, events).takeIf { sizeBucket == UgoiraSizeBucket.CARD })
         }
     }
     val playback = load.playback
@@ -74,6 +69,27 @@ fun PixivUgoiraPlayer(
         return
     }
     UgoiraLoadedPlayer(playback, load, controls, events, contentDescription, contentScale, modifier, mediaModifier)
+}
+
+private suspend fun PixivUgoiraClient.loadInto(
+    load: UgoiraLoad,
+    postId: String,
+    sizeBucket: UgoiraSizeBucket,
+    active: State<Boolean>,
+    events: ViewerRendererEvents,
+): Throwable? {
+    var failure: Throwable? = null
+    coroutineScope {
+        val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
+        observeLoad(postId, sizeBucket, role).collect { result ->
+            failure = result.exceptionOrNull()
+            result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
+                load.fail(error, card = sizeBucket == UgoiraSizeBucket.CARD)?.let { events.onError(it) }
+            }
+        }
+        coroutineContext.cancelChildren()
+    }
+    return failure
 }
 
 private class UgoiraLoad(initial: UgoiraPlayback?) {

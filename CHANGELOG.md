@@ -39,6 +39,8 @@
 - When an anime's episodes are regrouped into seasons, progress from an episode you are watching, a switch to another extension and a restored backup now reach the episodes listed now, so Continue is right. Yearly statistics no longer count those episodes twice.
 - Opening a series you follow from Browse or search keeps its author, genres and cover when its page can't refresh. A webtoon recognised by its genre no longer opens as right-to-left pages.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
+- A video, GIF or Pixiv animation in a grid that fails to load because the site is busy or the connection drops tries again by itself while it is on screen, instead of staying still until you open and close a post or scroll away.
+- Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
 - When Android closes the app in the background, Search comes back with the tags and sites of a Select several search, and a saved search you were editing still offers Update instead of Save.
 - When filters hide the first posts of a search, opening the app shows the newest posts at the top. They used to go below the old ones as if you had scrolled.
