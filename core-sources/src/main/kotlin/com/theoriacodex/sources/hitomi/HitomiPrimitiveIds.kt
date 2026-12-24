@@ -50,9 +50,3 @@ internal fun IntArray.hitomiSha256Hex(): String {
 internal fun ByteArray.hitomiSha256Hex(): String {
     return MessageDigest.getInstance("SHA-256").digest(this).toHexString()
 }
-
-private fun ByteArray.toHexString(): String {
-    return joinToString(separator = "") { byte ->
-        (byte.toInt() and 0xff).toString(16).padStart(2, '0')
-    }
-}

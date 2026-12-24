@@ -545,10 +545,6 @@ private fun MessageDigest.updateLengthPrefixed(value: String) {
     update(bytes)
 }
 
-private fun ByteArray.toHexString(): String = joinToString(separator = "") { byte ->
-    (byte.toInt() and 0xff).toString(16).padStart(2, '0')
-}
-
 private const val PREFETCHED_VIDEOS_REMEMBERED = 64
 
 private const val VIDEO_PLAYBACK_CACHE_DIRECTORY = "theoria_codex/media3/previews"
