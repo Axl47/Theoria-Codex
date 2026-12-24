@@ -152,7 +152,7 @@ internal fun BenchmarkAppJourneyContent(
                 if (generation > 0 && !requested) {
                     requested = true
                     Trace.beginAsyncSection(TRACE_JOURNEY_DURATION_BATCH, 1)
-                    journey.container.data.settingsRepository.setResolveUnknownAnimatedDurations(true)
+                    journey.container.data.settingsRepository.updateSettings { it.copy(contentFilters = it.contentFilters.copy(resolveUnknownAnimatedDurations = true)) }
                 }
             }
         }

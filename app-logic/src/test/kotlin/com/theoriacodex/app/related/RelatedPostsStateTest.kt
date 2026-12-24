@@ -132,7 +132,7 @@ class RelatedPostsStateTest {
     }
 
     @Test
-    fun `promotion inserts once and removes the promoted card from retained pages (ADR 0077)`() {
+    fun `promotion removes the promoted card from retained pages (ADR 0077)`() {
         val seed = post("seed")
         val promoted = post("promoted")
         val sibling = post("sibling")
@@ -141,14 +141,6 @@ class RelatedPostsStateTest {
 
         val withoutPromoted = loaded.withoutPost(promoted.id)
         assertEquals(listOf("sibling"), withoutPromoted.loadedPosts.map { it.id.sourcePostId })
-        assertEquals(
-            listOf("seed", "promoted", "tail"),
-            promoteRelatedPost(listOf(seed, post("tail")), promoted, 1).map { it.id.sourcePostId },
-        )
-        assertEquals(
-            listOf("seed", "promoted"),
-            promoteRelatedPost(listOf(seed, promoted), promoted, 1).map { it.id.sourcePostId },
-        )
     }
 
     @Test
@@ -178,6 +170,7 @@ class RelatedPostsStateTest {
         assertEquals(2, request.anchorIndexIn(ids(listOf("new", "a", "seed"))))
         assertEquals(1, request.anchorIndexIn(ids(listOf("new", "seed", "a"))))
         assertEquals(1, request.anchorIndexIn(ids(listOf("a", "b"))))
+        assertEquals(1, request.copy(ancestorSeedPostIds = setOf(seed.id, post("later").id)).anchorIndexIn(ids(listOf("seed", "later", "a"))))
         assertEquals(2, request.anchorIndexIn(ids(listOf("a", "b", "c", "d"))))
         assertEquals(-1, request.anchorIndexIn(emptyList()))
     }

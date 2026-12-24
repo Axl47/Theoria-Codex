@@ -417,23 +417,6 @@ data class SourceRuntimeSettings(
     val sourceWeightsByConfiguration: Map<String, Map<SourceKey, Double>> = emptyMap(),
 )
 
-enum class ProviderHealthSnapshotStatus {
-    OK,
-    DEGRADED,
-    FAILED,
-    SKIPPED,
-    UNKNOWN,
-}
-
-data class ProviderHealthSnapshot(
-    val source: SourceKey,
-    val status: ProviderHealthSnapshotStatus,
-    val checkedAtEpochMs: Long,
-    val latencyMs: Long? = null,
-    val failureReason: String? = null,
-    val message: String? = null,
-)
-
 data class CacheSettings(
     val cacheFullImageOnSave: Boolean = false,
     val downloadQuality: com.theoriacodex.domain.model.VideoQuality = com.theoriacodex.domain.model.VideoQuality.BEST,
@@ -527,16 +510,12 @@ data class AppSettings(
     val forYouBlacklistByProfile: Map<String, List<ForYouBlacklistEntry>> = emptyMap(),
     val hiddenCreatorsByProfile: Map<String, List<CreatorProfile>> = emptyMap(),
     val favoriteTagsByProfile: Map<String, List<FavoriteTagEntry>> = emptyMap(),
-    val providerHealth: Map<SourceKey, ProviderHealthSnapshot> = emptyMap(),
 )
 
 interface SettingsRepository {
     fun observeSettings(): Flow<AppSettings>
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings)
     suspend fun setEnabledSources(enabledSources: Set<SourceKey>)
-    suspend fun setCacheFullImageOnSave(enabled: Boolean)
-    suspend fun setResolveUnknownAnimatedDurations(enabled: Boolean)
-    suspend fun setInvertMultiImageScrollDirection(enabled: Boolean)
     suspend fun setActiveProfile(profileId: String)
     suspend fun addRecommendationProfile(name: String): RecommendationProfile
     suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean
@@ -637,12 +616,15 @@ data class SearchAnimationFilterRestoreState(
     @SerialName("durationMaxBucket") val durationMaxBucket: Int = 25,
 )
 
-interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore {
+interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore, InboxSectionStore {
     suspend fun setLastTab(route: String)
     suspend fun getLastTab(): String?
 
     suspend fun setLibrarySection(section: String)
     suspend fun getLibrarySection(): String?
+
+    suspend fun setNotificationsAsked()
+    suspend fun wereNotificationsAsked(): Boolean
 
     fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts>
     suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts)
@@ -663,6 +645,11 @@ interface InProgressHiddenStore {
 interface LeftUnfiledStore {
     fun observeLeftUnfiled(): Flow<Set<String>>
     suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>)
+}
+
+interface InboxSectionStore {
+    fun observeInboxSectionsOpen(): Flow<Map<String, Boolean>>
+    suspend fun setInboxSectionOpen(section: String, open: Boolean)
 }
 
 interface SwitchSourceSkips {

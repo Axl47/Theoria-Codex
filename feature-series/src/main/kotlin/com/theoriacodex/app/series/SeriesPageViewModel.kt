@@ -309,13 +309,10 @@ class SeriesPageViewModel(
         viewModelScope.launch { repository.setDownloadNewChapters(id, on) }
     }
 
-    fun toggleFollowed(onFollowed: () -> Unit) {
+    fun toggleFollowed() {
         if (!state.value.canFollow) return
         val followed = state.value.stored?.followed ?: return
-        viewModelScope.launch {
-            repository.setFollowed(id, !followed)
-            if (!followed) onFollowed()
-        }
+        viewModelScope.launch { repository.setFollowed(id, !followed) }
     }
 }
 

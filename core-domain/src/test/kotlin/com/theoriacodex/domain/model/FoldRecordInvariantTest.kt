@@ -21,31 +21,31 @@ class FoldRecordInvariantTest {
         pictureHash = picture,
     )
 
-    private fun List<Post>.loadedInPages(random: Random): FileGroups {
-        var groups = FileGroups(emptyList(), emptyList(), emptyMap())
+    private fun List<Post>.loadedInPages(random: Random): FeedCards {
+        var groups = FeedCards()
         var rest = this
         while (rest.isNotEmpty()) {
             val page = rest.take(random.nextInt(1, rest.size + 1))
             rest = rest.drop(page.size)
-            val answer = page.groupedByFile()
             val folded = groups.folded.map { it.id }.toSet()
-            groups = (groups.kept + groups.folded + answer.kept + answer.folded).groupedByFile()
-            assertTrue("a folded post never comes back as a card", groups.kept.none { it.id in folded })
+            groups += page
+            assertTrue("a folded post never comes back as a card", groups.posts.none { it.id in folded })
         }
         return groups
     }
 
-    private fun assertCovers(seed: Int, loaded: List<Post>, groups: FileGroups) {
-        val shown = groups.kept.map { it.id }.toSet()
-        val hidden = groups.copies.values.flatten()
+    private fun assertCovers(seed: Int, loaded: List<Post>, groups: FeedCards) {
+        val shown = groups.posts.map { it.id }.toSet()
+        val hidden = groups.posts.flatMap { groups.copies[it.id].orEmpty() }
         assertEquals("seed $seed: cards and copies cover the load", loaded.map { it.id }.toSet(), shown + hidden)
         assertTrue("seed $seed: a copy is never a card", hidden.none { it in shown })
         assertEquals("seed $seed: each copy sits under one card", hidden.size, hidden.toSet().size)
-        assertTrue("seed $seed: every record names a shown card", groups.copies.keys.all { it in shown })
+        assertTrue("seed $seed: every post of a card names the others",
+            groups.copies.all { (id, others) -> others.all { groups.copies.getValue(it) == others - it + id } })
         assertEquals("seed $seed: the folded posts are the recorded copies", hidden.toSet(), groups.folded.map { it.id }.toSet())
     }
 
-    private fun assertRecords(seed: Int, loaded: List<Post>, groups: FileGroups) {
+    private fun assertRecords(seed: Int, loaded: List<Post>, groups: FeedCards) {
         assertCovers(seed, loaded, groups)
         val hashes = loaded.associate { it.id to it.contentHash }
         groups.copies.forEach { (card, cardCopies) ->
@@ -64,9 +64,9 @@ class FoldRecordInvariantTest {
             parts.zip(branches).forEach { (part, branch) -> assertRecords(seed, part, branch) }
 
             repeat(2) {
-                val merged = (branches.flatMap { it.kept }.shuffled(random) + branches.flatMap { it.folded }).groupedByFile()
+                val merged = (branches.flatMap { it.posts }.shuffled(random) + branches.flatMap { it.folded }).foldedByFile()
                 assertRecords(seed, loaded, merged)
-                assertEquals("seed $seed: one card per file", merged.kept.size, loaded.distinctByFile().size)
+                assertEquals("seed $seed: one card per file", merged.posts.size, loaded.foldedByFile().posts.size)
             }
         }
     }
@@ -83,9 +83,9 @@ class FoldRecordInvariantTest {
             val parts = loaded.shuffled(random).partition { random.nextBoolean() }.toList()
             val branches = parts.map { it.loadedInPages(random) }
             parts.zip(branches).forEach { (part, branch) -> assertCovers(seed, part, branch) }
-            val merged = (branches.flatMap { it.kept }.shuffled(random) + branches.flatMap { it.folded }).groupedByFile()
+            val merged = (branches.flatMap { it.posts }.shuffled(random) + branches.flatMap { it.folded }).foldedByFile()
             assertCovers(seed, loaded, merged)
-            assertTrue("seed $seed: a folded post never comes back as a card", merged.kept.none { post -> branches.any { post in it.folded } })
+            assertTrue("seed $seed: a folded post never comes back as a card", merged.posts.none { post -> branches.any { post in it.folded } })
         }
     }
 

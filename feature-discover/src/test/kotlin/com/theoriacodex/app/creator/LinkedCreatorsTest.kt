@@ -21,6 +21,7 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -158,7 +159,7 @@ class LinkedCreatorScreenTest {
     }
 
     private fun single(creator: CreatorProfile) =
-        CreatorUiState(creator = creator, members = listOf(creator), queryHash = "creator", results = listOf(testPost(creator.source, "1")))
+        CreatorUiState(creator = creator, members = listOf(creator), queryHash = "creator", cards = FeedCards(listOf(testPost(creator.source, "1"))))
 
     @Test fun `the menu offers Linked profiles, Share and Copy with a profile URL`() {
         show(single(pixiv))
@@ -180,7 +181,7 @@ class LinkedCreatorScreenTest {
         val linked = mutableListOf<CreatorProfile>()
         val state = CreatorUiState(
             creator = pixiv, members = listOf(pixiv, iwara), failedMembers = setOf(iwara.followKey()),
-            queryHash = "creator-group", results = listOf(testPost(SourceKey.PIXIV, "1")),
+            queryHash = "creator-group", cards = FeedCards(listOf(testPost(SourceKey.PIXIV, "1"))),
         )
         show(state, candidates = listOf(danbooru), onLink = linked::add, onUnlink = unlinked::add)
         compose.onNodeWithContentDescription("Pixiv, Iwara could not load").assertIsDisplayed()

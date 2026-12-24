@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.foldedByFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -164,7 +165,7 @@ internal class SearchRequestRunner(
 
     private fun rememberFirstPage(result: SearchExecutionResult) {
         if (result is SearchExecutionResult.Success && result.posts.isNotEmpty()) {
-            scope.launch { executionService.rememberFirstPage(result.executionKey, result.posts + result.folded) }
+            scope.launch { executionService.rememberFirstPage(result.executionKey, result.posts.foldedByFile().run { posts + folded }) }
         }
     }
 
