@@ -161,53 +161,6 @@ fun Post.keepingListingDataOf(listed: Post): Post {
     return copy(commentHint = hint, contentHash = hash, originUrl = origin, pictureHash = picture)
 }
 
-fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
-
-class FileGroups(val kept: List<Post>, val folded: List<Post>, val copies: Map<PostId, Set<PostId>>)
-
-fun Set<PostId>.withCopies(copies: Map<PostId, Set<PostId>>): Set<PostId> = this + flatMap { copies[it].orEmpty() }
-
-fun Iterable<Post>.groupedByFile(): FileGroups {
-    val sieve = FileSieve()
-    val kept = filter(sieve::admit)
-    return FileGroups(kept, sieve.folded, sieve.copies)
-}
-
-fun List<Post>.plusFiles(folded: List<Post>, incoming: Iterable<Post>): FileGroups {
-    val sieve = FileSieve()
-    forEach(sieve::remember)
-    val added = (folded + incoming).filter(sieve::admit)
-    return FileGroups(this + added, sieve.folded, sieve.copies)
-}
-
-private class FileSieve {
-    private val ids = HashSet<PostId>()
-    private val owners = HashMap<String, PostId>()
-    private val pictures = PictureHashIndex<PostId>()
-    val copies = LinkedHashMap<PostId, MutableSet<PostId>>()
-    val folded = mutableListOf<Post>()
-
-    fun admit(post: Post): Boolean {
-        if (!ids.add(post.id)) return false
-        val owner = post.contentHash?.let(owners::get) ?: post.pictureToMatch?.let { pictures.matches(it).firstOrNull() }
-        if (owner != null) {
-            post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            post.pictureToMatch?.let { pictures.add(owner, it) }
-            copies.getOrPut(owner) { LinkedHashSet() } += post.id
-            folded += post
-            return false
-        }
-        remember(post)
-        return true
-    }
-
-    fun remember(post: Post) {
-        ids += post.id
-        post.contentHash?.let { owners.putIfAbsent(it, post.id) }
-        post.pictureToMatch?.let { pictures.add(post.id, it) }
-    }
-}
-
 private const val MD5_HEX_LENGTH = 32
 
 fun Post.withInferredGalleryLength(): Post {

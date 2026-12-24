@@ -108,7 +108,7 @@ class TriageRulesTest {
 
     @Test fun `a predicted tag hides a sparsely tagged post when confident enough, through any booru source's hidden tags (ADR 0089)`() {
         val untagged = post().copy(id = PostId(SourceKey.NHENTAI, "n"))
-        val hidden = mapOf(SourceKey.DANBOORU to setOf("furry"), SourceKey.HITOMI to setOf("tail"))
+        val hidden = HideRules(mapOf(SourceKey.DANBOORU to setOf("furry"), SourceKey.HITOMI to setOf("tail")))
 
         assertTrue(untagged.hiddenBy(hidden, seen("furry", 0.4f)))
         assertFalse(untagged.hiddenBy(hidden, seen("furry", 0.3f)))
@@ -124,13 +124,13 @@ class TriageRulesTest {
         val booruSources = listOf(SourceKey.DANBOORU, SourceKey.GELBOORU, SourceKey.AIBOORU, SourceKey.RULE34XXX, SourceKey.PIXIV, custom)
 
         booruSources.forEach { booru ->
-            assertTrue(booru.id, sparse.hiddenBy(mapOf(booru to setOf("furry")), seen("furry", 0.4f)))
+            assertTrue(booru.id, sparse.hiddenBy(HideRules(mapOf(booru to setOf("furry"))), seen("furry", 0.4f)))
         }
-        assertFalse(sparse.hiddenBy(mapOf(SourceKey.NHENTAI to setOf("furry")), seen("furry", 0.4f)))
+        assertFalse(sparse.hiddenBy(HideRules(mapOf(SourceKey.NHENTAI to setOf("furry"))), seen("furry", 0.4f)))
     }
 
     @Test fun `a post its provider tagged well is left to its own tags, whatever its picture shows (ADR 0089)`() {
-        val hidden = mapOf(SourceKey.GELBOORU to setOf("furry"))
+        val hidden = HideRules(mapOf(SourceKey.GELBOORU to setOf("furry")))
         assertFalse(post(*WORDS.toTypedArray()).hiddenBy(hidden, seen("furry", 0.9f)))
         assertTrue(post(*WORDS.drop(1).toTypedArray()).hiddenBy(hidden, seen("furry", 0.9f)))
         assertTrue(post(*WORDS.drop(1).toTypedArray()).copy(rawTags = WORDS.drop(1)).hiddenBy(hidden, seen("furry", 0.9f)))
@@ -140,15 +140,15 @@ class TriageRulesTest {
 
     @Test fun `a provider tag meets the hidden tags written in its vocabulary (ADR 0089)`() {
         val booru = post("Furry")
-        assertTrue(booru.hiddenBy(mapOf(SourceKey.GELBOORU to setOf("furry"))))
-        assertTrue(booru.hiddenBy(mapOf(SourceKey.DANBOORU to setOf("furry"))))
-        assertFalse(booru.hiddenBy(mapOf(SourceKey.HITOMI to setOf("furry"))))
+        assertTrue(booru.hiddenBy(HideRules(mapOf(SourceKey.GELBOORU to setOf("furry")))))
+        assertTrue(booru.hiddenBy(HideRules(mapOf(SourceKey.DANBOORU to setOf("furry")))))
+        assertFalse(booru.hiddenBy(HideRules(mapOf(SourceKey.HITOMI to setOf("furry")))))
         val rawOnly = booru.copy(canonicalTags = emptyList(), rawTags = listOf("Furry"))
-        assertTrue(rawOnly.hiddenBy(mapOf(SourceKey.DANBOORU to setOf("furry"))))
-        assertFalse(rawOnly.hiddenBy(mapOf(SourceKey.DANBOORU to setOf("wolf"))))
+        assertTrue(rawOnly.hiddenBy(HideRules(mapOf(SourceKey.DANBOORU to setOf("furry")))))
+        assertFalse(rawOnly.hiddenBy(HideRules(mapOf(SourceKey.DANBOORU to setOf("wolf")))))
         val hitomi = booru.copy(id = PostId(SourceKey.HITOMI, "x"))
-        assertFalse(hitomi.hiddenBy(mapOf(SourceKey.DANBOORU to setOf("furry"))))
-        assertTrue(hitomi.hiddenBy(mapOf(SourceKey.HITOMI to setOf("furry"))))
+        assertFalse(hitomi.hiddenBy(HideRules(mapOf(SourceKey.DANBOORU to setOf("furry")))))
+        assertTrue(hitomi.hiddenBy(HideRules(mapOf(SourceKey.HITOMI to setOf("furry")))))
     }
 
     private fun post(vararg tags: String) = Post(

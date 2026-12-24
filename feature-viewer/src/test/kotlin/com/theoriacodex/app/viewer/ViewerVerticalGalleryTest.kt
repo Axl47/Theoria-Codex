@@ -46,6 +46,8 @@ import coil.Coil
 import androidx.test.core.app.ApplicationProvider
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.Color
 import android.graphics.BitmapFactory
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -574,6 +576,60 @@ class ViewerVerticalGalleryTest {
         val sizes = (1..2).map { compose.onNodeWithContentDescription("Page $it").fetchSemanticsNode().size }
         assertEquals(listOf(true, true), sizes.mapIndexed { index, size -> abs(size.height - size.width * (index + 1) / 3) <= 1 })
     }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a strip scaled to fit one bitmap paints edge to edge without changing its height (ADR 0345)`() {
+        val file = folder.newFile("tall.png").apply { outputStream().use { filled(72, 4000, Color.RED).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val gate = CompletableDeferred<Unit>()
+        installDrawableLoader { gate.await(); BitmapDrawable(null, filled(28, 1553, Color.RED)) }
+        val ref = page.copy(localPath = file.path, mime = "image/png")
+        state.value = createViewerUiState(ViewerSessionIdentity("tall"), listOf(gallery.copy(media = listOf(ref, ref)), next))
+        show()
+        fun height() = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size.let { it.height to it.width * 4000 / 72 }
+        fun top() = compose.onRoot().captureToImage().toPixelMap().let { Color.red(it[it.width / 2, 2].toArgb()) }
+        compose.waitUntilSettled(5_000) { height().let { (height, file) -> abs(height - file) <= 1 } }
+        val laidOut = height()
+        assertEquals(0, top())
+        compose.runOnIdle { gate.complete(Unit) }
+        compose.waitUntilSettled(5_000) { state.value.currentMedia?.ready == true }
+        assertEquals(laidOut, height())
+        assertTrue("the strip reaches the page's top edge", top() > 0)
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a strip stays sharp when a refresh changes only its page's details (ADR 0313)`() {
+        val file = folder.newFile("strip.png").apply { outputStream().use { filled(800, 1200, Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        installDrawableLoader(sampled = true) { BitmapDrawable(null, filled(200, 300, Color.RED)) }
+        val ref = page.copy(localPath = file.path, mime = "image/png")
+        val strip = gallery.copy(media = listOf(ref, ref))
+        val session = ViewerSessionIdentity("strip")
+        state.value = createViewerUiState(session, listOf(strip, next))
+        show()
+        fun sharp() = compose.onRoot().captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() } == Color.BLUE
+        compose.waitUntilSettled(5_000) { sharp() }
+
+        val detailed = ref.copy(width = 800, height = 1200)
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, strip.copy(media = listOf(detailed, detailed)))) }
+        compose.waitForIdle()
+        assertEquals(800, state.value.currentMedia?.ref?.width)
+        assertTrue("the strip is sharp after the refresh", sharp())
+    }
+
+    @Test fun `a page that has painted keeps its shape when the rest of its gallery resolves (ADR 0345)`() {
+        installDrawableLoader { BitmapDrawable(null, Bitmap.createBitmap(100, 300, Bitmap.Config.ARGB_8888)) }
+        val session = ViewerSessionIdentity("growing")
+        val sparse = gallery.copy(media = gallery.media.take(1), mediaCount = gallery.media.size)
+        state.value = createViewerUiState(session, listOf(sparse, next), requiresResolution = { it.id == gallery.id })
+        show()
+        fun shape() = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size.let { it.height.toFloat() / it.width }
+        compose.waitUntilSettled(5_000) { shape() > 2.9f }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
+        compose.waitForIdle()
+        assertEquals(gallery.media.size, state.value.currentPage?.media?.size)
+        assertEquals(3f, shape(), 0.02f)
+    }
+
+    private fun filled(width: Int, height: Int, color: Int) = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
 
     @Test fun `the selected page offers TalkBack the gallery's zoom and information`() {
         show()

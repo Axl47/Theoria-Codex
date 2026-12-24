@@ -110,6 +110,23 @@ class TagSuggestionStoreTest {
     }
 
     @Test
+    fun `counts an older build sampled from one page are dropped on load (ADR 0141)`() = runTest {
+        val storeFile = tempDir("tag-store-sampled-counts-test").resolve("tag_suggestions.json")
+        val older = FileBackedTagSuggestionStore(storeFile = storeFile)
+        listOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL, SourceKey.DANBOORU).forEach { source ->
+            older.replaceTrending(source, listOf(TagSuggestion("miku", "trending", 12), TagSuggestion("rin", "trending", 3)))
+        }
+        older.close()
+
+        val reopened = FileBackedTagSuggestionStore(storeFile = storeFile)
+        reopened.awaitLoaded()
+
+        assertEquals(listOf(null, null, 12), listOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL, SourceKey.DANBOORU).map { reopened.getCount(it, "miku") })
+        assertEquals(listOf("miku", "rin"), reopened.getTrending(SourceKey.IWARA, 10).map { it.text })
+        reopened.close()
+    }
+
+    @Test
     fun `the trending refresh time survives a restart`() = runTest {
         val storeFile = tempDir("tag-store-trending-refresh-test").resolve("tag_suggestions.json")
         val initial = FileBackedTagSuggestionStore(storeFile = storeFile)

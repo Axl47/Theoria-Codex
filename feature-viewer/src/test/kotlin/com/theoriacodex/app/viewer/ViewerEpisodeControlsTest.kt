@@ -227,22 +227,22 @@ class ViewerEpisodeControlsTest {
         val playerView = createTexturePlayerView(context)
 
         val firstState = ViewerVideoState(pending = null)
-        val firstOverlay = bindViewerSubtitleOverlay(playerView, firstState, bottomOverlapPx = 24, sizePercent = 100)
-        assertEquals(24, firstOverlay.paddingBottom)
+        val firstOverlay = bindViewerSubtitleOverlay(playerView, firstState, bottomCoverPx = 24f, sizePercent = 100)
+        assertEquals(24f, firstOverlay.bottomCoverPx)
 
         firstState.subtitleView = null
         firstState.setCues(listOf(Cue.Builder().setText("After retry").build()))
-        val afterRetry = bindViewerSubtitleOverlay(playerView, firstState, bottomOverlapPx = 48, sizePercent = 100)
+        val afterRetry = bindViewerSubtitleOverlay(playerView, firstState, bottomCoverPx = 48f, sizePercent = 100)
         assertTrue(firstOverlay === afterRetry)
-        assertEquals(48, afterRetry.paddingBottom)
+        assertEquals(48f, afterRetry.bottomCoverPx)
         assertTrue(firstState.subtitleView === afterRetry)
 
         val switchedState = ViewerVideoState(pending = null).apply {
             setCues(listOf(Cue.Builder().setText("After switch").build()))
         }
-        val afterSwitch = bindViewerSubtitleOverlay(playerView, switchedState, bottomOverlapPx = 0, sizePercent = 100)
+        val afterSwitch = bindViewerSubtitleOverlay(playerView, switchedState, bottomCoverPx = 0f, sizePercent = 100)
         assertTrue(firstOverlay === afterSwitch)
-        assertEquals(0, afterSwitch.paddingBottom)
+        assertEquals(0f, afterSwitch.bottomCoverPx)
         assertTrue(switchedState.subtitleView === afterSwitch)
     }
 
@@ -338,7 +338,7 @@ class ViewerEpisodeControlsTest {
                     }
                     ViewerEpisodeControls(
                         playbackRate = closestViewerPlaybackRate(state.value.controls.playback.playbackRate),
-                        speedEnabled = state.value.controls.playback.available,
+                        speedEnabled = state.value.playbackAvailable,
                         rotationOffer = null,
                         showFillToggle = false,
                         fillScreen = state.value.controls.fillScreen,

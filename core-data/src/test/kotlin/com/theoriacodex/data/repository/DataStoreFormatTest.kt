@@ -48,7 +48,6 @@ class DataStoreFormatTest {
             favoriteTagsByProfile = mapOf(
                 "profile-main" to listOf(FavoriteTagEntryRecord("GELBOORU", "cat_ears", listOf("cat_ears", "fox_ears"), "Ears")),
             ),
-            providerHealth = listOf(ProviderHealthSnapshotRecord("PIXIV", "DEGRADED", 1L, 2L, "timeout", "slow")),
         )
         val full = SettingsDataStoreFile(settings = settings)
         assertStoredFormat(
@@ -62,6 +61,11 @@ class DataStoreFormatTest {
                     followedCreators = listOf(
                         FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", seenPostIds = listOf("1"), baselinePostIds = listOf("1")),
                     ),
+                ),
+            ),
+            golden("settings-hidden-creators.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(
+                    hiddenCreatorsByProfile = mapOf("profile-main" to listOf(CreatorProfileStorageRecord("PIXIV", "Artist", "3", "https://www.pixiv.net/users/3", "3"))),
                 ),
             ),
             golden("settings-follow-time.json") to SettingsDataStoreFile(
@@ -107,6 +111,10 @@ class DataStoreFormatTest {
             golden("ui-restore-left-unfiled.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(leftUnfiled = listOf("system_likes_codex/PIXIV:1")),
             ),
+            golden("ui-restore-inbox-sections.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(inboxSectionsOpen = mapOf("ANIME" to false)),
+            ),
+            golden("ui-restore-notifications-asked.json") to UiRestoreDataStoreFile(state = UiRestoreStoreRecord(notificationsAsked = true)),
             golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
             ),

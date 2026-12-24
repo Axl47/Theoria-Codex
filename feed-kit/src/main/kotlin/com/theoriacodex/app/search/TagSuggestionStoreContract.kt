@@ -2,6 +2,7 @@ package com.theoriacodex.app.search
 
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
@@ -23,8 +24,8 @@ interface TagSuggestionStore {
         .firstOrNull { sourceTagKey(source, it.text) == sourceTagKey(source, tag) }?.count
     fun put(source: SourceKey, suggestions: List<TagSuggestion>)
 
-    fun namesSeries(source: SourceKey, tag: String): Boolean? = get(source, Int.MAX_VALUE)
-        .firstOrNull { sourceTagKey(source, it.text) == sourceTagKey(source, tag) }?.namesSeries
+    fun kind(source: SourceKey, tag: String): TagKind? = get(source, Int.MAX_VALUE)
+        .firstOrNull { sourceTagKey(source, it.text) == sourceTagKey(source, tag) }?.kind
 
     fun find(source: SourceKey, prefix: String, limit: Int): List<TagSuggestion> =
         get(source, Int.MAX_VALUE)

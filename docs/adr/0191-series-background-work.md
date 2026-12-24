@@ -37,6 +37,7 @@ Automatic downloads never run over metered data, even briefly. A stopped user jo
 
 ## Guarded by
 
+- `app/src/test/java/com/theoriacodex/app/series/SeriesUpdateScheduleTest.kt`: `a saved-data read that fails leaves the check scheduled and the app running (ADR 0191)`
 - `app/src/test/java/com/theoriacodex/app/AppJobRunnerTest.kt`: `a download run ends with its queue's answer, and the automatic lane on a metered network asks to run again without opening the queue (ADR 0191)`, `a download run that cannot read or save pauses and runs again, and any other failure stops it (ADR 0191)`, `a stopped download run is asked for again unless the user stopped it (ADR 0191)`, `an update check waits for its next period whether it ends, fails or is stopped, and a failure is reported (ADR 0191)`, `a run that ends leaves the replacement under its id running and within reach of a stop (ADR 0191)`, `a stopped run is cancelled without being reported failed or finished, and the stop gets the policy's answer (ADR 0191, 0198)`
 - `app/src/test/java/com/theoriacodex/app/series/SeriesDownloadJobServiceTest.kt`: `a run stopped by a storage failure says which chapter it found unavailable, reports the failure and retries later (ADR 0191, 0292)`
 - Left to prose: that `showProgress` runs before `onStartJob` returns and that the service reads the default network's metering are call sites in `SeriesDownloadJobService`; a guard would live in `SeriesDownloadJobServiceTest`.

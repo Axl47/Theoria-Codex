@@ -29,7 +29,7 @@ enum class ViewerDeadlineReason { NOT_READY, STILL, STALLED, UNTIMED, WAITED }
 data class ViewerDeadline(val visit: Long, val atMs: Long, val reason: ViewerDeadlineReason)
 
 internal val ViewerUiState.gateOpen: Boolean
-    get() = blockers.isEmpty() && controls.panel == null && !overview.visible
+    get() = blockers.isEmpty() && controls.panel == null && !overviewVisible
 
 internal fun ViewerUiState.channelDeadline(): ViewerDeadline? {
     if (!advancing || !advanceOpen || !advancesHere) return null
@@ -38,7 +38,7 @@ internal fun ViewerUiState.channelDeadline(): ViewerDeadline? {
     channel.finishedAtMs?.let { return ViewerDeadline(visit, it + VIEWER_CHANNEL_WAIT_MS, ViewerDeadlineReason.WAITED) }
     if (!media.ready) return ViewerDeadline(visit, channel.loadStartedAtMs + VIEWER_CHANNEL_LOAD_MS, ViewerDeadlineReason.NOT_READY)
     val anchor = channel.readyAtMs ?: channel.startedAtMs
-    if (!controls.playback.available || media.decodedStill) return ViewerDeadline(visit, anchor + VIEWER_SLIDESHOW_IMAGE_MS, ViewerDeadlineReason.STILL)
+    if (!playbackAvailable || media.decodedStill) return ViewerDeadline(visit, anchor + VIEWER_SLIDESHOW_IMAGE_MS, ViewerDeadlineReason.STILL)
     if (!controls.playback.playing) return null
     val duration = media.durationMs ?: return ViewerDeadline(visit, anchor + VIEWER_CHANNEL_UNTIMED_MS, ViewerDeadlineReason.UNTIMED)
     val passes = (2 * duration / controls.playback.playbackRate).toLong().coerceAtLeast(VIEWER_SLIDESHOW_IMAGE_MS)
@@ -68,7 +68,7 @@ internal fun ViewerUiState.completeChannelPlayback(action: ViewerAction.Playback
 internal fun ViewerUiState.channelMediaReady(key: ViewerMediaKey, nowMs: Long): ViewerUiState {
     if (!advancing || currentMedia?.key != key) return this
     val readied = if (channel.readyAtMs == null) copy(channel = channel.copy(readyAtMs = nowMs)) else this
-    if (!controls.slideshow || readied.controls.playback.playing || !readied.controls.playback.available) return readied
+    if (!controls.slideshow || readied.controls.playback.playing || !readied.playbackAvailable) return readied
     return readied.copy(controls = readied.controls.copy(playback = readied.controls.playback.copy(playing = true)))
 }
 
@@ -77,7 +77,7 @@ internal fun ViewerUiState.stopChannel(): ViewerUiState =
 
 internal fun ViewerUiState.pauseAdvance(): ViewerUiState = when {
     controls.slideshow -> stopChannel()
-    !controls.playback.available -> this
+    !playbackAvailable -> this
     else -> copy(channel = channel.copy(finishedAtMs = null, skipsPost = false, paused = true))
 }
 
@@ -93,7 +93,7 @@ private fun ViewerUiState.endAdvance(): ViewerUiState = if (controls.slideshow) 
 )
 
 private val ViewerUiState.advancesHere: Boolean
-    get() = controls.slideshow || controls.playback.available
+    get() = controls.slideshow || playbackAvailable
 
 internal fun ViewerUiState.lastingBlockers(): Set<ViewerBlocker> = blockers.filterNotTo(mutableSetOf(), ViewerBlocker::transient)
 

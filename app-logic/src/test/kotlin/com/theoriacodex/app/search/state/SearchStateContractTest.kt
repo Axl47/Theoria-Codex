@@ -4,6 +4,7 @@ import com.theoriacodex.app.search.SearchInitialization
 import com.theoriacodex.app.search.UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
 import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -66,7 +67,7 @@ class SearchStateContractTest {
         val resolved = first.copy(title = "Resolved title")
         val state = SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "active"),
-            content = SearchContentUiState(results = listOf(first, second), displayVersion = 4, canLoadMore = true),
+            content = SearchContentUiState(cards = FeedCards(listOf(first, second)), displayVersion = 4, canLoadMore = true),
         )
 
         val updated = state.withResolvedPosts("active", listOf(first.copy(title = "Earlier"), post("absent"), resolved))
@@ -84,7 +85,7 @@ class SearchStateContractTest {
         val original = post("present")
         val state = SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "active"),
-            content = SearchContentUiState(results = listOf(original)),
+            content = SearchContentUiState(cards = FeedCards(listOf(original))),
         )
 
         assertSame(state, state.withResolvedPosts("stale", listOf(original.copy(title = "Wrong query"))))
@@ -137,7 +138,7 @@ class SearchStateContractTest {
                 applied = applied,
                 appliedQueryHash = QueryHash.from(applied),
             ),
-            content = SearchContentUiState(results = listOf(first, second)),
+            content = SearchContentUiState(cards = FeedCards(listOf(first, second))),
         )
 
         val reduction = SearchStateReducer.reduce(
@@ -207,7 +208,7 @@ class SearchStateContractTest {
     @Test
     fun `restoration transitions are explicit and preserve search content`() {
         val result = post("restored")
-        val initial = SearchUiState(content = SearchContentUiState(results = listOf(result)))
+        val initial = SearchUiState(content = SearchContentUiState(cards = FeedCards(listOf(result))))
 
         val restoring = SearchStateReducer.reduce(
             initial,

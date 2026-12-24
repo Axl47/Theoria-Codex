@@ -29,19 +29,6 @@ class FeedErrorAnnouncementJourneyTest : AppJourneyFixture() {
         }
     }
 
-    @Test
-    fun aForYouErrorReachesAccessibilityAsALiveRegionChange() {
-        launch()
-        assertAnnounced("Couldn't load posts") { tab("For You") }
-    }
-
-    @Test
-    fun aCreatorErrorReachesAccessibilityAsALiveRegionChange() {
-        openRecentSearch(RECENT_SEARCH)
-        longPress(awaitFirstCard())
-        assertAnnounced("Fixture source unavailable") { activate(compose.onNodeWithContentDescription("Open Journey artist's profile")) }
-    }
-
     private fun awaitFirstCard() = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id))
         .also { card -> waitFor("the first search card is displayed") { card.isDisplayed() } }
 

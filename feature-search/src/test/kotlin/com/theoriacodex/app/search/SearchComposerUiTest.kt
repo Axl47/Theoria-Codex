@@ -2,12 +2,14 @@ package com.theoriacodex.app.search
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -20,9 +22,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.search.omnibox.OmniboxEntry
 import com.theoriacodex.app.search.omnibox.OmniboxKind
 import com.theoriacodex.app.search.state.SearchAction
+import com.theoriacodex.app.search.state.SearchDraftReducer
+import com.theoriacodex.app.search.state.SearchQueryUiState
 import com.theoriacodex.app.search.state.SearchSuggestionsUiState
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.search.state.emptySearchQuery
@@ -194,6 +199,26 @@ class SearchComposerUiTest {
         compose.onNodeWithContentDescription("More search actions").performClick()
         compose.onNodeWithText("Filter and sort").performClick()
         compose.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test fun `Reset clears restored terms nobody has edited, and is off for an empty search`() {
+        val restored = emptySearchQuery().withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
+        val state = mutableStateOf(SearchUiState(query = SearchQueryUiState(draft = restored, applied = restored)))
+        compose.setContent {
+            MaterialTheme {
+                SearchScreen(
+                    state = state.value, related = testRelatedShelf(),
+                    onAction = { if (it == SearchAction.ClearDraft) state.value = SearchDraftReducer.clearDraft(state.value).state },
+                    resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
+                )
+            }
+        }
+        compose.onNodeWithTag("Search bar").performClick()
+        compose.onNodeWithContentDescription("More search actions").performClick()
+        compose.onNodeWithText("Reset").assertIsEnabled().performClick()
+        compose.runOnIdle { assertFalse(state.value.canResetDraft) }
+        compose.onNodeWithContentDescription("More search actions").performClick()
+        compose.onNodeWithText("Reset").assertIsNotEnabled()
     }
 
     @Test fun `a saved search chip names its sort only when it is not Newest`() {

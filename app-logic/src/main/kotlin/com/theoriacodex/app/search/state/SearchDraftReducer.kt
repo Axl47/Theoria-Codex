@@ -9,6 +9,7 @@ import com.theoriacodex.app.search.resolveSupportedScope
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.NHENTAI_FULL_COLOR_TAG
 import com.theoriacodex.domain.model.NHENTAI_LANGUAGE_NAMESPACE
 import com.theoriacodex.domain.model.NHENTAI_TAG_NAMESPACE
@@ -396,7 +397,8 @@ object SearchDraftReducer {
             .copy(excludeTerms = excludes, media = state.query.draft.media)
         return SearchDraftReduction(
             state.switchDraft(query, selectedScope = FacetedSearchScope.All).copy(
-                content = state.content.withoutFiles().copy(
+                content = state.content.copy(
+                    cards = FeedCards(),
                     statuses = emptyList(),
                     canLoadMore = false,
                     error = null,

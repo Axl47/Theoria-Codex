@@ -12,7 +12,7 @@ import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
-import com.theoriacodex.domain.model.FileGroups
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.Post
@@ -171,18 +171,14 @@ data class SearchQueryUiState(
 }
 
 data class SearchContentUiState(
-    val results: List<Post> = emptyList(),
+    val cards: FeedCards = FeedCards(),
     val statuses: List<SourceRunStatus> = emptyList(),
     val canLoadMore: Boolean = false,
     val hasExecutedSearch: Boolean = false,
     val error: SearchErrorUiState? = null,
     val displayVersion: Int = 0,
-    val folded: List<Post> = emptyList(),
-    val copies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
-    fun withFiles(files: FileGroups): SearchContentUiState = copy(results = files.kept, folded = files.folded, copies = files.copies)
-
-    fun withoutFiles(): SearchContentUiState = copy(results = emptyList(), folded = emptyList(), copies = emptyMap())
+    val results: List<Post> get() = cards.posts
 
     val holdsPages: Boolean get() = results.isNotEmpty() || canLoadMore
 }

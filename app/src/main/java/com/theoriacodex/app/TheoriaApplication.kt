@@ -138,7 +138,7 @@ class TheoriaApplication :
         ) {
             val savedHolds = savedRateLimits
             val container = initializingContainer
-                ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
+                ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost, networkMonitor.value.meteredChanges).also { created ->
                     initializingContainer = created
                 }
             savedHolds.join()

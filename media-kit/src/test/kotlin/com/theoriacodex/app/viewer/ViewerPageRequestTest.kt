@@ -7,6 +7,7 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.test.core.app.ApplicationProvider
 import coil.ImageLoader
 import coil.request.SuccessResult
+import coil.size.Scale
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
@@ -40,6 +41,7 @@ class ViewerPageRequestTest {
         val loader = ImageLoader(context)
         try {
             val request = buildViewerPageRequest(context, strip.path, SourceKey.PIXIV, viewport).newBuilder().allowHardware(false).build()
+            assertEquals(Scale.FIT, request.defined.scale)
             val result = MainScope().async { loader.execute(request) }
             val deadline = System.currentTimeMillis() + DECODE_TIMEOUT_MS
             while (!result.isCompleted) {

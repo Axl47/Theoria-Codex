@@ -38,11 +38,11 @@ wide windows the rail now starts below the status bar instead of under it.
 
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAdaptiveScaffold.kt`: `TheoriaAdaptiveScaffold`, `TheoriaNavigationChrome`, `screenBottomInsets`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaApp.kt`: `TheoriaNavigationSurface`, `TheoriaNavHost`
-- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: `theoriaDestinations`, `CodexDetailEntry`
-- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `opaqueScreen`
+- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: `theoriaDestinations`
+- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `opaqueScreen`, `codexScreen`, `viewerScreen`
 
 ## Guarded by
 
 - `app/src/test/java/com/theoriacodex/app/ui/AdaptiveNavigationTest.kt`: `a screen leaving for Home keeps its size while Home already shows its bar (ADR 0222)`
 - `app/src/test/java/com/theoriacodex/app/ui/AdaptiveNavigationTest.kt`: `a screen leaving for Home keeps its size while Home already shows its rail (ADR 0222)`
-- Left to prose: that every bare `composable` destination applies `screenBottomInsets`; host tests run without system-bar insets, and a policy rule in `scripts/check_architecture.py` could require it for `composable(` calls in `TheoriaNavDestinations.kt`.
+- Left to prose: that every bare `composable` destination applies `screenBottomInsets`; host tests run without system-bar insets, and a policy rule in `scripts/check_architecture.py` could require it for `composable(` calls in `AppNavigation.kt`.

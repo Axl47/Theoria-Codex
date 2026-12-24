@@ -121,6 +121,19 @@ class RoomLibrarySnapshotTest {
     }
 
     @Test
+    fun `an unlike reaches the snapshot even when the Like had no stored copy (ADR 0296)`() = runBlocking {
+        val dao = database.codexLikesDao()
+        withContext(oneReadAtATime) { dao.insertLike(LikedPostEntity(MAIN, "PIXIV", "copyless", 5L, "[\"sky\"]")) }
+        val watcher = Watcher(mainScope())
+        watcher.settle("liked")
+
+        withContext(oneReadAtATime) { dao.deleteLike(MAIN, "PIXIV", "copyless") }
+
+        watcher.settle("unliked")
+        watcher.stop()
+    }
+
+    @Test
     fun `nothing is read while no one collects, and a re-collection catches up on what changed meanwhile (ADR 0296)`() = runBlocking {
         val codex = codex("saved")
         repository.addItems(codex, (0 until 5).map { repositoryTestPost("p$it") })
@@ -524,7 +537,8 @@ class RoomLibrarySnapshotTest {
             LibraryPost(LocalPostPayloadCodec.decode(row.post), row.firstSavedAtEpochMs, row.lastSavedAtEpochMs)
         }
         val items = dao.itemsForCodices(ids).mapNotNull(CodexItemEntity::toDomainOrNull)
-        LibrarySnapshot(posts, items.groupBy(CodexItem::postId).mapValues { (_, held) -> held.sortedBy(CodexItem::codexId) })
+        val likes = dao.likesForProfile(scope.profileId).mapNotNull { it.toLikedPostOrNull() }.associate { it.postId to it.likedAtEpochMs }
+        LibrarySnapshot(posts, items.groupBy(CodexItem::postId).mapValues { (_, held) -> held.sortedBy(CodexItem::codexId) }, likes)
     }
 
     private suspend fun mainScope(): LibraryScope = scope(MAIN)

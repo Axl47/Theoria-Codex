@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.related.testRelatedShelf
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.FeedMarks
@@ -20,6 +21,7 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,7 +67,7 @@ class LinkedCreatorFollowsTest {
         advanceUntilIdle()
         val followed = repository.observe().first()
         assertEquals(listOf(pixiv, iwara), followed.map { it.creator })
-        assertTrue(followed.all { it.seenPostIds.isEmpty() && it.checkedAtEpochMs == null })
+        assertTrue(followed.all { it.marks == NewPostMarks() })
 
         owner.toggle(iwara, emptyList(), undo)
         runCurrent()
@@ -123,7 +125,7 @@ class LinkedCreatorFollowsTest {
     }
 
     @Test fun `the Followed sheet shows a group as one row led by its first followed member with a distinct count`() {
-        fun follow(creator: CreatorProfile, latest: List<String>) = FollowedCreator(creator, "m-${creator.followKey()}", latestPostIds = latest)
+        fun follow(creator: CreatorProfile, latest: List<String>) = FollowedCreator(creator, "m-${creator.followKey()}", NewPostMarks(latestPostIds = latest))
         val rows = followedCreatorRows(
             follows = listOf(follow(iwara, listOf("a")), follow(pixiv, listOf("a", "b")), follow(danbooru, listOf("z"))),
             aliases = listOf(listOf(pixiv, iwara)),
@@ -157,7 +159,7 @@ class LinkedCreatorScreenTest {
     }
 
     private fun single(creator: CreatorProfile) =
-        CreatorUiState(creator = creator, members = listOf(creator), queryHash = "creator", results = listOf(testPost(creator.source, "1")))
+        CreatorUiState(creator = creator, members = listOf(creator), queryHash = "creator", cards = FeedCards(listOf(testPost(creator.source, "1"))))
 
     @Test fun `the menu offers Linked profiles, Share and Copy with a profile URL`() {
         show(single(pixiv))
@@ -179,7 +181,7 @@ class LinkedCreatorScreenTest {
         val linked = mutableListOf<CreatorProfile>()
         val state = CreatorUiState(
             creator = pixiv, members = listOf(pixiv, iwara), failedMembers = setOf(iwara.followKey()),
-            queryHash = "creator-group", results = listOf(testPost(SourceKey.PIXIV, "1")),
+            queryHash = "creator-group", cards = FeedCards(listOf(testPost(SourceKey.PIXIV, "1"))),
         )
         show(state, candidates = listOf(danbooru), onLink = linked::add, onUnlink = unlinked::add)
         compose.onNodeWithContentDescription("Pixiv, Iwara could not load").assertIsDisplayed()

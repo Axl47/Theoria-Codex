@@ -250,7 +250,7 @@ class SearchCoordinatorTest {
         val queryRepository = InMemoryQueryRepository()
         val recents = InMemoryRecentsRepository()
         val statistics = InMemoryStatisticsRepository()
-        val coordinator = SearchCoordinator(
+        val coordinator = testSearchCoordinator(
             registry = FakeRegistry(listOf(pixiv, gelbooru, hitomi)),
             queryRepository = queryRepository,
             settingsRepository = InMemorySettingsRepository(),

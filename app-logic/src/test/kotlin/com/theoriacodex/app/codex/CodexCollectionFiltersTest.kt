@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.model.foldedByFile
 
 class CodexCollectionFiltersTest {
     @Test
@@ -31,6 +32,30 @@ class CodexCollectionFiltersTest {
         )
 
         assertEquals(listOf(pixivShort), visible)
+    }
+
+    @Test
+    fun `a filter shows the folded copy that passes it instead of hiding the picture (ADR 0248)`() {
+        val file = "0123456789abcdef0123456789abcdef"
+        val still = post(SourceKey.PIXIV, "still").copy(contentHash = file)
+        val moving = post(SourceKey.GELBOORU, "moving", animated = true, durationMs = 8_000L, tags = listOf("english")).copy(contentHash = file)
+        val cards = listOf(still, moving).foldedByFile()
+
+        fun shown(filters: CodexCollectionFilters) = filterCodexCollectionPosts(cards.under(filters), filters)
+
+        assertEquals(listOf(still), shown(CodexCollectionFilters()))
+        assertEquals(listOf(still), shown(CodexCollectionFilters(source = SourceKey.PIXIV)))
+        listOf(
+            CodexCollectionFilters(animatedOnly = true),
+            CodexCollectionFilters(animatedDurationRange = AnimatedDurationRange(minBucket = 1, maxBucket = 2)),
+            CodexCollectionFilters(source = SourceKey.GELBOORU),
+            CodexCollectionFilters(language = CodexLanguageFilter.ENGLISH),
+        ).forEach { filters -> assertEquals(listOf(moving), shown(filters)) }
+        assertEquals(emptyList<Post>(), shown(CodexCollectionFilters(animatedOnly = true, source = SourceKey.PIXIV)))
+
+        val long = moving.copy(id = PostId(SourceKey.GELBOORU, "long"), durationMs = 90_000L)
+        val range = CodexCollectionFilters(animatedDurationRange = AnimatedDurationRange(minBucket = 1, maxBucket = 2))
+        assertEquals(listOf(moving), listOf(long, moving).foldedByFile().under(range))
     }
 
     @Test

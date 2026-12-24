@@ -63,6 +63,7 @@ import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.data.storage.ApplicationDataState
 import com.theoriacodex.data.storage.QueryStorageCodec
 import com.theoriacodex.data.storage.QueryStorageRecord
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
@@ -386,7 +387,7 @@ class FeedColdStartBenchmarkTest {
                 else -> null
             }
             SearchUiState(
-                content = SearchContentUiState(results = posts, hasExecutedSearch = true, canLoadMore = beyondCache && !refreshing),
+                content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, canLoadMore = beyondCache && !refreshing),
                 execution = SearchExecutionUiState(request = request),
                 restoration = SearchRestorationUiState.Restored(scrollState = pending, scrollRequestId = 1),
             )
