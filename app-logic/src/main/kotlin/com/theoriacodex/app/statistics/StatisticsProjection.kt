@@ -20,6 +20,7 @@ import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.ScopedUsageDurationDelta
 import com.theoriacodex.data.repository.YearlyStatistics
 import com.theoriacodex.data.repository.computeCoverage
+import com.theoriacodex.data.repository.saturatingAdd
 import com.theoriacodex.data.repository.retainedHistory
 import com.theoriacodex.data.repository.yearHistory
 import com.theoriacodex.data.repository.withDailyUsage
@@ -129,22 +130,19 @@ data class YearlyStatisticsSummary(val codices: List<CodexStatisticsSummary>)
 object StatisticsProjection {
     fun build(
         lifetime: LifetimeStatistics,
-        liveUsage: UsageDurationDelta = UsageDurationDelta(),
-        codices: List<Codex> = emptyList(),
-        postsByCodex: Map<String, List<Post>> = emptyMap(),
-        savedContent: SavedContentStatistics = prepareContent(codices, postsByCodex),
+        savedContent: SavedContentStatistics = SavedContentStatistics(),
         profileId: String = DEFAULT_MAIN_PROFILE_ID,
     ): StatisticsSummary = StatisticsSummary(
         profileId = profileId,
-        history = dailyRows(lifetime.history.withDailyUsage(liveUsage.dailyUsage).retainedHistory(LocalDate.now())),
+        history = dailyRows(lifetime.history.retainedHistory(LocalDate.now())),
         codices = codexStatistics(lifetime, savedContent.codices),
         appOpenCount = lifetime.appOpenCount,
-        totalForegroundMs = lifetime.totalForegroundMs.saturatingAdd(liveUsage.totalMs),
-        browsingMs = lifetime.browsingMs.saturatingAdd(liveUsage.browsingMs),
-        watchingMs = lifetime.watchingMs.saturatingAdd(liveUsage.watchingMs),
-        codexMs = lifetime.codexMs.saturatingAdd(liveUsage.codexMs),
-        readingMs = lifetime.readingMs.saturatingAdd(liveUsage.readingMs),
-        animeMs = lifetime.animeMs.saturatingAdd(liveUsage.animeMs),
+        totalForegroundMs = lifetime.totalForegroundMs,
+        browsingMs = lifetime.browsingMs,
+        watchingMs = lifetime.watchingMs,
+        codexMs = lifetime.codexMs,
+        readingMs = lifetime.readingMs,
+        animeMs = lifetime.animeMs,
         watchedPostCount = lifetime.watchedPostCount,
         watchedSources = sourceRows(lifetime.watchedBySource, lifetime.watchedPostCount),
         savedPostCount = savedContent.postCount,
@@ -159,9 +157,6 @@ object StatisticsProjection {
 
     fun buildYear(yearly: YearlyStatistics, codices: List<Codex> = emptyList()): YearlyStatisticsSummary =
         YearlyStatisticsSummary(yearCodexStatistics(yearly.statistics, codices))
-
-    fun prepareContent(codices: List<Codex>, postsByCodex: Map<String, List<Post>>): SavedContentStatistics =
-        prepareContent(codices, codices.flatMap { postsByCodex[it.codexId].orEmpty() })
 
     fun prepareContent(codices: List<Codex>, posts: List<Post>): SavedContentStatistics {
         val savedPosts = posts.distinctBy(Post::id)
@@ -243,11 +238,6 @@ fun YearlyStatistics.withLiveUsage(usage: ScopedUsageDurationDelta): YearlyStati
         animeMs = statistics.animeMs.saturatingAdd(live.usageSum { it.animeMs }),
     )
     return copy(statistics = merged, coverage = computeCoverage(merged))
-}
-
-private fun Long.saturatingAdd(delta: Long): Long {
-    val normalizedDelta = delta.coerceAtLeast(0L)
-    return if (this > Long.MAX_VALUE - normalizedDelta) Long.MAX_VALUE else this + normalizedDelta
 }
 
 private fun List<DailyUsageDuration>.usageSum(counter: (UsageDurationDelta) -> Long): Long =

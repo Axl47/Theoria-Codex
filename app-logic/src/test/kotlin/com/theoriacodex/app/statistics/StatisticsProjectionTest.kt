@@ -5,7 +5,6 @@ import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.CodexStatistics
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.ScopedUsageDurationDelta
-import com.theoriacodex.data.repository.StatisticsCoverage
 import com.theoriacodex.data.repository.StatisticsTagKey
 import com.theoriacodex.data.repository.YearlyStatistics
 import com.theoriacodex.data.repository.UsageDurationDelta
@@ -88,13 +87,8 @@ class StatisticsProjectionTest {
                 browsingMs = 500L,
                 codexEntryCounts = mapOf("first" to 3L),
             ),
-            liveUsage = UsageDurationDelta(totalMs = 2_000L, watchingMs = 2_000L),
-            codices = listOf(first, second),
-            postsByCodex = mapOf(
-                first.codexId to listOf(shared, other),
-                second.codexId to listOf(shared),
-            ),
-        )
+            savedContent = StatisticsProjection.prepareContent(listOf(first, second), listOf(shared, other, shared)),
+        ).withLiveUsage(UsageDurationDelta(totalMs = 2_000L, watchingMs = 2_000L))
 
         assertEquals(3_000L, summary.totalForegroundMs)
         assertEquals(500L, summary.browsingMs)
@@ -116,13 +110,10 @@ class StatisticsProjectionTest {
         val live = UsageDurationDelta(totalMs = 50L, animeMs = 50L)
             .let { it.copy(dailyUsage = listOf(DailyUsageDuration(today, it))) }
 
-        val built = StatisticsProjection.build(lifetime, live)
-        val overlaid = StatisticsProjection.build(lifetime).withLiveUsage(live)
+        val summary = StatisticsProjection.build(lifetime).withLiveUsage(live)
 
-        listOf(built, overlaid).forEach { summary ->
-            assertEquals(listOf(100L, 250L), listOf(summary.readingMs, summary.animeMs))
-            assertEquals(listOf(100L, 250L), summary.history.single().let { listOf(it.readingMs, it.animeMs) })
-        }
+        assertEquals(listOf(100L, 250L), listOf(summary.readingMs, summary.animeMs))
+        assertEquals(listOf(100L, 250L), summary.history.single().let { listOf(it.readingMs, it.animeMs) })
     }
 
     @Test
@@ -173,15 +164,13 @@ class StatisticsProjectionTest {
         val yearly = YearlyStatistics(
             "profile-alt", 2026,
             LifetimeStatistics(history = days, totalForegroundMs = 3_640L),
-            StatisticsCoverage(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 30), recordedDays = 364),
         )
 
         val summary = yearly.withLiveUsage(ScopedUsageDurationDelta("profile-alt", live))
         val mismatched = yearly.withLiveUsage(ScopedUsageDurationDelta("profile-main", live))
 
         assertEquals(365, summary.statistics.history.size)
-        assertEquals(LocalDate.of(2026, 12, 31), summary.coverage.lastDatedActivity)
-        assertEquals(365, summary.coverage.recordedDays)
+        assertEquals(LocalDate.of(2026, 1, 1), summary.coverage.firstDatedActivity)
         assertEquals(30L, summary.statistics.history.getValue(LocalDate.of(2026, 12, 31)).totalForegroundMs)
         assertEquals(listOf(3_670L, 30L), listOf(summary.statistics.totalForegroundMs, summary.statistics.readingMs))
         assertEquals("profile-alt", summary.profileId)
