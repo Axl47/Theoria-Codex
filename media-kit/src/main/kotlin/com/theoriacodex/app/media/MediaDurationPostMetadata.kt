@@ -49,7 +49,7 @@ internal fun mediaDurationPostSnapshot(
 data class DurationFilterMetadata(
     val knownDurationMsByPostId: Map<PostId, Long>,
     val stateByPostId: Map<PostId, MediaDurationState>,
-    val readiness: DurationFilterReadiness = DurationFilterReadiness(0, 0),
+    val readiness: DurationFilterReadiness = DurationFilterReadiness(0),
     val isPrepared: Boolean = true,
     val presentedPosts: List<Post>? = null,
     val revealFrontier: Int = Int.MAX_VALUE,
@@ -73,7 +73,7 @@ data class DurationFilterMetadata(
         private val UNSCOPED_DURATIONS = Any()
         val EMPTY = DurationFilterMetadata(emptyMap(), emptyMap())
         val RESOLVING = DurationFilterMetadata(
-            emptyMap(), emptyMap(), DurationFilterReadiness(1, 1), isPrepared = false,
+            emptyMap(), emptyMap(), DurationFilterReadiness(1), isPrepared = false,
             presentedPosts = emptyList(), revealFrontier = 0,
         )
     }

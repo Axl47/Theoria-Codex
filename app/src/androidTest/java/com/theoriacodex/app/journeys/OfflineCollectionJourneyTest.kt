@@ -128,11 +128,6 @@ class OfflineCollectionJourneyTest : AppJourneyFixture() {
         assertTrue(media.delete())
         val collection = io { container.content.ensureCodex(profileScopedCodexId("profile-main", "saves"), "Saves") }
         fun save(post: Post) = io { container.workflows.codexTransfer.save(collection.codexId, listOf(post), cacheFullImage = true) }
-        fun openTransfers() {
-            library(LibrarySection.Codices)
-            activate(compose.onNodeWithContentDescription("Library actions"))
-            activate(compose.onNodeWithText("Transfers"))
-        }
         launch()
         save(failing)
         openTransfers()
@@ -150,6 +145,32 @@ class OfflineCollectionJourneyTest : AppJourneyFixture() {
         waitFor("Transfers shows both saves and no Retry") {
             compose.onNodeWithText("2 posts offline").isDisplayed() && retry.isNotDisplayed()
         }
+    }
+
+    @Test
+    fun aPostAddedToACodexWhosePostsAllFailedIsKeptOffline() {
+        val (failing, later) = posts.getValue(SourceKey.PIXIV).takeLast(2)
+        assertTrue(File(requireNotNull(failing.full?.localPath)).delete())
+        val collection = io { container.content.ensureCodex(profileScopedCodexId("profile-main", "kept"), "Kept Codex") }
+        fun save(post: Post) = io { container.workflows.codexTransfer.save(collection.codexId, listOf(post), cacheFullImage = false) }
+        save(failing)
+        launch()
+        library(LibrarySection.Codices)
+        longPress(compose.onNodeWithText("Kept Codex"))
+        activate(compose.onNodeWithText("Make available offline"))
+        openTransfers()
+        val retry = compose.onNodeWithText("Retry")
+        waitFor("Transfers offers Retry for the failed Codex") { retry.isDisplayed() }
+        compose.onNodeWithText("0 posts offline").assertIsDisplayed()
+        save(later)
+        waitFor("Transfers shows the added post") { compose.onNodeWithText("1 post offline").isDisplayed() }
+        retry.assertIsDisplayed()
+    }
+
+    private fun openTransfers() {
+        library(LibrarySection.Codices)
+        activate(compose.onNodeWithContentDescription("Library actions"))
+        activate(compose.onNodeWithText("Transfers"))
     }
 
     override fun customizePost(index: Int, post: Post): Post {

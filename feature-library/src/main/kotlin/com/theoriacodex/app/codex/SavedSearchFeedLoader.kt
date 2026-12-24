@@ -1,15 +1,16 @@
 package com.theoriacodex.app.codex
 
-import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.search.SearchContinuation
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.SearchExecutionResult
 import com.theoriacodex.app.search.SearchPageResult
 import com.theoriacodex.app.search.SearchSources
 import com.theoriacodex.app.search.state.SearchSourceScope
+import com.theoriacodex.app.source.displayName
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.SourceRuntimeSettings
+import com.theoriacodex.data.repository.newestFirst
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.Post

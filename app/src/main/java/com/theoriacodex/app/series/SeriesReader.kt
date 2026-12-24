@@ -32,6 +32,7 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.missingChapters
+import com.theoriacodex.domain.series.numberedByVolume
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.seriesReadingMode
 import com.theoriacodex.domain.series.title
@@ -230,8 +231,9 @@ private fun viewerChapters(source: SourceKey, chapters: List<StoredSeriesEntry>,
     val numbers = listed.mapNotNull { it.entry.number }
     var previous: Float? = null
     return chapters.map { chapter ->
-        val missing = missingChapters(previous, chapter.entry.number, numbers)
-        previous = chapter.entry.number?.takeIf { it.isFinite() && it >= 0f } ?: previous
+        val number = chapter.entry.number.takeUnless { chapter.entry.numberedByVolume }
+        val missing = missingChapters(previous, number, numbers)
+        previous = if (chapter.entry.numberedByVolume) null else number?.takeIf { it.isFinite() && it >= 0f } ?: previous
         PostId(source, chapter.entry.address) to ViewerChapter(chapter.entry.title, missing)
     }.toMap()
 }

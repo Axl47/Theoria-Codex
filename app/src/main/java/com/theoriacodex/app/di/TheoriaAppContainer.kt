@@ -546,7 +546,6 @@ internal class DefaultTheoriaAppContainer(
         ),
         downloadManager = ApkDownloadManager(
             context = appContext,
-            legacyFileName = BuildConfig.UPDATE_ASSET_NAME,
         ),
         validator = ApkUpdateValidator(appContext),
         stateStore = updateStateStore,
