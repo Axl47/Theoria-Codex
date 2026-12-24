@@ -91,8 +91,8 @@ class Rule34PahealSourceAdapter(
             counts.entries
                 .sortedByDescending { it.value }
                 .take(limit)
-                .map { (tag, count) ->
-                    TagSuggestion(text = tag, type = "trending", count = count)
+                .map { (tag, _) ->
+                    TagSuggestion(text = tag, type = "trending", count = null)
                 }
         }.getOrDefault(emptyList())
     }

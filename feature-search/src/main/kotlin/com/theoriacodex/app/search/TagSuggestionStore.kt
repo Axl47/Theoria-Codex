@@ -335,6 +335,7 @@ class FileBackedTagSuggestionStore(
             snapshot.sources.orEmpty().forEach { (sourceName, entries) ->
                 val source = SourceKey.parse(sourceName) ?: return@forEach
                 val parsed = entries.orEmpty().filterNotNull().mapNotNull(CachedSuggestion::fromStoreEntry)
+                    .map { if (source in SOURCES_WITHOUT_COUNTS) it.copy(count = null) else it }
                     .take(maxEntriesPerSource)
                 val current = inMemory[source].orEmpty()
                 replaceSourceLocked(
@@ -717,6 +718,7 @@ private fun maxCount(first: Int?, second: Int?): Int? {
     }
 }
 
+private val SOURCES_WITHOUT_COUNTS = setOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL)
 private const val DEFAULT_MAX_ENTRIES_PER_SOURCE = 25_000
 private const val DEFAULT_MAX_TOTAL_UTF8_BYTES = 4 * 1024 * 1024
 private const val SNAPSHOT_ESTIMATED_OVERHEAD_BYTES = 256

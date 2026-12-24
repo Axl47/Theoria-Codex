@@ -414,7 +414,7 @@ class IwaraSourceAdapterTest {
     }
 
     @Test
-    fun `trending tags aggregates recent feed tag frequencies`() = runTest {
+    fun `trending tags are ordered by one page of posts and carry no post count (ADR 0141)`() = runTest {
         val httpClient = FakeHttpClient().apply {
             nextGetResponse = SourceHttpResponse(
                 statusCode = 200,
@@ -447,7 +447,7 @@ class IwaraSourceAdapterTest {
         val tags = adapter.trendingTags(limit = 2)
 
         assertEquals(listOf("wuthering_waves", "koikatsu"), tags.map { it.text })
-        assertEquals(listOf(2, 1), tags.map { it.count })
+        assertEquals(listOf(null, null), tags.map { it.count })
     }
 
     @Test

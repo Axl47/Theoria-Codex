@@ -24,7 +24,6 @@
 0137-search-composer-sheet-and-bar-gestures.md
 0138-search-composer-tag-editing.md
 0140-search-results-notices-and-recovery.md
-0141-tag-suggestion-store.md
 0142-codex-collection-source-reads.md
 0143-codex-detail-filtering-and-selection.md
 0144-codex-library-commands.md
