@@ -78,7 +78,7 @@ class EpisodeSubtitlesJourneyTest : SeriesJourneyFixture() {
         mediaAction("Hide controls")
         val resting = settledSubtitles()
         val room = resting.videoBottom - resting.dialogue.last
-        assertTrue("$screen: $resting", room >= resting.videoHeight / 11)
+        assertTrue("$screen: $resting", room in resting.videoHeight / 25..resting.videoHeight / 18)
         assertTrue("$screen: $resting", resting.dialogue.last <= resting.gestureBarTop)
 
         showControls()

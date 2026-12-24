@@ -25,7 +25,7 @@ class ViewerSubtitleOverlayTest {
     @Test fun `dialogue rests the same distance above the bottom whatever its file format (ADR 0181)`() {
         val rests = listOf(vtt("Hello"), srt("Hello"), ssa("Hello"), ssa("{\\an1}Hello"), srt("{\\an2}Hello")).map { HEIGHT - inkOf(it).last }
 
-        rests.forEach { rest -> assertTrue("rests at $rests", rest in HEIGHT / 10..HEIGHT / 8) }
+        rests.forEach { rest -> assertTrue("rests at $rests", rest in HEIGHT * 4 / 100..HEIGHT * 65 / 1000) }
         assertTrue("rests at $rests", rests.max() - rests.min() <= 1)
     }
 

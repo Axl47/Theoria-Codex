@@ -27,7 +27,7 @@
 
 ### Changed
 
-- Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
+- Subtitles in episodes keep a small gap above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
 - Filters lists the lanes you snoozed today, dimmed, after the rest of your For You mix. Tap one to wake it before tomorrow.
 - Re-test in Settings › Sites now asks a site that said "too many requests" once more, and unblocks it if the limit is over, instead of making you wait out the time.
 

@@ -213,10 +213,7 @@ private fun ViewerChromeInsets(
     val bottomRowHeight = if (watching) VIEWER_EPISODE_CONTROLS_HEIGHT else VIEWER_POST_STRIP_HEIGHT
     CompositionLocalProvider(
         LocalViewerTimelineInset provides timelineInset,
-        LocalViewerSubtitleBottomLift provides maxOf(
-            viewerFooterHeight(selection, visible, bottomRowHeight, timelineInset),
-            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-        ),
+        LocalViewerSubtitleBottomLift provides viewerFooterHeight(selection, visible, bottomRowHeight, timelineInset),
         content = content,
     )
 }
