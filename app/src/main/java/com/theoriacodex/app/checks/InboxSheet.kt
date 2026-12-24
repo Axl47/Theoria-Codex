@@ -1,8 +1,7 @@
 package com.theoriacodex.app.checks
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.TheoriaShell
 import com.theoriacodex.app.ui.openFromInbox
 import com.theoriacodex.data.checks.CheckUnitKind
@@ -105,7 +103,7 @@ private fun InboxList(rows: List<InboxRow>, onOpen: (CheckedUnit) -> Unit, onRes
 }
 
 private suspend fun TheoriaShell.destinationOf(unit: CheckedUnit, units: LiveUnits?): (() -> Unit)? = when (unit.kind) {
-    CheckUnitKind.SERIES -> units?.series?.get(unit.id)?.let { { navController.navigate(AppRoute.series(it.id)) } }
+    CheckUnitKind.SERIES -> units?.series?.get(unit.id)?.let { { backStack.push(AppScreen.Series(it.id)) } }
     CheckUnitKind.CREATOR -> container.data.settingsRepository.observeSettings().first().followedCreators
         .firstOrNull { it.membershipId == unit.members.first().key }?.let { { launchOpenCreator(it.creator) } }
     CheckUnitKind.SEARCH -> container.data.savedSearches.observeSavedSearches().first()

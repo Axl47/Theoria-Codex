@@ -1,5 +1,9 @@
 package com.theoriacodex.app.series
 
+import androidx.compose.animation.SharedTransitionLayout
+import com.theoriacodex.app.ui.TheoriaScreenHost
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -14,10 +18,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.waitFor
 import com.theoriacodex.app.waitForValue
@@ -126,22 +126,21 @@ class MissingExtensionsBackDeviceTest {
 
     @Test
     fun aBackGestureFromASeriesOpenedThroughSwitchSourceReturnsToExtensionsWithTheSheetClosed() {
-        lateinit var nav: NavHostController
+        val screens = AppBackStack()
         val missing = MissingSeriesViewModel(Followed, { listOf(Loaded) }, flowOf(Unit))
         val extensions = ExtensionsViewModel(NoExtensions, NoRepos)
         compose.setContent {
-            nav = rememberNavController()
             MaterialTheme {
-                NavHost(nav, startDestination = EXTENSIONS) {
-                    composable(EXTENSIONS) {
+                SharedTransitionLayout {
+                    TheoriaScreenHost(screens, this) { entry ->
+                        if (entry.screen != AppScreen.Home) return@TheoriaScreenHost Text(SERIES_PAGE)
                         val actions = MissingExtensionsActions(
                             missing = { missing },
                             switchSource = { id -> SwitchSourceViewModel(id, { listOf(Loaded) }, store = {}, choices = NoSkips) { _, _ -> false } },
-                            onOpenSeries = { nav.navigate(SERIES) },
+                            onOpenSeries = { screens.push(AppScreen.CreatorProfile) },
                         )
                         ExtensionsScreen(extensions, onBack = {}, missing = actions)
                     }
-                    composable(SERIES) { Text(SERIES_PAGE) }
                 }
             }
         }
@@ -164,17 +163,15 @@ class MissingExtensionsBackDeviceTest {
         compose.runOnUiThread { back.dispatchOnBackProgressed(BackEventCompat(0f, 0f, GESTURE_PROGRESS, BackEventCompat.EDGE_LEFT)) }
         compose.waitForIdle()
         compose.runOnUiThread { back.onBackPressed() }
-        compose.waitForValue("Back returns to Extensions", EXTENSIONS) { nav.currentDestination?.route }
+        compose.waitForValue("Back returns to Extensions", AppScreen.Home) { screens.current.screen }
         compose.waitForIdle()
 
-        assertEquals(EXTENSIONS, nav.currentDestination?.route)
+        assertEquals(AppScreen.Home, screens.current.screen)
         compose.onAllNodesWithText(MISSING).assertCountEquals(1)
         compose.onAllNodesWithContentDescription("Close").assertCountEquals(0)
     }
 }
 
-private const val EXTENSIONS = "extensions"
-private const val SERIES = "series"
 private const val SERIES_PAGE = "Series page"
 private const val MISSING = "Missing extensions"
 private const val TITLE = "Kaiju"

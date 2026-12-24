@@ -105,6 +105,7 @@ private suspend fun verifyData(directory: File, phase: String) {
             tags.close()
         }
     } else {
+        verifySavedScreens()
         verifyUpdateState(updateFile, legacyUpdateFile)
         verifyBackups(File(directory, "backup"), videoPostFixture())
         verifyQueryStore(directory)

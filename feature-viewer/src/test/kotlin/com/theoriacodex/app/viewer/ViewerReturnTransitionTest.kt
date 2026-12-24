@@ -1,5 +1,14 @@
 package com.theoriacodex.app.viewer
 
+import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import androidx.navigation3.runtime.NavEntry
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.runtime.mutableStateOf
 import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
@@ -13,10 +22,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -310,20 +315,14 @@ class ViewerReturnTransitionTest {
 
     @Test fun `navigation expands from the card and retains media until return completes`() {
         val returning = ViewerReturnTransition()
-        lateinit var navigation: NavHostController
+        val navigation = mutableStateListOf(FEED)
         var progress = 0f
         compose.setContent {
-            navigation = rememberNavController()
             CompositionLocalProvider(LocalViewerReturnTransition provides returning) {
-                NavHost(navigation, startDestination = "feed", enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None }) {
-                    composable("feed") { Box(Modifier.fillMaxSize().testTag("source feed")) }
-                    composable("viewer") {
-                        ViewerReturnLifetime(this) { true }
-                        val value = rememberViewerReturnProgress().value
-                        SideEffect { progress = value }
-                        Box(Modifier.fillMaxSize().testTag("returning media"))
-                    }
+                ScreenHost(navigation, { Box(Modifier.fillMaxSize().testTag("source feed")) }) {
+                    val value = rememberViewerReturnProgress().value
+                    SideEffect { progress = value }
+                    Box(Modifier.fillMaxSize().testTag("returning media"))
                 }
             }
         }
@@ -332,8 +331,9 @@ class ViewerReturnTransitionTest {
         val origin = Rect(20f, 200f, 220f, 500f)
         compose.runOnIdle {
             returning.openedFrom("feed", origin, post = postId)
-            navigation.navigate("viewer")
+            navigation += VIEWER
         }
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(96)
         compose.onNodeWithTag("source feed").assertExists()
         compose.onNodeWithTag("returning media").assertExists()
@@ -355,8 +355,9 @@ class ViewerReturnTransitionTest {
             returning.begin(postId)
             returning.recordBounds("feed", postId, Rect(0f, 200f, 200f, 500f))
             returning.positioned("feed", postId)
-            navigation.popBackStack()
+            navigation -= VIEWER
         }
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(160)
         compose.onNodeWithTag("returning media").assertExists()
         compose.runOnIdle { assertTrue("Return should be in motion: $progress", progress > 0f && progress < 1f) }
@@ -389,28 +390,21 @@ class ViewerReturnTransitionTest {
 
     @Test fun `a Viewer opened without a card leaves in one frame when it closes (ADR 0220)`() {
         val returning = ViewerReturnTransition()
-        lateinit var navigation: NavHostController
+        val navigation = mutableStateListOf(FEED)
         compose.setContent {
-            navigation = rememberNavController()
             CompositionLocalProvider(LocalViewerReturnTransition provides returning) {
-                NavHost(navigation, startDestination = "series", enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None }) {
-                    composable("series") { Box(Modifier.fillMaxSize()) }
-                    composable("viewer") {
-                        ViewerReturnLifetime(this) { true }
-                        Box(Modifier.fillMaxSize().testTag("viewer"))
-                    }
-                }
+                ScreenHost(navigation, { Box(Modifier.fillMaxSize()) }) { Box(Modifier.fillMaxSize().testTag("viewer")) }
             }
         }
-        compose.runOnIdle { navigation.navigate("viewer") }
+        compose.runOnIdle { navigation += VIEWER }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.runOnIdle {
             returning.begin(postId)
             assertNull(returning.request)
-            navigation.popBackStack()
+            navigation -= VIEWER
         }
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("viewer").assertDoesNotExist()
     }
@@ -509,4 +503,19 @@ class ViewerReturnTransitionTest {
         pageUrl = null, width = 800, height = 1000, canonicalTags = emptyList(), rawTags = emptyList(),
         authorName = null, createdAtEpochMs = null,
     )
+}
+
+private const val FEED = "feed"
+private const val VIEWER = "viewer"
+
+@Composable
+private fun ScreenHost(screens: SnapshotStateList<String>, feed: @Composable () -> Unit, viewer: @Composable () -> Unit) {
+    val still: AnimatedContentTransitionScope<*>.() -> ContentTransform = { EnterTransition.None togetherWith ExitTransition.None }
+    NavDisplay(screens, onBack = { screens.removeAt(screens.lastIndex) }, transitionSpec = still, popTransitionSpec = still) { screen ->
+        NavEntry(screen) {
+            if (screen == FEED) return@NavEntry feed()
+            ViewerReturnLifetime(LocalNavAnimatedContentScope.current) { true }
+            viewer()
+        }
+    }
 }

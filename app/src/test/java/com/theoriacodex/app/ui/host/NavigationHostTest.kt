@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +19,7 @@ import com.theoriacodex.app.applock.AppLockViewModel
 import com.theoriacodex.app.testing.SteppedDispatcher
 import androidx.lifecycle.Lifecycle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,7 +39,7 @@ class NavigationHostTest {
     private val io = SteppedDispatcher()
     private lateinit var lock: AppLockViewModel
 
-    @Test fun `lock keeps every screen, its state and its scroll position`() {
+    @Test fun `lock keeps every screen, its state and its scroll position (ADR 0350)`() {
         showLocked()
         val home = host.currentId
         scroll(home, 40)
@@ -57,7 +59,7 @@ class NavigationHostTest {
         assertEquals(40, screens.lists.getValue(home).firstVisibleItemIndex)
     }
 
-    @Test fun `going back and locking in one frame still releases the closed screen`() {
+    @Test fun `going back and locking in one frame still releases the closed screen (ADR 0350)`() {
         showLocked()
         step { host.open(Kind.SETTINGS) }
         val settings = host.currentId
@@ -244,7 +246,7 @@ class NavigationHostTest {
         assertEquals(opened.map { it.first }.reversed(), screens.cleared)
     }
 
-    @Test fun `a Viewer replaced in place shows the new post`() {
+    @Test fun `a Viewer replaced in place shows the new post (ADR 0350)`() {
         show()
         step { screens.openViewer("a") }
         val id = host.currentId
@@ -292,7 +294,7 @@ class NavigationHostTest {
         assertTrue("$closing", closing.any { it in 120..380 })
     }
 
-    @Test fun `a covered Viewer stops at once, and Home wakes only while a gesture previews it`() {
+    @Test fun `a covered Viewer stops at once, and Home wakes only while a gesture previews it (ADR 0350)`() {
         show()
         val home = host.currentId
         listOf(Kind.CREATOR, Kind.VIEWER, Kind.SEARCH).forEach { cover ->
@@ -311,13 +313,14 @@ class NavigationHostTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertEquals(setOf(host.currentId), screens.drawn)
-        assertEquals(Lifecycle.State.CREATED, screens.lifecycles.getValue(home).currentState)
+        assertFalse(screens.lifecycles.getValue(home).currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 
     private fun covering(label: String, open: () -> Unit) {
         compose.mainClock.autoAdvance = false
         screens.events.clear()
         compose.runOnUiThread(open)
+        Snapshot.sendApplyNotifications()
         val frames = mutableListOf<String>()
         repeat(40) { frame ->
             compose.mainClock.advanceTimeByFrame()

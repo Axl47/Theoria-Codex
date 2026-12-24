@@ -7,8 +7,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -16,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -31,15 +28,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -86,40 +78,6 @@ private class ViewerReturnOriginOwner(
     }
 
     override fun onCleared() = transition.release(entryId)
-}
-
-@Composable
-fun ViewerCoveredLifecycle(covered: Boolean, content: @Composable () -> Unit) {
-    val host = LocalLifecycleOwner.current
-    val owner = remember(host) { CoveredLifecycleOwner(host) }
-    DisposableEffect(owner) {
-        host.lifecycle.addObserver(owner.follow)
-        onDispose { host.lifecycle.removeObserver(owner.follow) }
-    }
-    SideEffect { owner.covered = covered }
-    CompositionLocalProvider(LocalLifecycleOwner provides owner, content = content)
-}
-
-private class CoveredLifecycleOwner(private val host: LifecycleOwner) : LifecycleOwner {
-    private val registry = LifecycleRegistry(this)
-    override val lifecycle: Lifecycle get() = registry
-    val follow = LifecycleEventObserver { _, _ -> sync() }
-
-    var covered = false
-        set(value) {
-            field = value
-            sync()
-        }
-
-    init {
-        sync()
-    }
-
-    private fun sync() {
-        val hostState = host.lifecycle.currentState
-        if (hostState == Lifecycle.State.INITIALIZED || registry.currentState == Lifecycle.State.DESTROYED) return
-        registry.currentState = if (covered && hostState != Lifecycle.State.DESTROYED) minOf(hostState, Lifecycle.State.CREATED) else hostState
-    }
 }
 
 private const val DISMISS_DRAG_RANGE_FRACTION = 0.5f

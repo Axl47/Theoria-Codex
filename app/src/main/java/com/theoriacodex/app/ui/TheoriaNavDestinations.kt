@@ -1,13 +1,10 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.series.ExtensionsDestination
 import com.theoriacodex.app.series.SeriesViewerChoices
-import com.theoriacodex.app.series.extensionsArguments
-import com.theoriacodex.app.series.seriesArguments
-import com.theoriacodex.app.series.seriesSourceResultsArguments
-import com.theoriacodex.app.series.sharedExtensionsArguments
-import com.theoriacodex.app.series.sharedSeriesArguments
 import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
@@ -17,7 +14,7 @@ import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -32,13 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.ui.routes.BrowsingDestinationState
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
-import androidx.navigation.NavGraphBuilder
-import androidx.navigation.NavType
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.navArgument
 import com.theoriacodex.app.BuildConfig
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.CodexLoadState
@@ -96,58 +88,55 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-internal fun NavGraphBuilder.theoriaDestinations(
+@Composable
+internal fun TheoriaScreen(
     shell: TheoriaShell,
+    entry: BackStackEntry,
     sharedScope: SharedTransitionScope,
     homeChrome: @Composable (@Composable (Modifier) -> Unit) -> Unit,
-) {
-    opaqueScreen(AppRoute.Home, reachesBottomEdge = true) {
-        val codexMorph = remember { CodexMorphScope(sharedScope, this) }
+) = when (val screen = entry.screen) {
+    AppScreen.Home -> {
+        val codexMorph = rememberCodexMorph(sharedScope)
         homeChrome { modifier ->
             Box(modifier) {
                 CompositionLocalProvider(LocalCodexMorph provides codexMorph) { HomePager(shell) }
             }
         }
     }
-    codexScreen(shell.navController, sharedScope) { entry, codexId -> CodexDetailEntry(shell, entry, codexId) }
-    opaqueScreen(AppRoute.LibrarySearch, listOf(navArgument("profileId") { type = NavType.StringType })) { entry ->
-        LibrarySearchDestination(shell, entry)
-    }
-    opaqueScreen(AppRoute.BranchSearch) { entry ->
-        val initial = remember(entry) { entry.branchSearchAction() }
-        SearchDestination(shell, shell.routes.searchFor(entry), initial)
-    }
-    opaqueScreen(AppRoute.CreatorProfile) { entry -> CreatorDestination(shell, shell.routes.searchFor(entry)) }
-    viewerScreen(shell.navController) { entry -> ViewerDestination(shell, entry) }
-    opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
-    opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
-    opaqueScreen(AppRoute.SeriesSourceResults, seriesSourceResultsArguments) { entry -> SeriesSourceResultsDestination(shell, entry) }
-    opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
-    opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
-    opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
-    opaqueScreen(AppRoute.Triage, triageArguments) { entry -> TriageDestination(shell, entry.triageRequest(), shell.routes.searchFor(entry)) }
+    is AppScreen.CodexDetail -> CodexDetailEntry(shell, entry, screen.codexId)
+    is AppScreen.LibrarySearch -> LibrarySearchDestination(shell, entry, screen.profileId)
+    is AppScreen.BranchSearch -> SearchDestination(shell, shell.routes.searchFor(entry), remember(screen) { screen.openingAction() })
+    AppScreen.CreatorProfile -> CreatorDestination(shell, shell.routes.searchFor(entry))
+    AppScreen.Viewer -> ViewerDestination(shell, entry)
+    AppScreen.Settings -> SettingsScreenDestination(shell)
+    is AppScreen.Series -> SeriesPageDestination(shell, entry, screen)
+    is AppScreen.SeriesSourceResults -> SeriesSourceResultsDestination(shell, entry, screen)
+    is AppScreen.Extensions -> ExtensionsDestination(shell, screen)
+    is AppScreen.Triage -> TriageDestination(shell, screen.request, shell.routes.searchFor(entry))
 }
 
 @Composable
-private fun BoxScope.CodexDetailEntry(shell: TheoriaShell, entry: NavBackStackEntry, codexId: String) {
+private fun CodexDetailEntry(shell: TheoriaShell, entry: BackStackEntry, codexId: String) {
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, activeProfileId)
     RecordCodexEntryEffect(entry, statisticsProfileId, codexId, shell.data.statisticsRepository, shell.data.codexRepository)
     if (codexId == SAVED_CODEX_ID) {
-        SavedCodexRoute(
-            data = shell.data,
-            sources = shell.sources,
-            features = shell.features,
-            restoreRegistry = shell.feedFabRestoreRegistry,
-            header = { SavedBackHeader { shell.navController.popBackStack() } },
-            onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-            onOpenViewer = shell::openCodexViewer,
-            onOpenCodexActions = shell.overlays::openCollectionActions,
-            onMoreLike = shell::moreLikeCodex,
-            resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
-            onGoToSearch = { shell.showSearch() },
-        )
-        CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
+        Box(Modifier.fillMaxSize()) {
+            SavedCodexRoute(
+                data = shell.data,
+                sources = shell.sources,
+                features = shell.features,
+                restoreRegistry = shell.feedFabRestoreRegistry,
+                header = { SavedBackHeader { shell.backStack.pop() } },
+                onOpenCodex = { shell.backStack.push(AppScreen.CodexDetail(it)) },
+                onOpenViewer = shell::openCodexViewer,
+                onOpenCodexActions = shell.overlays::openCollectionActions,
+                onMoreLike = shell::moreLikeCodex,
+                resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
+                onGoToSearch = { shell.showSearch() },
+            )
+            CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
+        }
     } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
         SmartCodexDestination(shell, entry, codexId)
     } else {
@@ -203,7 +192,7 @@ private fun CodexDetailContent(
     val commands = shell.owners.codexCommands
     val virtualUi = virtualCodexUi(
         state, fabRestoreState, { shell.feedFabRestoreRegistry.update(fabContext, it) },
-        { shell.navController.popBackStack() }, { shell.overlays.showFollowedCreators = true },
+        { shell.backStack.pop() }, { shell.overlays.showFollowedCreators = true },
         { shell.overlays.showSavedSearchManagement = true }, shell.savedSearchActions, shell::moreLikeCodex,
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
@@ -243,7 +232,7 @@ private fun CodexDetailContent(
                 shell.transfers.showDownloads = true
             },
             onGoToSearch = { shell.showSearch() },
-            onBack = { shell.navController.popBackStack() },
+            onBack = { shell.backStack.pop() },
             fabRestoreState = fabRestoreState,
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
             onSearchSites = shell::searchFromCodex,
@@ -307,7 +296,7 @@ private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
                             singleTop = !effect.liveSearchBinding,
                         )
                     },
-                    onNavigateBack = { shell.navController.popBackStack() },
+                    onNavigateBack = { shell.backStack.pop() },
                     onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
                 ),
                 onOwnerAvailable = routes.creator::publish,
@@ -317,15 +306,15 @@ private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
 }
 
 @Composable
-private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+private fun ViewerDestination(shell: TheoriaShell, entry: BackStackEntry) {
     val routes = shell.routes
-    val level = rememberViewerLevel(shell.navController, entry, shell.viewerSessions.session.value?.sessionId)
+    val level = rememberViewerLevel(shell.backStack, entry, shell.viewerSessions.session.value?.sessionId)
     if (!level.isFork) ViewerReturnOriginLifetime(entry.id)
     val search = remember(entry) { routes.searchFor(entry) }
     val workflow = remember(shell, search) { shell.viewerWorkflowFor(search) }
     val tagActions = remember(search) { viewerTagSearchActions(search) }
     val effectCallbacks = remember(shell, level.isFork, level.feed, workflow) {
-        viewerEffectCallbacks(shell, tagActions, search, workflow).forLevel(level) { shell.navController.popBackStack() }
+        viewerEffectCallbacks(shell, tagActions, search, workflow).forLevel(level) { shell.backStack.pop() }
     }
     val screenCallbacks = remember(shell, workflow) { viewerScreenCallbacks(shell, search, workflow) }
     val onOwnerChanged = remember<(ViewerViewModel?) -> Unit>(routes.viewer) {
@@ -368,9 +357,9 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
 @Composable
 private fun rememberViewerCodexUsageTargetHandler(
     shell: TheoriaShell,
-    entry: NavBackStackEntry,
+    entry: BackStackEntry,
 ): (CodexUsageTarget?) -> Unit {
-    val currentEntryId = shell.navController.currentBackStackEntryAsState().value?.id
+    val currentEntryId = shell.backStack.current.id
     val isCurrent = currentEntryId == entry.id
     val latestTarget = remember { mutableStateOf<CodexUsageTarget?>(null) }
     val codexId = latestTarget.value?.codexId
@@ -382,7 +371,7 @@ private fun rememberViewerCodexUsageTargetHandler(
         }
     }
     val publish: (CodexUsageTarget?) -> Unit = { target ->
-        if (shell.navController.currentBackStackEntry?.id == entry.id) {
+        if (shell.backStack.current.id == entry.id) {
             val named = target?.let {
                 if (it.codexName == null && it.codexId == codexId) it.copy(codexName = codexName) else it
             }
@@ -512,12 +501,12 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
     onLoadMore = workflow::loadMore,
     onDismiss = {
         shell.clearViewerContext(search)
-        shell.navController.popBackStack()
+        shell.backStack.pop()
     },
     onRestorationUnavailable = {
         shell.clearViewerContext(search)
         shell.toast("Viewer session expired")
-        shell.navController.popBackStack()
+        shell.backStack.pop()
     },
 )
 

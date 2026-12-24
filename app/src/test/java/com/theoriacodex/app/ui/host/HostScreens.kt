@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,7 +33,7 @@ import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.media.MediaDurationAcquirer
 import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.testing.testPost
-import com.theoriacodex.app.ui.CodexMorphScope
+import com.theoriacodex.app.ui.rememberCodexMorph
 import com.theoriacodex.app.ui.codexMorph
 import com.theoriacodex.app.ui.routes.ViewerRoute
 import com.theoriacodex.app.ui.routes.ViewerRouteDependencies
@@ -123,7 +122,7 @@ internal class HostScreens(val host: NavigationTestHost) {
                     LazyColumn(Modifier.fillMaxSize(), list) { items(200) { BasicText("${shown.kind} $it", Modifier.height(60.dp)) } }
                     if (shown.kind == Kind.HOME) Box(
                         Modifier.align(Alignment.TopStart).size(100.dp)
-                            .codexMorph("codex", remember { CodexMorphScope(shared, shown.visibility!!) }).background(Color.Red).testTag("tile"),
+                            .codexMorph("codex", rememberCodexMorph(shared)).background(Color.Red).testTag("tile"),
                     )
                 }
             }
