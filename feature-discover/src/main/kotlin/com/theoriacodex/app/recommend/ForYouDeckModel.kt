@@ -23,6 +23,7 @@ import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunStatus
+import com.theoriacodex.domain.vision.DescriptionSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import kotlin.coroutines.CoroutineContext
@@ -47,6 +48,7 @@ class ForYouDeckWiring(
     val pictures: PictureTags = PictureTags.None,
     val dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
     val likeness: PictureLikeness = PictureLikeness.None,
+    val descriptions: DescriptionSearch = DescriptionSearch.None,
 )
 
 data class ForYouEnvironment(
@@ -59,7 +61,7 @@ data class ForYouEnvironment(
     val creatorBrowsing: CreatorBrowsing,
 )
 
-data class ForYouLaneChoice(val laneId: String, val label: String, val cooled: Boolean = false, val softened: Boolean = false)
+data class ForYouLaneChoice(val laneId: String, val label: String, val cooled: Boolean = false, val softened: Boolean = false, val mood: Boolean = false)
 
 enum class ForYouMixState {
     Dealing,
@@ -78,6 +80,7 @@ data class ForYouDeckUiState(
     val failures: List<SourceRunStatus> = emptyList(),
     val mix: ForYouMixState = ForYouMixState.Dealing,
     val failure: String? = null,
+    val mood: ForYouMood = ForYouMood(),
 )
 
 class ForYouLevel internal constructor(

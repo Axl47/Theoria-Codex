@@ -6,7 +6,9 @@ import com.theoriacodex.domain.tags.isFileTag
 import com.theoriacodex.domain.tags.isImageTextTag
 import com.theoriacodex.domain.tags.normalizeMatchToken
 
-data class CodexLaneTag(val source: SourceKey, val tag: String)
+data class CodexLaneTag(val source: SourceKey, val tags: List<String>) {
+    constructor(source: SourceKey, tag: String) : this(source, listOf(tag))
+}
 
 data class CodexLaneSeed(val profileId: String, val codexId: String, val name: String, val lanes: List<CodexLaneTag>)
 

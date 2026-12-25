@@ -41,6 +41,7 @@ class ForYouCoordinator(
 ) : ForYouRouteEngine {
     private val pendingCodexSeed = MutableStateFlow<CodexLaneSeed?>(null)
     private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagCounts, tagAffinity, computationDispatcher, random, clock)
+    private val moods = MoodTags(registry, computationDispatcher)
 
     override fun availableSources(settings: AppSettings): List<SourceKey> =
         settings.runtime.enabledSources.intersect(registry.availableSources()).inPresentationOrder()
@@ -53,6 +54,11 @@ class ForYouCoordinator(
 
     override fun takeCodexSeed(profileId: String): CodexLaneSeed? =
         pendingCodexSeed.getAndUpdate { pending -> pending.takeUnless { it?.profileId == profileId } }?.takeIf { it.profileId == profileId }
+
+    override fun readsMoods(source: SourceKey): Boolean = moods.reads(source)
+
+    override suspend fun mood(request: ForYouFeedRequest, sentence: String, without: Set<String>): MoodLookup =
+        moods.find(request, sentence, without)
 
     override suspend fun lanes(request: ForYouFeedRequest): List<ForYouLane> = lanes.load(request)
 

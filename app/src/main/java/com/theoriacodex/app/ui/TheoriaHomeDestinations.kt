@@ -213,6 +213,7 @@ private fun TheoriaShell.forYouWiring(quickSave: QuickSave, writeScope: Coroutin
     pictures = features.pictureTags,
     dials = data.forYouLaneDials,
     likeness = features.pictureLikeness,
+    descriptions = features.descriptionSearch,
 )
 
 private fun TheoriaShell.openForYouPost(level: ForYouLevel, post: PostId, scrollOffsetHint: Int) {

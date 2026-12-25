@@ -2,8 +2,10 @@ package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.codex.codexVisualEvidence
 import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.vision.DescriptionSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
@@ -15,15 +17,19 @@ internal suspend fun ForYouLane.tasteOrdered(
     posts: List<Post>,
     bound: suspend () -> Unit = { delay(TASTE_BOUND_MS) },
     eligible: (Post) -> Boolean = { true },
+    descriptions: DescriptionSearch = DescriptionSearch.None,
 ): List<Post> {
-    val codexId = codexId?.takeIf(ProfileLibraryIds::holdsItems) ?: return posts
+    val sentence = codexName?.takeIf { mood }
+    val codexId = codexId?.takeIf { sentence != null || ProfileLibraryIds.holdsItems(it) } ?: return posts
+    if (sentence != null && !descriptions.ready.value) return posts
+    suspend fun score(post: Post): Double? =
+        if (sentence != null) descriptions.fit(sentence, post)?.toDouble()
+        else codexVisualEvidence(likeness.saveLikeness(listOf(post), analyse = true, setOf(codexId)))?.get(codexId)
     val scored = mutableListOf<Pair<Post, Double>>()
     coroutineScope {
         val scoring = launch(start = CoroutineStart.LAZY) {
-            for (post in posts.filter(eligible).take(TASTE_POSTS)) {
-                val score = runCatchingPreservingCancellation { likeness.saveLikeness(listOf(post), analyse = true, setOf(codexId)) }
-                    .getOrNull()?.let(::codexVisualEvidence)?.get(codexId)
-                if (score != null) scored += post to score
+            posts.filter(eligible).take(if (mood) MOOD_POSTS else TASTE_POSTS).mapConcurrent(if (mood) MOOD_POSTS else 1) { post ->
+                runCatchingPreservingCancellation { score(post) }.getOrNull()?.let { scored += post to it }
             }
         }
         val limit = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -40,4 +46,5 @@ internal suspend fun ForYouLane.tasteOrdered(
 }
 
 private const val TASTE_POSTS = 12
+private const val MOOD_POSTS = 24
 internal const val TASTE_BOUND_MS = 6_000L

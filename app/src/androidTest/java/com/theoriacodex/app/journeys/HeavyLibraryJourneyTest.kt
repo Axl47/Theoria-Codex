@@ -15,12 +15,18 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.theoriacodex.app.codex.profileScopedCodexId
 import com.theoriacodex.app.fixtures.HeavyHistory
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.recommend.FOR_YOU_END_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_FILTERS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_MIX_LANE_TAG_PREFIX
+import com.theoriacodex.app.recommend.FOR_YOU_MOOD_FIELD_TAG
+import com.theoriacodex.app.recommend.FOR_YOU_MOOD_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_ORIGIN_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_UNDO_TAG
 import com.theoriacodex.app.search.searchCardTestTag
@@ -106,6 +112,36 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         activate(compose.onNode(hasContentDescription("Unhide Miku artist") and hasClickAction()))
         compose.waitForValue("the creator is unhidden", emptyList()) { hiddenCreators() }
         waitFor("the list offers Undo") { showsText("Unhid Miku artist") }
+    }
+
+    @Test
+    fun aMoodTypedInFiltersDealsUnderItsWordsUntilItIsRemoved() {
+        launch()
+        container.registry.wordCounts = mapOf("sketch" to 40, "smile" to 2_000)
+        tab("For You")
+        waitFor("the first card says why it was dealt", timeoutMillis = 20_000) { origin() != null }
+        activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
+        activate(compose.onNodeWithTag(FOR_YOU_MOOD_TAG))
+        val field = compose.onNodeWithTag(FOR_YOU_MOOD_FIELD_TAG)
+        waitFor("Filters becomes one field") { field.isDisplayed() && !showsText("Animated only") }
+        field.performTextInput("melancholy")
+        field.performImeAction()
+        waitFor("nothing matched") { showsText("No matching tags") }
+
+        val mood = "a smile in a sketch"
+        field.performTextReplacement(mood)
+        field.performImeAction()
+        waitFor("the first card carries the mood", timeoutMillis = 15_000) { origin() == mood }
+        assertEquals("frieren", history.groupOf(currentPost()))
+
+        compose.onNodeWithTag(FOR_YOU_ORIGIN_TAG).performSemanticsAction(SemanticsActions.OnLongClick)
+        activate(compose.onNode(hasText("Edit mood")))
+        waitFor("the words it searched can be left out") { showsText("sketch") && showsText("smile") }
+        pressSystemBack()
+        pressSystemBack()
+        activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
+        activate(compose.onNode(hasContentDescription("Remove mood")))
+        waitFor("the mood is gone") { showsText("Mood") && origin() != mood }
     }
 
     @Test

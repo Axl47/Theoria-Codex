@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
+import com.theoriacodex.domain.vision.DescriptionSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
@@ -102,6 +103,12 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
     override fun takeCodexSeed(profileId: String): CodexLaneSeed? =
         codexSeeds.getAndUpdate { pending -> pending.takeUnless { it?.profileId == profileId } }?.takeIf { it.profileId == profileId }
 
+    var mood: suspend (sentence: String, without: Set<String>) -> MoodLookup = { _, _ -> MoodLookup.Unreachable }
+
+    override fun readsMoods(source: SourceKey): Boolean = true
+
+    override suspend fun mood(request: ForYouFeedRequest, sentence: String, without: Set<String>): MoodLookup = mood(sentence, without)
+
     override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = lastDeck
 
     override fun availableSources(settings: AppSettings): List<SourceKey> = sources
@@ -114,7 +121,7 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         val shown = { tags: List<String> -> !hidden.hidesSeed(DECK_SOURCE, tags) }
         val asleep = { tags: List<String> -> tags.matchesDial(DECK_SOURCE, request.snoozed) }
         planned += request
-        val codex = request.codex?.lanes.orEmpty().map { listOf(it.tag) }.filter(shown)
+        val codex = request.codex?.lanes.orEmpty().map { it.tags }.filter(shown)
             .map { tags -> lane(tags).copy(codexId = request.codex?.codexId, codexName = request.codex?.name) }
         val (dozing, interests) = tags.map { it.split('+') }.filter(shown).partition(asleep)
         val (dozingTrend, trend) = trending.map(::listOf).filter(shown).partition(asleep)
@@ -232,9 +239,10 @@ internal fun deckWiring(
     dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
     related: RelatedPostsLoading = trails.related,
     likeness: PictureLikeness = PictureLikeness.None,
+    descriptions: DescriptionSearch = DescriptionSearch.None,
 ) = ForYouDeckWiring(
     actions, quickSave, trails::open, related, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
-    copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials, likeness = likeness,
+    copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials, likeness = likeness, descriptions = descriptions,
 )
 
 internal class FakePictureTags(ready: Boolean = true, private val predicted: Map<String, List<PredictedTag>> = emptyMap()) : PictureTags {
