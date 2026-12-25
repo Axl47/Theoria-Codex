@@ -133,16 +133,16 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - One `AppUpdater` per process owns discovery: requests are coalesced, cached with their ETag, bounded by one
   budget, and held after a 403 or 429. [0333](../adr/0333-release-discovery-is-cached-bounded-and-owned-once.md)
 - The highest version code wins, and Skip or Remind later never fall back to an older release; a response that is
-  not a JSON array is an error, never an empty list.
-  [0333](../adr/0333-release-discovery-is-cached-bounded-and-owned-once.md)
+  not a JSON array is an error, never an empty list. [0333](../adr/0333-release-discovery-is-cached-bounded-and-owned-once.md)
 - `UpdateTargetOwner` holds the only claim: download, cancel and install take effect in one compare-and-set before
-  they return, and every store write goes through `UpdateTargetOwner.commit`.
-  [0204](../adr/0204-update-feed-and-download-rules.md)
+  they return, and every store write goes through `UpdateTargetOwner.commit`. [0204](../adr/0204-update-feed-and-download-rules.md)
 - Every handoff validates the exact file again and stores the changelog and pending target before the installer
   launches. A launched file is kept while the process lives; all other cleanup derives from the target
   (`UpdateTargetOwner.tidy`). [0204](../adr/0204-update-feed-and-download-rules.md)
 - The updater shows one dialog at a time, and a visit that arrived through a link, shared picture or notification
   never gets the automatic prompt. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
+- Android compiles an update while installing it, from a profile inside the APK that is checked against the code
+  before release. Benchmark builds carry none. [0357](../adr/0357-updates-compile-at-install-from-a-profile-inside-the-apk.md)
 
 ### App lock
 

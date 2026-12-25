@@ -1,4 +1,5 @@
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.gradle.internal.tasks.CompileArtProfileTask
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -6,6 +7,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
@@ -237,6 +239,33 @@ abstract class VerifyNativePageAlignmentTask : DefaultTask() {
     }
 }
 
+/**
+ * Puts the baseline profile where Android looks for it while installing an APK, so an update runs compiled code
+ * from its first launch (ADR 0357). AGP already converts the profile to the format Android 12 and later read,
+ * but leaves it in a `.dm` beside the APK, which the in-app updater never sees.
+ */
+abstract class EmbedInstallProfileTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val dexMetadata: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun embed() {
+        val profiles = dexMetadata.get().asFileTree.matching { include("**/*.dm") }.map { dm ->
+            ZipFile(dm).use { zip -> zip.getInputStream(zip.getEntry("primary.prof")).use { it.readBytes() } }
+        }
+        val profile = profiles.single { it.decodeToString(0, S_FORMAT.length) == S_FORMAT }
+        assets.file("art-profile/baseline.prof").get().asFile.apply { parentFile.mkdirs() }.writeBytes(profile)
+    }
+
+    private companion object {
+        const val S_FORMAT = "pro\u0000015\u0000"
+    }
+}
+
 abstract class RejectPersonalReleaseInstallTask : DefaultTask() {
     @TaskAction
     fun reject(): Unit = error("Personal production APKs must use the separately verified signed release/update path")
@@ -451,6 +480,21 @@ androidComponents {
     onVariants(selector().all()) { variant ->
         if (variant.buildType in setOf("release", "personalRelease")) {
             variant.packaging.jniLibs.excludes.add("lib/x86_64/**")
+        }
+    }
+    // The builds an updater installs. Measurement builds stay without it: Android would compile them at install,
+    // and their "no profile" baseline would no longer be one.
+    onVariants(selector().all()) { variant ->
+        if (variant.buildType !in setOf("release", "personalRelease", "releaseAcceptance")) return@onVariants
+        val capitalizedVariant = variant.name.replaceFirstChar(Char::uppercaseChar)
+        val embedProfile = tasks.register<EmbedInstallProfileTask>("embed${capitalizedVariant}InstallProfile") {
+            val compiled = tasks.named<CompileArtProfileTask>("compile${capitalizedVariant}ArtProfile")
+            dexMetadata.set(compiled.flatMap { it.dexMetadataDirectory })
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(embedProfile, EmbedInstallProfileTask::assets)
+        // The generator writes the app's own profile for `release`; without it the others would only get the libraries'.
+        if (variant.buildType != "release") {
+            variant.sources.baselineProfiles?.addStaticSourceDirectory("src/release/generated/baselineProfiles")
         }
     }
     // Baseline Profile otherwise derives measurement builds from these two. Personal ones would be

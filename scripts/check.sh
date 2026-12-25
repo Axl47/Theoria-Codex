@@ -409,6 +409,9 @@ run_release() {
   phase 'Gradle: release builds' ./gradlew "${task_timings[@]}" "${tasks[@]}" --warning-mode=all --console=plain
   phase 'Extension keep rules' extension_symbols_kept
   phase 'Debug media reference stripped' debug_media_reference_stripped
+  phase 'Install profile matches the code' python3 scripts/verify_install_profile.py \
+    app/build/outputs/apk/release/app-release-unsigned.apk \
+    app/build/outputs/apk/releaseAcceptance/app-releaseAcceptance.apk
 }
 
 # Extensions call the app's classes by name, which the shrinker cannot see. Every name a sample of them used
