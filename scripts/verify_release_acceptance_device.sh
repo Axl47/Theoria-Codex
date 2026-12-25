@@ -151,6 +151,14 @@ if ! grep -q "versionName=.*-acceptance" <<<"$package_dump"; then
   exit 1
 fi
 
+# Read before the first launch and any idle job: only the install itself can have compiled it (ADR 0357).
+dexopt_state="$(adb_run shell dumpsys package dexopt | grep -A3 -F "[$package_name]" || true)"
+if ! grep -Eq '\[status=speed-profile\] \[reason=install(-dm)?\]' <<<"$dexopt_state"; then
+  printf 'Android did not compile the install profile while installing:\n%s\n' "$dexopt_state" >&2
+  exit 1
+fi
+printf 'Compiled at install:\n%s\n' "$dexopt_state"
+
 adb_run shell am force-stop "$package_name"
 assert_clean_launch "cold start" -n "$package_name/$activity_name"
 

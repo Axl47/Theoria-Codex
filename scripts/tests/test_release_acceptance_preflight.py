@@ -64,6 +64,9 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
                     if extras:
                         passed.write_text("PASS:" + extras["token"] + ":" + extras["phase"])
                     print("Status: ok")
+                elif command == ["shell", "dumpsys", "package", "dexopt"]:
+                    print("  [com.theoriacodex.acceptance]")
+                    print("      arm64: [status=" + values.get("compiled", "speed-profile") + "] [reason=install]")
                 elif command[:2] == ["shell", "dumpsys"]:
                     print("versionName=" + values["version"])
                 elif command[:2] == ["shell", "pidof"]:
@@ -182,6 +185,12 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
             self.assertEqual(1, len(run_tokens))
             tokens += run_tokens
         self.assertNotEqual(tokens[0], tokens[1])
+
+    def test_an_install_that_left_the_code_uncompiled_fails_before_any_launch_adr_0357(self) -> None:
+        result = self.invoke(device="true", compiled="verify")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("did not compile the install profile", result.stderr)
+        self.assertNotIn("force-stop", self.adb_log.read_text())
 
     def test_the_force_stop_broadcast_is_delivered_before_the_checks_job_is_scheduled(self) -> None:
         result = self.invoke(device="true")
