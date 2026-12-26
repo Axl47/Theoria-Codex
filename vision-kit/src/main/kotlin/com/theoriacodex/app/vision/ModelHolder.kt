@@ -72,7 +72,7 @@ class ModelHolder<M : AutoCloseable>(
     }
 
     private companion object {
-        const val IDLE_MS = 60_000L
+        const val IDLE_MS = 10_000L
     }
 }
 

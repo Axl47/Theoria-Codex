@@ -1,5 +1,6 @@
 package com.theoriacodex.app.vision
 
+import android.os.Trace
 import android.graphics.Bitmap
 import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.VisionCommit
@@ -53,7 +54,14 @@ class PictureTagger(
     private val signatures: VisualSignatureRepository,
     private val pictures: PictureSource,
     scope: CoroutineScope,
-    openModel: (File, Int) -> PictureModel = { file, size -> WdTaggerRunner(file, size) },
+    openModel: (File, Int) -> PictureModel = { file, size ->
+        Trace.beginSection("TheoriaVisionModelLoad")
+        try {
+            WdTaggerRunner(file, size)
+        } finally {
+            Trace.endSection()
+        }
+    },
 ) : PictureTags, PictureIndex {
     private val vocabularyLock = Mutex()
     private var vocabulary: TagVocabulary? = null

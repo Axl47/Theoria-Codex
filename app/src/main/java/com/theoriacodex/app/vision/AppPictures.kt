@@ -2,6 +2,7 @@ package com.theoriacodex.app.vision
 
 import android.content.Context
 import android.os.PowerManager
+import android.os.Trace
 import com.theoriacodex.app.BuildConfig
 import android.graphics.Bitmap
 import com.theoriacodex.app.media.LibraryPictureBackfill
@@ -35,6 +36,9 @@ import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.VisionProgress
 import com.theoriacodex.data.repository.VisualSignatureRepository
 import com.theoriacodex.domain.vision.PictureLikeness
+import com.theoriacodex.domain.vision.PictureLook
+import com.theoriacodex.domain.vision.PictureTags
+import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -186,3 +190,23 @@ private class AppPictureSource(
 private const val FRAMES = 6
 
 private const val MAX_POST_NETWORK_BYTES = 6L * 1024 * 1024
+
+fun PictureTags.tracingLooks(): PictureTags = TracedLooks(this)
+
+private class TracedLooks(private val tags: PictureTags) : PictureTags by tags {
+    private val cookies = AtomicInteger()
+
+    override suspend fun look(post: Post): PictureLook {
+        val cookie = cookies.incrementAndGet()
+        Trace.beginAsyncSection(LOOK_SECTION, cookie)
+        try {
+            return tags.look(post)
+        } finally {
+            Trace.endAsyncSection(LOOK_SECTION, cookie)
+        }
+    }
+
+    private companion object {
+        const val LOOK_SECTION = "TheoriaPictureLook"
+    }
+}
