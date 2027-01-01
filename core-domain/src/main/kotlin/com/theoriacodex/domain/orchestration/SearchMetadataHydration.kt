@@ -12,7 +12,7 @@ internal suspend fun List<Page<Post>>.withSearchMetadata(adapter: SourceAdapter)
     val metadataSource = adapter as? SearchMetadataSourceAdapter ?: return this
     val outcomes = flatMap { page -> page.items }
         .distinctBy(Post::id)
-        .mapConcurrent(concurrency = 2) { post ->
+        .mapConcurrent(concurrency = METADATA_LOOKUPS_AT_ONCE) { post ->
             post.id to try {
                 Result.success(metadataSource.resolveSearchMetadata(post))
             } catch (error: SourceAdapterException) {
@@ -27,3 +27,5 @@ internal suspend fun List<Page<Post>>.withSearchMetadata(adapter: SourceAdapter)
         page.copy(items = page.items.mapNotNull { post -> resolvedByOriginalId[post.id] }.distinctBy(Post::id))
     }
 }
+
+private const val METADATA_LOOKUPS_AT_ONCE = 5
