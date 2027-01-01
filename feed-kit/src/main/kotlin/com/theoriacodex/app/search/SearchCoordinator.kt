@@ -132,7 +132,6 @@ class SearchCoordinator(
         get() = registry.availableSources().inPresentationOrder()
 
     suspend fun initializeRoute(restorePrevious: Boolean = true): SearchInitialization {
-        tagSuggestionStore.awaitLoaded()
         val settings = settingsRepository.observeSettings().first()
         val modes = if (restorePrevious) listOf(QueryMode.Unified) + availableSources.map(QueryMode::Source) else emptyList()
         val storedByMode = modes.mapNotNull { mode ->
@@ -167,6 +166,7 @@ class SearchCoordinator(
 
     private suspend fun prepareExactTags(source: SourceKey, query: Query): Query {
         val adapter = registry.adapterFor(source)?.takeIf { it.capabilities.requiresExactTags } ?: return query
+        tagSuggestionStore.awaitLoaded()
         return queryPreparation.prepareExactTags(adapter, query)
     }
 

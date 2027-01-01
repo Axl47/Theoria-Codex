@@ -32,7 +32,9 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.query.QueryHash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import com.theoriacodex.domain.query.SearchTermLimit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -154,6 +156,29 @@ class SearchCoordinatorTest {
         assertEquals(null, result.continuation.cursor.pageTokens[SourceKey.PIXIV])
         assertEquals(null, result.continuation.cursor.pageTokens[SourceKey.GELBOORU])
         assertFalse(result.continuation.canLoadMore)
+    }
+
+    @Test
+    fun `opening Search does not wait for saved suggestions, which only an exact-tag source needs`() = runTest {
+        val loaded = CompletableDeferred<Unit>()
+        val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+            override suspend fun awaitLoaded() = loaded.await()
+        }
+        val gelbooru = TestAdapter(SourceKey.GELBOORU)
+        val coordinator = testSearchCoordinator(
+            registry = FakeRegistry(listOf(gelbooru, TestAdapter(SourceKey.PIXIV))),
+            tagSuggestionStore = store,
+        )
+
+        coordinator.initializeRoute()
+        coordinator.executeInitial(query(SourceKey.PIXIV, "tag"), SearchSourceScope.Single(SourceKey.PIXIV))
+        val exact = async { coordinator.executeInitial(unifiedQuery("tag"), SearchSourceScope.GlobalUnified) }
+        testScheduler.runCurrent()
+        assertEquals(emptyList<Query>(), gelbooru.searchedQueries)
+
+        loaded.complete(Unit)
+        exact.await()
+        assertEquals(1, gelbooru.searchedQueries.size)
     }
 
     @Test
