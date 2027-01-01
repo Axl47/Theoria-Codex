@@ -29,12 +29,16 @@ A journey that timed out printed its accessibility tree, but one that failed any
 - Only `AppJourneyFixture` applies that rule, because its screens show fixture media only. A test that starts the real `MainActivity` never takes a failure screenshot.
 - Device tests name what they wait for, with `waitFor` or `waitForValue` from `DeviceWaits.kt`; a bare `waitUntil` fails `scripts/check_architecture.py`. A timed-out `waitForValue` reports the value it expected and the last one it saw. Every wait logs its name and how long it took under `DeviceWaits`, so a run's logcat shows how close each wait came to its limit.
 - A journey that rebuilds its activity in landscape turns the screen with `UiAutomation.setRotation`, and waits for the turn, before the first step that needs landscape. `setRotation` returns before the window manager obeys it, and System UI answers a turn to portrait while the rotation is locked by locking portrait. Locking landscape only as the rebuild starts, when the app drops its own orientation request, let the two cross: the screen stayed in portrait and the reader journey timed out in two of twelve Android 16 runs.
-- Each API level's tests run in three parts, because a hosted runner can be about 40% slower than the median one: the lane that ran out of its 30 minutes on 2026-12-24 (run 51669026264) took 1,642 s for tests that usually take 1,175 s, with none of them stuck. AndroidJUnitRunner assigns tests to parts by a hash of their names, so the parts are uneven. With the waits below removed, two parts would still need about 1,770 s of the 1,800 s on such a runner; three need about 1,330 s.
+- Each API level's tests run in three parts, because a hosted runner can be about 40% slower than the median one: the lane that ran out of its 30 minutes on 2026-12-24 (run 51669026264) took 1,642 s for tests that usually take 1,175 s, with none of them stuck. With the waits below removed, two parts would still need about 1,770 s of the 1,800 s on such a runner; three need about 1,330 s.
+- `scripts/device_test_shards.py` splits the classes between the parts by recorded time. AndroidJUnitRunner's own sharding goes by a hash of each test's name, which left parts of 1,034, 974 and 767 s in one run. Each part gets the other parts' classes as `notClass`, so a class the script does not find runs on every part instead of none, and one without a recorded time counts as `DEFAULT_SECONDS`. `record` rewrites `scripts/device_test_seconds.json` from downloaded reports.
+- The CI wrapper sets `DEVICE_TEST_APKS_BUILT`, so `verify_debug_device.sh` skips its task-graph dry run and its build, which the job ran before the emulator booted, and only verifies the APKs. Local runs keep both.
+- Release acceptance builds its APK in one job, and both API levels install that file. The debug key that signed it, made for that run, travels in the same artifact, because `verify_device_apk.py` compares the two.
+- A requested run of the whole lane on a branch records its pass. The key covers the code, the workflows and the scripts, so it says what the same run on `main` would. A probe and the weekly run record nothing.
 - A journey closes without waits the test libraries add for a screen that is gone. After the activity closes, `AppJourneyFixture` settles with `Espresso.onIdle()`, because Compose's `waitForIdle()` first waits two seconds for a Compose screen to appear. A journey that needs the app stopped presses Home, because `ActivityScenario` waits 45 seconds when it closes an activity it has already moved to `CREATED`.
 
 ## Consequences
 
-A part's time grows with every journey added. When the slowest part of ordinary runs passes about 20 minutes, look for new fixed waits first, then add a part.
+A part's time grows with every journey added. When the slowest part of ordinary runs passes about 20 minutes, look for new fixed waits first, then record the class times again, then add a part.
 
 Each job's summary shows what it did not run, and a skip nobody listed fails its job, so a check cannot silently stop on one level either. Device tests run only after merge, so a new opt-in test class must join `INTENDED_SKIPS` in the same pull request, or the lane on `main` fails on it. The audit's `--api` levels repeat the connected-tests matrix; a host test keeps them equal. If a later Android 17 image decodes on the host again or drops the feature, its playback tests fail rather than skip; the option can go once the image's host decoder works, and listing the failing tests in `API_SKIPS` with their issue is the only way to excuse them meanwhile.
 
@@ -44,14 +48,15 @@ A subclass's `@After` methods still run before the capture, so a journey that cl
 
 ## Applies to
 
+- `scripts/device_test_shards.py`: `split`, `excluded`, `DEFAULT_SECONDS`, `recorded_seconds`
 - `scripts/device_test_skips.py`: `INTENDED_SKIPS`, `API_SKIPS`, `is_intended`, `table_problems`, `summarize`, `audit`, `skip_reasons`
-- `.github/workflows/device-validation.yml`: `skip-audit`, `device_test_skips`, `HardwareDecoder`, `verdict`
+- `.github/workflows/device-validation.yml`: `skip-audit`, `device_test_skips`, `HardwareDecoder`, `verdict`, `acceptance-apk`, `record`
 - `scripts/verify_ci_emulator.sh`: `getprop`, `emulator_target`
 - `scripts/device_validation_common.sh`: `emulator_target`, `require_physical_device`, `set_emulator_provider_access`, `restart_adbd`
 - `scripts/device_target.sh`: `emulator_target`, `prepare_emulator_dialogs`
 - `scripts/verify_updater_acceptance.py`: `emulator_step`
 - `scripts/verify_transfer_recovery_device.py`, `scripts/verify_vision_acceptance_device.sh`: `set_emulator_provider_access`
-- `scripts/verify_debug_device.sh`: `emulator_target`
+- `scripts/verify_debug_device.sh`: `emulator_target`, `DEVICE_TEST_APKS_BUILT`
 - `scripts/verify_release_acceptance_device.sh`: `emulator_target`
 - `scripts/repeat_device_test.sh`: `emulator_target`
 - `app/src/androidTest/java/com/theoriacodex/app/DeviceWaits.kt`: `waitFor`, `waitForValue`, `semanticsTree`
@@ -62,6 +67,7 @@ A subclass's `@After` methods still run before the capture, so a journey that cl
 
 ## Guarded by
 
+- `scripts/tests/test_device_test_shards.py`: `test_every_class_runs_on_exactly_one_part_adr_0286`
 - `scripts/tests/test_device_test_skips.py`: `test_a_test_skipped_on_every_api_level_fails_the_audit_adr_0286`, `test_a_test_that_ran_on_one_api_level_passes_the_audit_adr_0286`, `test_a_missing_api_report_fails_the_audit_adr_0286`, `test_an_intended_skip_needs_a_reason_adr_0286`, `test_a_skip_scoped_to_one_api_level_is_intended_only_there_and_cites_its_issue_adr_0286`, `test_every_intended_skip_names_a_device_test_class_adr_0286`, `test_a_skipped_test_is_listed_with_its_reason_and_api_level_adr_0286`, `test_an_unlisted_skip_fails_its_own_job_adr_0286`
 - `scripts/tests/test_device_validation_workflow.py`: `test_skips_are_reported_per_job_and_audited_before_recording_adr_0286`, `test_only_the_android_17_connected_emulator_decodes_video_in_software_adr_0286`, `test_a_hung_emulator_step_is_bounded_and_its_written_verdict_decides_adr_0286`, `test_each_lane_times_out_inside_its_emulator_step_adr_0286`
 - `scripts/tests/test_device_target.py`: `test_the_single_emulator_is_printed_even_with_a_phone_connected_adr_0286`, `test_two_emulators_need_android_serial_adr_0286`, `test_a_phone_named_by_android_serial_is_refused_adr_0286`, `test_an_api_level_outside_the_support_window_is_refused_adr_0286`, `test_no_emulator_says_what_was_connected_adr_0286`, `test_prepare_prints_no_serial_while_an_error_dialog_stays_open_adr_0286`, `test_prepare_cuts_apps_off_from_providers_and_leaves_adbd_as_it_found_it_adr_0286`, `test_live_providers_are_an_explicit_choice_adr_0286`, `test_prepare_prints_no_serial_when_adb_cannot_become_root_adr_0286`, `test_an_adbd_restart_that_fails_once_is_tried_again_adr_0286`
