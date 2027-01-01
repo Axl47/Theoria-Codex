@@ -18,5 +18,9 @@ class FeedMediaLifecycleTest {
             FeedPreviewDecodeSize(widthPx = 500, heightPx = 500),
             feedPreviewDecodeSize(screenWidthPx = 1_000, aspectRatio = Float.NaN),
         )
+        assertEquals(
+            FeedPreviewDecodeSize(widthPx = 1_056, heightPx = 2_112),
+            feedPreviewDecodeSize(screenWidthPx = 1_080, aspectRatio = 0.5f, cardWidthPx = 1_056),
+        )
     }
 }

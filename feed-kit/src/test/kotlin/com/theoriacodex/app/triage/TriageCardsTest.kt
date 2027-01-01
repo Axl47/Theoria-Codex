@@ -28,8 +28,19 @@ import androidx.compose.ui.test.performClick
 import com.theoriacodex.app.media.noMediaDurationStateForPost
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.search.searchMediaTestTag
+import coil.Coil
+import coil.ImageLoader
+import coil.decode.DataSource
+import coil.request.SuccessResult
+import coil.size.Size
+import android.graphics.drawable.ColorDrawable
+import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CopyOnWriteArrayList
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
+import com.theoriacodex.app.ui.components.FeedImagePreloadTest
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
@@ -85,6 +96,37 @@ class TriageCardsTest {
 
         compose.runOnIdle { drag.dragBy(Offset(3_800f, 0f), Offset(4_000f, 0f)) }
         assertTrue("a full drag shows the next card", cardShowingAt(behindTopCardEdge, middle) > 0.3f)
+    }
+
+    @Test
+    @Config(application = FeedImagePreloadTest.WifiApplication::class)
+    fun `the next three pictures load before a drag, at the card's width rather than a grid column's`() {
+        val asked = CopyOnWriteArrayList<Pair<String, Size>>()
+        Coil.setImageLoader(
+            ImageLoader.Builder(ApplicationProvider.getApplicationContext<Application>()).components {
+                add { chain ->
+                    asked += chain.request.data.toString() to chain.size
+                    SuccessResult(ColorDrawable(), chain.request, DataSource.NETWORK)
+                }
+            }.build(),
+        )
+        val posts = (0..5).map { n ->
+            testPost(sourcePostId = "$n").copy(preview = ImageRef("https://cdn.test/$n.jpg", null, "image/jpeg"), full = null, width = 100, height = 100)
+        }
+        val deck = TriageDeckState(posts = posts, elsewhere = setOf(posts[2].id))
+        compose.setContent {
+            MaterialTheme {
+                TriageCards(
+                    deck, drag, TriageCardSupport(environment, null, null),
+                    SwipeThresholds(commitPx = 100f, flingPx = 100f, cuePx = 10f), ratioFloor = 0.5f, onOpen = {},
+                )
+            }
+        }
+
+        compose.waitUntilSettled(5_000L) { asked.map { it.first }.toSet().size == 4 }
+        assertEquals(listOf(0, 1, 3, 4).map { "https://cdn.test/$it.jpg" }.toSet(), asked.map { it.first }.toSet())
+        assertEquals(setOf(Size(400, 400)), asked.map { it.second }.toSet())
+        Coil.reset()
     }
 
     @Test

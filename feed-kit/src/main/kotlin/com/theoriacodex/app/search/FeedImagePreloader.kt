@@ -71,7 +71,7 @@ internal fun FeedAnimationLookaheadEffect(previews: Flow<List<Post>>, feedLoaded
             done.retainAll(animations.mapTo(HashSet()) { (_, animation) -> animation.location })
             animations.forEach { (post, animation) ->
                 if (animation.location in done || isRateLimited(animation.location)) return@forEach
-                context.imageLoader.execute(preloadRequest(context, post, animation, screenWidthPx))
+                context.imageLoader.execute(preloadRequest(context, post, animation, feedPreviewDecodeSize(screenWidthPx, previewAspectRatio(post))))
                 done += animation.location
             }
         }
@@ -87,15 +87,17 @@ private fun cardAnimation(post: Post): MediaDeliveryCandidate? {
 private fun startsAnimated(post: Post): Boolean =
     previewMediaDeliveryPlan(post).primary?.let { isAnimatedImageMediaRef(it.ref) } == true
 
-fun preloadPostPreviews(context: Context, posts: List<Post>, screenWidthPx: Int): List<Disposable> {
+fun preloadPostPreviews(context: Context, posts: List<Post>, screenWidthPx: Int): List<Disposable> =
+    preloadPostPreviews(context, posts) { post -> feedPreviewDecodeSize(screenWidthPx, previewAspectRatio(post)) }
+
+internal fun preloadPostPreviews(context: Context, posts: List<Post>, decodeSize: (Post) -> FeedPreviewDecodeSize): List<Disposable> {
     if (posts.isEmpty() || context.isMediaNetworkMetered()) return emptyList()
     return posts.mapNotNull { post ->
-        previewMediaDeliveryPlan(post).primary?.let { primary -> context.imageLoader.enqueue(preloadRequest(context, post, primary, screenWidthPx)) }
+        previewMediaDeliveryPlan(post).primary?.let { primary -> context.imageLoader.enqueue(preloadRequest(context, post, primary, decodeSize(post))) }
     }
 }
 
-private fun preloadRequest(context: Context, post: Post, candidate: MediaDeliveryCandidate, screenWidthPx: Int): ImageRequest {
-    val decodeSize = feedPreviewDecodeSize(screenWidthPx, previewAspectRatio(post))
+private fun preloadRequest(context: Context, post: Post, candidate: MediaDeliveryCandidate, decodeSize: FeedPreviewDecodeSize): ImageRequest {
     return buildFeedImageRequest(context, candidate.location, post.id.source, decodeSize, progressiveGif = ProgressiveGif.FEED_PRELOAD.takeIf { isGifMediaRef(candidate.ref) })
         .newBuilder()
         .setParameter(FEED_PRELOAD_PARAMETER, true, memoryCacheKey = null)

@@ -103,6 +103,8 @@ import kotlinx.coroutines.launch
 
 enum class CardMediaFrame { Filled, Whole, Bare }
 
+internal val LocalFeedCardWidthPx = staticCompositionLocalOf<Int?> { null }
+
 internal val LocalCardMediaScale = staticCompositionLocalOf { ContentScale.Crop }
 
 @Composable
@@ -282,12 +284,12 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         private set
     var pending by mutableStateOf(false)
         private set
-    private var attempted = false
-    private val recoveryAttemptedUrls = mutableSetOf<String>()
     var lookupError by mutableStateOf<Throwable?>(null)
         private set
     var failedLookups = 0
         private set
+    private var attempted = false
+    private val recoveryAttemptedUrls = mutableSetOf<String>()
 
     fun requestPreview(scope: CoroutineScope, resolver: (suspend (PostId) -> Post?)?) {
         if (attempted || resolver == null) return
@@ -307,13 +309,13 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         }
     }
 
-    fun canRecover(canRecoverAtAll: Boolean, error: Throwable, location: String?): Boolean =
-        canRecoverAtAll && isHttpNotFound(error) && recoveryAttemptedUrls.add(location.orEmpty())
     fun forgetFailedLookup() {
         lookupError = null
         attempted = false
     }
 
+    fun canRecover(canRecoverAtAll: Boolean, error: Throwable, location: String?): Boolean =
+        canRecoverAtAll && isHttpNotFound(error) && recoveryAttemptedUrls.add(location.orEmpty())
 
     suspend fun recover(
         current: Post,
@@ -445,10 +447,9 @@ private fun SearchCardContent(
     val progress = remember(effectivePost.id, imageDeliveryPlan) { SearchCardImageProgress() }
     val previewCandidate = imageDeliveryPlan.candidates.getOrNull(progress.displayedIndex)
     val ratio = remember(post.id, mediaAspectRatio) { mediaAspectRatio ?: previewAspectRatio(post) }
-    val windowSize = LocalWindowInfo.current.containerSize
-    val decodeSize = remember(windowSize.width, ratio) {
-        feedPreviewDecodeSize(screenWidthPx = windowSize.width, aspectRatio = ratio)
-    }
+    val screenWidthPx = LocalWindowInfo.current.containerSize.width
+    val cardWidthPx = LocalFeedCardWidthPx.current ?: (screenWidthPx / 2)
+    val decodeSize = remember(screenWidthPx, ratio, cardWidthPx) { feedPreviewDecodeSize(screenWidthPx, ratio, cardWidthPx) }
     val imageModel = rememberSearchCardImageModel(previewCandidate, progress, effectivePost.id.source, decodeSize)
     SearchCardImageUpgradeEffect(
         imageDeliveryPlan, progress, decodeSize, effectivePost, playbackActive, resolution, recoverPostMedia,
@@ -509,7 +510,6 @@ private fun CardVideoLookupEffect(
             resolution.requestPreview(scope, currentResolvePostById)
         }
     }
-    val awaitingVideo = playbackActive && videoRef == null && resolution.pending
     LaunchedEffect(resolution, resolution.lookupError, playbackActive) {
         val error = resolution.lookupError ?: return@LaunchedEffect
         if (error.isRateLimitedSourceFailure) {
@@ -520,6 +520,7 @@ private fun CardVideoLookupEffect(
             resolution.requestPreview(scope, currentResolvePostById)
         }
     }
+    val awaitingVideo = playbackActive && videoRef == null && resolution.pending
     LaunchedEffect(activation, awaitingVideo, videoRef == null) {
         if (awaitingVideo) activation.begin() else if (videoRef == null) activation.end()
     }
