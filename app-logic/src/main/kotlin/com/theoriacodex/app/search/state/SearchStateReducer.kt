@@ -242,7 +242,8 @@ object SearchStateReducer {
                 playRequestId = state.playRequestId.takeIf { page },
                 content = state.content.copy(error = null),
                 execution = state.execution.copy(
-                    request = change.request,
+                    request = request,
+        val request = if (page) change.request else change.request.copy(replaces = state.execution.continuation)
                     continuation = state.execution.continuation.takeIf { page },
                     pageRetrySource = change.retrySource.takeIf { page },
                 ),
@@ -262,7 +263,9 @@ object SearchStateReducer {
                     canLoadMore = result.continuation.canLoadMore,
                 )
                 val completed = published.copy(
-                    execution = published.execution.completed(request.id).copy(continuation = result.continuation),
+                    execution = published.execution.completed(request.id).copy(
+                        continuation = result.continuation, showsInterruptedSearch = false,
+                    ),
                 )
                 completed.showingNewest(shownBefore = state, request)
             }
@@ -404,14 +407,25 @@ object SearchStateReducer {
                 canLoadMore = if (applied != null) false else content.canLoadMore,
                 error = SearchErrorUiState(message = message, requestKind = request.kind),
             ),
-            execution = execution.copy(request = null, continuation = continuation),
+            execution = execution.copy(
+                request = null,
+                continuation = continuation,
+                showsInterruptedSearch = request.isPage && execution.showsInterruptedSearch,
+            ),
         )
     }
 
     private fun cancelRequest(state: SearchUiState, requestId: Long): SearchReduction {
-        if (state.activeRequest(requestId) == null) return SearchReduction(state)
+        val request = state.activeRequest(requestId) ?: return SearchReduction(state)
+        val stopped = state.execution.copy(request = null)
         return SearchReduction(
-            state.copy(execution = state.execution.copy(request = null)),
+            state.copy(
+                execution = when {
+                    request.isPage -> stopped
+                    request.shownQuery == null -> stopped.copy(continuation = request.replaces)
+                    else -> stopped.copy(showsInterruptedSearch = true)
+                },
+            ),
         )
     }
 }
