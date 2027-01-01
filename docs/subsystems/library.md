@@ -180,15 +180,15 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 
 ## Threading and lifetime
 
-- Application-lived: offline jobs (`OfflineMediaCoordinator`), the download queue, which runs one task at a time on an
-  IO dispatcher (`PostDownloads`), and the commit scope of every deferred deletion or removal.
+- Application-lived: offline jobs (`OfflineMediaCoordinator`), the download queue, which keeps its state on one thread
+  while two downloads transfer at once (`PostDownloads`), and the commit scope of every deferred deletion or removal.
 - Activity-owned: `QuickSaveViewModel` and `CodexSaveViewModel`. Retained across recreation: `CodexCommandViewModel`
   (one mutex), `CodexImportViewModel`, `RecentsEntryRemoval`, and `SavedCodexSession`, which keeps live feeds across
   navigation. `LikesCodexSyncService` serializes single like writes; bulk clears are one transaction each.
 - Off the main thread: membership scoring, cleaning comparisons (`CodexCleaningService`), share document reads, and
   fetching and parsing creator pages.
-- New-post checks run while the app is in the foreground and are cancelled when it leaves (`NewPostsCheckEffect`);
-  a refresh the user started carries on.
+- New-post checks started by opening the app (`NewPostsCheckEffect`) are cancelled when it leaves; a refresh the user
+  started carries on. The periodic background job ([series.md](series.md)) checks creators and saved searches too.
 - Smart rule edits run in the app scope, one at a time in the order sent.
 
 ## Saved data
