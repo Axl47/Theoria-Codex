@@ -204,6 +204,7 @@ private fun TriagePreloadEffect(upcoming: List<Post>, cardWidthPx: Int, ratioFlo
     val started = remember(cardWidthPx, ratioFloor) { mutableMapOf<PostId, List<Disposable>>() }
     DisposableEffect(started) { onDispose { started.values.flatten().forEach(Disposable::dispose) } }
     LaunchedEffect(started, upcoming.map(Post::id)) {
+        started.keys.retainAll(upcoming.mapTo(HashSet(), Post::id))
         upcoming.filterNot { it.id in started }.forEach { post ->
             started[post.id] = preloadPostPreviews(context, listOf(post)) {
                 feedPreviewDecodeSize(cardWidthPx, triageMediaRatio(post, ratioFloor), cardWidthPx)
