@@ -131,6 +131,22 @@ class PixivSourceAdapterTest {
     }
 
     @Test
+    fun `a rate limit sent as 403 is a rate limit and leaves the login alone`() = runTest {
+        val tokens = PixivAuthTokens(accessToken = "access", refreshToken = "refresh", expiresAtEpochMs = Long.MAX_VALUE)
+        val credentials = FakeCredentialsProvider().apply { pixivTokens = tokens }
+        val http = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(403, """{"error":{"user_message":"","message":"Rate Limit","reason":""}}""")
+        }
+        val adapter = PixivSourceAdapter(httpClient = http, credentialsProvider = credentials, minRequestIntervalMs = 0L)
+
+        val failure = runCatching { adapter.search(sampleQuery(), pageToken = null) }.exceptionOrNull()
+
+        assertEquals(SourceFailureReason.RATE_LIMITED, (failure as? SourceAdapterException)?.reason)
+        assertEquals(null, http.lastPost)
+        assertEquals(tokens, credentials.pixivTokens)
+    }
+
+    @Test
     fun `a failure of unknown reason says to try again and other failures keep their status`() = runTest {
         suspend fun failure(status: Int): Pair<SourceFailureReason, String?> {
             val adapter = PixivSourceAdapter(

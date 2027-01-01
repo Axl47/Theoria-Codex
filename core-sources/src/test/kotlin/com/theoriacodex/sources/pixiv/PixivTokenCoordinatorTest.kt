@@ -7,6 +7,7 @@ import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.credentials.SessionBoundSourceCredentials
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
+import com.theoriacodex.sources.testing.FakeHttpClient
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -14,6 +15,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PixivTokenCoordinatorTest {
@@ -89,6 +91,28 @@ class PixivTokenCoordinatorTest {
 
         assertEquals(SourceFailureReason.AUTH_REQUIRED, (failure as? SourceAdapterException)?.reason)
         assertEquals(expired, credentials.pixiv)
+    }
+
+    @Test
+    fun `only a refused grant signs the account out, not a blocked token request`() = runTest {
+        suspend fun savedAfter(status: Int, body: String): PixivAuthTokens? {
+            val credentials = FakeCredentials(tokens("old", expiresAt = 1L))
+            val http = FakeHttpClient().apply { nextPostResponse = SourceHttpResponse(status, body) }
+            val coordinator = PixivTokenCoordinator(
+                credentialsProvider = SessionBoundSourceCredentials(credentials),
+                authApi = PixivAuthApi(http),
+                clock = { 100_000L },
+            )
+            assertTrue("$status", runCatching { coordinator.activeTokens() }.exceptionOrNull() is SourceAdapterException)
+            return credentials.pixiv
+        }
+
+        val kept = tokens("old", expiresAt = 1L)
+        assertEquals(kept, savedAfter(403, "<html>Access denied</html>"))
+        assertEquals(kept, savedAfter(401, ""))
+        assertEquals(kept, savedAfter(400, """{"error":"invalid_client"}"""))
+        assertEquals(null, savedAfter(400, """{"has_error":true,"error":"invalid_grant"}"""))
+        assertEquals(null, savedAfter(400, """{"errors":{"system":{"message":"Invalid refresh token","code":1508}}}"""))
     }
 
     private fun tokens(access: String, expiresAt: Long) = PixivAuthTokens(
