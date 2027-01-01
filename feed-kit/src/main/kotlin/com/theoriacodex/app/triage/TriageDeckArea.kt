@@ -64,6 +64,8 @@ import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.viewer.ViewerReturnCard
 import com.theoriacodex.data.repository.identityKey
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.app.tags.postTagChipLabel
+import com.theoriacodex.app.tags.tagTranslations
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import kotlin.math.abs
@@ -158,13 +160,15 @@ private fun rememberTriageTargets(
     return remember(suggestions, candidates) {
         TriageTargets(
             save = suggestions?.let { loaded -> saveMenuTargets(loaded.targets) { it } }.orEmpty(),
-            hide = candidates.map(::hideMenuTarget),
+            hide = post.tagTranslations().let { translations -> candidates.map { hideMenuTarget(it, translations) } },
         )
     }
 }
 
-private fun hideMenuTarget(target: HideTarget): CollectTarget<HideTarget> = when (target) {
-    is HideTarget.Tag -> CollectTarget(target.tag, target.label, CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), target)
+internal fun hideMenuTarget(target: HideTarget, translations: Map<String, String>): CollectTarget<HideTarget> = when (target) {
+    is HideTarget.Tag -> CollectTarget(
+        target.tag, postTagChipLabel(target.label, translations[target.tag]), CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), target,
+    )
     is HideTarget.Creator ->
         CollectTarget("creator:${target.creator.identityKey()}", target.label, CollectTargetVisual.Icon(Icons.Outlined.PersonOff), target)
 }
