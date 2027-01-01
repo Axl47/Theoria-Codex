@@ -190,6 +190,17 @@ class Rule34VideoSourceAdapterTest {
     }
 
     @Test
+    fun `a refused tag lookup is a failure rather than an empty answer`() = runTest {
+        suspend fun lookup(status: Int) = KvsVideoSourceAdapter(
+            KvsVideoSite.RULE34GEN,
+            httpClient = QueueHttpClient(SourceHttpResponse(statusCode = status, body = "")),
+        ).autocompleteTags("a", limit = 5)
+
+        assertEquals(SourceFailureReason.NETWORK, sourceFailureReason { lookup(503) })
+        assertEquals(SourceFailureReason.RATE_LIMITED, sourceFailureReason { lookup(429) })
+    }
+
+    @Test
     fun `tag lookup cancellation is not degraded to an empty list`() = runTest {
         assertCancellationEscapes(successfulResponses = 0) { trendingTags(limit = 2) }
         assertCancellationEscapes(successfulResponses = 1) { trendingTags(limit = 2) }
