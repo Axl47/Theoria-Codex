@@ -241,7 +241,8 @@ class HitomiSourceAdapter(
         ids.asList().mapConcurrent(hydrationConcurrency) { galleryId ->
             try {
                 fetchGallery(galleryId, sparse = true)
-            } catch (_: HitomiGalleryException) {
+            } catch (error: HitomiGalleryException) {
+                if (error.reason != SourceFailureReason.PARSE) throw error
                 null
             }
         }.filterNotNull().distinctBy(Post::id)
