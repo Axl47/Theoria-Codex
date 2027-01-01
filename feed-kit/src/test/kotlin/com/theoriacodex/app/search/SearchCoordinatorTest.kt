@@ -159,6 +159,30 @@ class SearchCoordinatorTest {
     }
 
     @Test
+    fun `a later page publishes the sources that answered without waiting for a slow one`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val pixiv = TestAdapter(SourceKey.PIXIV)
+        val slow = TestAdapter(SourceKey.DANBOORU)
+        val coordinator = coordinator(pixiv, slow)
+        val query = unifiedQuery("page")
+        val first = coordinator.executeInitial(query, SearchSourceScope.GlobalUnified) as SearchExecutionResult.Success
+        val answer = slow.onSearch
+        slow.onSearch = { asked, token ->
+            release.await()
+            answer(asked, token)
+        }
+        val early = CompletableDeferred<List<Post>>()
+
+        val page = async { coordinator.executePage(first.continuation) { posts -> early.complete(posts) } }
+
+        assertEquals(listOf(SourceKey.PIXIV), early.await().map { it.id.source })
+        release.complete(Unit)
+        val finished = page.await() as SearchPageResult.Success
+        assertEquals(listOf(SourceKey.PIXIV, SourceKey.DANBOORU), finished.posts.map { it.id.source })
+        assertFalse(finished.continuation.canLoadMore)
+    }
+
+    @Test
     fun `opening Search does not wait for saved suggestions, which only an exact-tag source needs`() = runTest {
         val loaded = CompletableDeferred<Unit>()
         val store = object : TagSuggestionStore by NoOpTagSuggestionStore {

@@ -355,11 +355,14 @@ class SearchCoordinator(
         return SourceRunStatus(source, SourceRunState.FAILED, failureReason = reason, errorMessage = error.message)
     }
 
-    override suspend fun executePage(continuation: SearchContinuation): SearchPageResult {
+    override suspend fun executePage(
+        continuation: SearchContinuation,
+        onPartial: (suspend (List<Post>) -> Unit)?,
+    ): SearchPageResult {
         currentCoroutineContext().ensureActive()
         return runCatchingPreservingCancellation {
             when (val mode = continuation.query.mode) {
-                QueryMode.Unified -> executeUnifiedPage(continuation)
+                QueryMode.Unified -> executeUnifiedPage(continuation, onPartial)
                 is QueryMode.Source -> executeSourcePage(continuation, mode.source)
             }
         }.getOrElse { error ->
@@ -371,7 +374,10 @@ class SearchCoordinator(
         }
     }
 
-    private suspend fun executeUnifiedPage(continuation: SearchContinuation): SearchPageResult {
+    private suspend fun executeUnifiedPage(
+        continuation: SearchContinuation,
+        onPartial: (suspend (List<Post>) -> Unit)?,
+    ): SearchPageResult {
         val excluded = excludedStatuses(
             continuation.sourceScope,
             continuation.availableSources,
@@ -381,7 +387,16 @@ class SearchCoordinator(
             source !in continuation.failedSources && !continuation.cursor.pageTokens[source].isNullOrBlank()
         }
         if (pageable.isEmpty()) return SearchPageResult.Success(continuation.executionKey, emptyList(), excluded, continuation.ended())
-        val result = registry.unifiedOrchestrator().nextPage(continuation.cursor, pageable)
+        val result = registry.unifiedOrchestrator().nextPage(
+            continuation.cursor,
+            pageable,
+            onPartial?.let { publish ->
+                { partial ->
+                    fileMirrors.learn(partial.items)
+                    publish(partial.items)
+                }
+            },
+        )
         currentCoroutineContext().ensureActive()
         val statuses = mergeFeedStatuses(excluded, result.statuses)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {

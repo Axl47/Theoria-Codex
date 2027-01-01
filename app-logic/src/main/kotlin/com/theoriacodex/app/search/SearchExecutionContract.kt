@@ -33,7 +33,10 @@ interface SearchExecutionService {
         onPartial: (suspend (SearchExecutionResult.Success) -> Unit)? = null,
     ): SearchExecutionResult
 
-    suspend fun executePage(continuation: SearchContinuation): SearchPageResult
+    suspend fun executePage(
+        continuation: SearchContinuation,
+        onPartial: (suspend (List<Post>) -> Unit)? = null,
+    ): SearchPageResult
 
     suspend fun retrySource(
         query: Query,

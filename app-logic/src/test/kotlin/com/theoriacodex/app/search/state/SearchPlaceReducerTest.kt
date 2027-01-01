@@ -56,6 +56,29 @@ class SearchPlaceReducerTest {
     }
 
 
+    @Test
+    fun `a page shows early answers below the grid and keeps its place until every source answered`() {
+        val shown = root(1L, query("shown"))
+        val first = showing(shown.query, listOf(post("one"))).let {
+            it.copy(execution = it.execution.copy(continuation = continuation(shown, more = true)))
+        }
+        val loading = first.reduce(SearchStateChange.BeginRequest(page(2L, first)))
+
+        val early = loading.reduce(SearchStateChange.PagePartial(2L, listOf(post("two"))))
+        val stale = loading.reduce(SearchStateChange.PagePartial(1L, listOf(post("two"))))
+        val cancelled = early.reduce(SearchStateChange.RequestCancelled(2L))
+        val finished = early.reduce(SearchStateChange.PageResult(2L, nextPage(shown, listOf(post("two"), post("late")))))
+
+        assertEquals(listOf("one", "two"), early.content.results.map { it.id.sourcePostId })
+        assertEquals(2L, early.execution.activeRequestId)
+        assertEquals(first.execution.continuation, early.execution.continuation)
+        assertEquals(loading, stale)
+        assertEquals(first.execution.continuation, cancelled.execution.continuation)
+        assertTrue(cancelled.content.canLoadMore)
+        assertEquals(listOf("one", "two", "late"), finished.content.results.map { it.id.sourcePostId })
+        assertNull(finished.execution.activeRequestId)
+    }
+
 
     private fun SearchUiState.reduce(change: SearchStateChange): SearchUiState = SearchStateReducer.reduce(this, change).state
 
