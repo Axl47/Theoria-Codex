@@ -47,10 +47,16 @@ internal suspend fun SourceHttpClient.getChecked(
     .requireSuccess("$siteLabel request failed", authBlockedBody, providerMessage)
     .body
 
-internal suspend fun SourceHttpClient.getCheckedOrNull(siteLabel: String, url: String, headers: Map<String, String>): String? {
-    val response = sourceRequest(siteLabel) { get(url = url, headers = headers) }
+internal suspend fun SourceHttpClient.getCheckedOrNull(
+    siteLabel: String,
+    url: String,
+    headers: Map<String, String>,
+    query: Map<String, String> = emptyMap(),
+    providerMessage: (String) -> String? = { null },
+): String? {
+    val response = sourceRequest(siteLabel) { get(url = url, query = query, headers = headers) }
     if (response.statusCode == 404) return null
-    return response.requireSuccess("$siteLabel request failed").body
+    return response.requireSuccess("$siteLabel request failed", providerMessage = providerMessage).body
 }
 
 internal suspend fun UserApiKeyCredentialLookup.keysFor(use: ApiKeyUse, siteLabel: String): UserApiKey? {
