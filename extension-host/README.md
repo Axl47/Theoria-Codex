@@ -40,9 +40,9 @@ and that no copy on the device is signed with another key. It is kept as `noBack
 and loaded like a debug-folder file, from a private read-only copy, so it is no Android package: no install dialog, no
 developer verification, and another app cannot replace or remove it. A copy of its own stands in for an installed
 package of the same name, unless the other app has updated that package past it with the same key. A fresh install turns the extension on, since installing it is the choice; an update keeps
-the user's choice; removing it deletes the file and its trust. Repos live in `ExtensionChoices` beside trust and, like
-it, are not in profile backups. Nothing checks for updates in the background: the Extensions page asks the repos each
-time it opens.
+the user's choice; removing it deletes the file and its trust. Repos live in `ExtensionChoices` beside trust. Profile
+backups carry the repos, never the trust. The Extensions page asks the repos for updates each time it opens, and the
+periodic background job asks those it last read more than a day ago, or a week ago on a metered network.
 
 **Changes on the device.** The app listens for package broadcasts while it runs, in every build, and debug builds also
 watch the APK folder. Both start before the extensions first load. Each change lists the device again and loads only
@@ -121,9 +121,9 @@ languages) and every extension's preferences, which can hold a server's address 
 | `ExtensionHost` | same | Gives extensions what they ask the service locator for: the application, a `Json`, and an HTTP client. The client derives from the app's own, sharing its connection pool and IPv4/IPv6 judgement, with Mihon's interceptors and timeouts, a queue of its own and the system WebView's cookies for every host, as Mihon's has (see "Browser checks"). |
 | `MihonSeriesSource`, `AniyomiSeriesSource` | same | Presents one extension source as the app's `SeriesSource` (`core-domain`): popular, latest and search list series, a series has details and chapters (episodes), and a chapter gives its pages when it is opened (an episode its streams). A source's search filters become the app's `SeriesFilter`s (`MihonFilters.kt`, `AniyomiFilters.kt`); a search sets the values chosen onto a list the source makes afresh, matching each by place, kind and name, and leaves one that no longer lines up at the source's default; later pages of the same search reuse that list, as Mihon does. A Mihon source's memo on a series or chapter (data it keeps to open it again) is stored with it and set back on the series or chapter rebuilt in a later run. |
 | `ExtensionImages` | same | Fetches covers and pages through the extension's own HTTP client. Each address handed to the image loader ends in a `#mihon=` tag naming the source by its full key (so sources of two kinds with the same numeric id stay apart), with a code only this install can compute; an interceptor on the app's media client answers those. Stored covers are plain addresses, tagged each time one is drawn or saved for a post (`SeriesCovers.address`), for both kinds. A tag needs only the series' source key, so this loads nothing; the source's extension alone loads when the image is first requested, and a cover whose source is not on loads as an ordinary request. |
-| App seam | `app/.../extensions/ExtensionSourceHost.kt`, `app/.../di/ExtensionSources.kt` | The application creates the host. Nothing loads at startup: the extensions that are on load once, off the main thread, the first time the Series tab asks for sources or an image address ending in `#mihon=` is requested. The manifest holds `QUERY_ALL_PACKAGES`, as Mihon does: extension packages share only a declared feature, which a `<queries>` element cannot match. |
+| App seam | `app/.../extensions/ExtensionSourceHost.kt`, `app/.../di/ExtensionSources.kt` | The application creates the host. Nothing loads at startup: the extensions that are on load once, off the main thread, the first time the Series tab asks for sources, and an image address ending in `#mihon=` loads only the extension it belongs to. The manifest holds `QUERY_ALL_PACKAGES`, as Mihon does: extension packages share only a declared feature, which a `<queries>` element cannot match. |
 | Series | `feature-series`, `app/.../series/`, `core-data` `SeriesRepository` | The Series tab and series page, the Extensions page (also reached from Settings), the Viewer session over a series' chapters, and the `series` and `series_entries` tables that keep followed series, read state and progress. Pages are never stored. |
-| Backup | `core-data` `SeriesBackupRecords.kt`, `TachiyomiBackup.kt`, `RoomProfileBackupStore` | Profile backups hold the series the user follows, started reading or chose a reading mode for, with every stored chapter's read state and last page (`library.series`, backup version 3; a backup without series is still written as version 2). Series are stored once for the whole app, not per profile, so they are backed up once. A restore adds: a series already stored becomes followed, takes a reading mode and a Continue point if it had none, and each chapter takes the further progress of the two sides; a series or chapter without a memo takes the backup's. A chapter only the backup has arrives as not listed when the device already holds the series' list, so it is not counted as unread. A series over 20,000 chapters is cut to that many, keeping the Continue point, then chapters with progress, then listed ones, so every backup the app writes is one it restores. A cover is written and read as the plain address the source gave, so a restored series shows its cover at once; the series' own source decides how it is fetched. Trust is never in a backup, so a restored series shows "Extension unavailable" until its extension is installed and turned on. Restore backup also takes a Mihon, TachiyomiJ2K or Anikku backup (`.tachibk`, gzip around protobuf; manga in field 1, Anikku's anime in field 501) and merges its series the same way (`ProfileBackupService.importSeries`): those apps name sources by the same numbers and series and entries by the same addresses, so each lands on its extension source here (`SeriesKind.extensionSourceKey`). A series comes along when followed or started, with read state, last page or playback position, the entry history read last as its Continue point, and the memos of the series and its chapters (fields 112 and 13). |
+| Backup | `core-data` `SeriesBackupRecords.kt`, `TachiyomiBackup.kt`, `RoomProfileBackupStore` | Profile backups hold the series the user follows, started reading or chose a reading mode for, with every stored chapter's read state and last page (`library.series`, which needs at least backup version 3). Series are stored once for the whole app, not per profile, so they are backed up once. A restore adds: a series already stored becomes followed, takes a reading mode and a Continue point if it had none, and each chapter takes the further progress of the two sides; a series or chapter without a memo takes the backup's. A chapter only the backup has arrives as not listed when the device already holds the series' list, so it is not counted as unread. A series over 20,000 chapters is cut to that many, keeping the Continue point, then chapters with progress, then listed ones, so every backup the app writes is one it restores. A cover is written and read as the plain address the source gave, so a restored series shows its cover at once; the series' own source decides how it is fetched. Trust is never in a backup, so a restored series shows "Extension unavailable" until its extension is installed and turned on. Restore backup also takes a Mihon, TachiyomiJ2K or Anikku backup (`.tachibk`, gzip around protobuf; manga in field 1, Anikku's anime in field 501) and merges its series the same way (`ProfileBackupService.importSeries`): those apps name sources by the same numbers and series and entries by the same addresses, so each lands on its extension source here (`SeriesKind.extensionSourceKey`). A series comes along when followed or started, with read state, last page or playback position, the entry history read last as its Continue point, and the memos of the series and its chapters (fields 112 and 13). |
 
 ## Anime extensions
 
@@ -264,7 +264,7 @@ goes after those. `ExtensionsLiveTest#aCopySignedWithAnotherKeyIsOff` runs after
 Followed series are checked for new chapters, in the sources of extensions that are on, by pulling down on the Series
 tab and by a periodic background job
 (`SeriesUpdateJobService`, every 12 hours unless Settings > Check for updates says otherwise), scheduled while a
-series, a followed creator or a saved search exists. A chapter is new when its address was not stored before. Pulling
+followed series, a followed creator, a saved search or an extension installed from a repo exists. A chapter is new when its address was not stored before. Pulling
 down only stores what it finds; the background job's announce pass (ADR 0250) posts one local notification per series
 that gained some, which opens its page. The same test class proves it; `theBackgroundCheckNotifiesTheNewChapter` runs the
 job itself:
@@ -341,12 +341,11 @@ What the feature still lacks.
   behind one is skipped that round; a chapter page that fails a check inside the Viewer shows the Viewer's usual
   failure.
 - **Protobuf and extra image decoders**, used by about 1% of manga extensions.
-- **Update checks in the background.** Repos are asked for updates only when the Extensions page opens, and nothing
-  notifies about them.
+- **Update notifications.** The background job finds extension updates, but nothing notifies about them.
 - **Other extension API versions.** Only Mihon's API 1.6 and Aniyomi's versions 14 and 16 load, which is all the
   indexes held besides Aniyomi's newest, 17. Torrent streams and seasons are not supported.
-- **A limit on calls.** Loading an extension, reading its settings and looking up an episode's streams have a time
-  limit; a listing or page request that hangs inside extension code is bounded only by the HTTP client's timeouts.
+- **A limit on calls.** Every extension call has a time limit, 120 s for a listing or a page, but one that ignores
+  cancellation keeps its thread after the app stops waiting.
 - **Cancellation.** An image fetch that the app cancels still runs to completion on the extension's client.
 - **Pages that share an image address.** A source whose pages name the same image address and differ only in the
   request's headers or body would show one image for all.
@@ -356,8 +355,7 @@ What the feature still lacks.
 Delete `extension-host/`, `app/src/main/java/com/theoriacodex/app/extensions/` and its use in `TheoriaApplication`, and
 `ExtensionSourceLiveTest`. Then remove the module's lines from
 `settings.gradle.kts`, `app/build.gradle.kts` (the `abiFilters` line too), the root `build.gradle.kts`, `scripts/check.sh`,
-`scripts/verify_device_apk.py`, `scripts/detekt_changed.sh`, `config/quality/hotspot-budgets.json` and its Detekt
-baseline, the four library aliases and the `quickjs` version in `gradle/libs.versions.toml` (and the JitPack
+`scripts/verify_device_apk.py`, `scripts/detekt_cli.sh` and `config/quality/hotspot-budgets.json`, the four library aliases and the `quickjs` version in `gradle/libs.versions.toml` (and the JitPack
 repository it alone resolves from in `settings.gradle.kts`), the cleartext rule for
 `127.0.0.1` and `localhost` in `app/src/main/res/xml/network_security_config.xml`, and the permissions, service and activity it added to the manifest. The seam
 in `:app` and `:media-kit` (`SeriesDependencies`, `AppHttpClients`' `extensionMedia`) does nothing without a host, but the Series tab then has nothing to show, so it goes too (`TopLevelDestination.Series`); `feature-series` and the
