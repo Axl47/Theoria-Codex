@@ -48,6 +48,7 @@ data class CreatorFeedState(
     val nextPageToken: String? = null,
     val errorMessage: String? = null,
     val failureReason: CreatorFailureReason? = null,
+    val failedRequest: CreatorRequestKind? = null,
     val emptyReason: CreatorEmptyReason? = null,
 ) {
     val needsLoad: Boolean get() = cards.posts.isEmpty() && emptyReason == null && errorMessage == null
@@ -70,6 +71,7 @@ data class CreatorUiState(
     val nextPageToken: String? = null,
     val errorMessage: String? = null,
     val failureReason: CreatorFailureReason? = null,
+    val failedRequest: CreatorRequestKind? = null,
     val emptyReason: CreatorEmptyReason? = CreatorEmptyReason.NO_CREATOR,
     val nextRequestGeneration: Long = 1L,
     val activeRequest: CreatorRequestIdentity? = null,
@@ -77,7 +79,7 @@ data class CreatorUiState(
 ) {
     val results: List<Post> get() = cards.posts
 
-    val canLoadMore: Boolean get() = !nextPageToken.isNullOrBlank()
+    val canLoadMore: Boolean get() = !isRefreshing && !nextPageToken.isNullOrBlank()
 
     val merged: Boolean get() = members.size > 1
 
@@ -157,15 +159,8 @@ fun CreatorUiState.reduce(action: CreatorAction): CreatorTransition = when (acti
     } else {
         beginRequest(CreatorRequestKind.REFRESH)
     }
-    CreatorAction.LoadNextPage, CreatorAction.RetryPage -> {
-        if (creator == null || isRefreshing || isPaging || !canLoadMore ||
-            (errorMessage != null && action != CreatorAction.RetryPage)
-        ) {
-            unchanged()
-        } else {
-            beginRequest(CreatorRequestKind.PAGE)
-        }
-    }
+    CreatorAction.LoadNextPage -> if (errorMessage != null) unchanged() else nextPage()
+    CreatorAction.RetryPage -> if (failedRequest == CreatorRequestKind.REFRESH) reduce(CreatorAction.Refresh) else nextPage()
     CreatorAction.Reconnected -> reconnected()
     CreatorAction.SourceUnavailable -> sourceUnavailable()
     is CreatorAction.OpenResult -> openResult(action)
@@ -174,7 +169,7 @@ fun CreatorUiState.reduce(action: CreatorAction): CreatorTransition = when (acti
     is CreatorAction.PageLoaded -> pageLoaded(action)
     is CreatorAction.RequestFailed -> {
         if (activeRequest != action.request) unchanged() else CreatorTransition(
-            failed(action.message, action.reason, action.request.kind == CreatorRequestKind.REFRESH, action.failedMembers)
+            failed(action.message, action.reason, action.request.kind, action.failedMembers)
         )
     }
     is CreatorAction.RequestCancelled -> cancelled(action)
@@ -185,7 +180,7 @@ private fun CreatorUiState.sourceUnavailable() = CreatorTransition(
         if (merged) "Creator browsing is not available for the linked profiles."
         else "Creator browsing is not available for ${creator?.source?.id?.lowercase()}.",
         CreatorFailureReason.UNSUPPORTED_SOURCE,
-        clearResults = true,
+        CreatorRequestKind.REFRESH,
         failedMembers = members.mapTo(mutableSetOf()) { it.followKey() },
     ).copy(parkedFeeds = emptyMap())
 )
@@ -194,7 +189,7 @@ private fun CreatorUiState.reconnected(): CreatorTransition {
     if (creator == null || isRefreshing || isPaging) return unchanged()
     val reset = copy(
         parkedFeeds = parkedFeeds.mapValues { (_, feed) ->
-            if (feed.failureReason?.retriesOnReconnect == true) feed.copy(errorMessage = null, failureReason = null) else feed
+            if (feed.failureReason?.retriesOnReconnect == true) feed.copy(errorMessage = null, failureReason = null, failedRequest = null) else feed
         },
     )
     if (errorMessage == null || failureReason?.retriesOnReconnect != true) return CreatorTransition(reset)
@@ -214,6 +209,7 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
         isPaging = false,
         errorMessage = null,
         failureReason = null,
+        failedRequest = null,
         emptyReason = if (loaded.results.isEmpty() && loaded.heldPosts.isEmpty()) CreatorEmptyReason.NO_RESULTS else null,
         activeRequest = null,
     ))
@@ -241,6 +237,9 @@ private fun CreatorUiState.cancelled(action: CreatorAction.RequestCancelled): Cr
     ))
 }
 
+private fun CreatorUiState.nextPage(): CreatorTransition =
+    if (creator == null || isPaging || !canLoadMore) unchanged() else beginRequest(CreatorRequestKind.PAGE)
+
 private fun CreatorUiState.beginRequest(kind: CreatorRequestKind): CreatorTransition {
     val selected = requireNotNull(creator)
     val request = CreatorRequestIdentity(nextRequestGeneration, kind, queryHashFor(selectedFeed))
@@ -249,9 +248,9 @@ private fun CreatorUiState.beginRequest(kind: CreatorRequestKind): CreatorTransi
         copy(
             isRefreshing = kind == CreatorRequestKind.REFRESH,
             isPaging = kind == CreatorRequestKind.PAGE,
-            nextPageToken = token,
             errorMessage = null,
             failureReason = null,
+            failedRequest = null,
             emptyReason = null,
             nextRequestGeneration = request.generation + 1L,
             activeRequest = request,
@@ -274,6 +273,7 @@ private fun CreatorUiState.openCreator(action: CreatorAction.OpenCreator): Creat
         parkedFeeds = emptyMap(),
         details = null,
         cards = FeedCards(),
+        nextPageToken = null,
     ).let { opened -> opened.copy(queryHash = opened.queryHashFor(first)) }.beginRequest(CreatorRequestKind.REFRESH)
 }
 
@@ -296,6 +296,7 @@ private fun CreatorUiState.selectFeed(feed: AccountFeed): CreatorTransition {
         nextPageToken = target.nextPageToken,
         errorMessage = target.errorMessage,
         failureReason = target.failureReason,
+        failedRequest = target.failedRequest,
         emptyReason = target.emptyReason,
         isRefreshing = false,
         isPaging = false,
@@ -304,7 +305,8 @@ private fun CreatorUiState.selectFeed(feed: AccountFeed): CreatorTransition {
     return if (target.needsLoad) switched.beginRequest(CreatorRequestKind.REFRESH) else CreatorTransition(switched)
 }
 
-private fun CreatorUiState.parkedState() = CreatorFeedState(cards, nextPageToken, errorMessage, failureReason, emptyReason)
+private fun CreatorUiState.parkedState() =
+    CreatorFeedState(cards, nextPageToken, errorMessage, failureReason, failedRequest, emptyReason)
 
 private fun CreatorUiState.openResult(action: CreatorAction.OpenResult): CreatorTransition {
     val selected = creator ?: return unchanged()
@@ -325,21 +327,24 @@ private fun CreatorUiState.openResult(action: CreatorAction.OpenResult): Creator
 private fun CreatorUiState.failed(
     message: String,
     reason: CreatorFailureReason,
-    clearResults: Boolean,
+    request: CreatorRequestKind,
     failedMembers: Set<String> = emptySet(),
-): CreatorUiState = copy(
-    cards = if (clearResults) FeedCards() else cards,
-    failedMembers = if (clearResults) failedMembers else this.failedMembers + failedMembers,
-    suppliers = if (clearResults) emptyMap() else suppliers,
-    heldPosts = if (clearResults) emptyList() else heldPosts,
-    nextPageToken = if (clearResults) null else nextPageToken,
-    isRefreshing = false,
-    isPaging = false,
-    errorMessage = message,
-    failureReason = reason,
-    emptyReason = if (reason == CreatorFailureReason.UNSUPPORTED_SOURCE) CreatorEmptyReason.UNSUPPORTED_SOURCE else null,
-    activeRequest = null,
-)
+): CreatorUiState {
+    val unsupported = reason == CreatorFailureReason.UNSUPPORTED_SOURCE
+    val kept = if (!unsupported) this else copy(
+        cards = FeedCards(), failedMembers = emptySet(), suppliers = emptyMap(), heldPosts = emptyList(), nextPageToken = null,
+    )
+    return kept.copy(
+        failedMembers = kept.failedMembers + failedMembers,
+        isRefreshing = false,
+        isPaging = false,
+        errorMessage = message,
+        failureReason = reason,
+        failedRequest = request,
+        emptyReason = CreatorEmptyReason.UNSUPPORTED_SOURCE.takeIf { unsupported },
+        activeRequest = null,
+    )
+}
 
 private fun CreatorUiState.unchanged(): CreatorTransition = CreatorTransition(this)
 

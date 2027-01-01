@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.theoriacodex.app.creator.state.CreatorAction
+import com.theoriacodex.app.creator.state.CreatorRequestKind
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FeedFabRestoreState
@@ -177,6 +178,19 @@ class AccountCreatorScreenTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(posts.size + 1)
 
         compose.onNodeWithText("Page failed", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed refresh says so above the posts it kept, with Retry`() {
+        val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
+        val actions = mutableListOf<CreatorAction>()
+        val state = accountState(AccountDetails(uploadCount = 40))
+        show(state.copy(cards = FeedCards(posts), errorMessage = "Refresh failed", failedRequest = CreatorRequestKind.REFRESH, nextPageToken = null), actions)
+
+        compose.onNodeWithText("Refresh failed", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Retry").performClick()
+
+        compose.runOnIdle { assertEquals(listOf<CreatorAction>(CreatorAction.RetryPage), actions) }
     }
 
     @Test
