@@ -502,16 +502,15 @@ class SearchCoordinator(
 
     suspend fun resolvePostForSearch(postId: PostId, executionKey: String): Post? {
         resolvedPostsByExecution[executionKey]?.get(postId)?.let { return it }
-        if (shouldDeferResolve(postId, executionKey)) return null
+        if (shouldDeferResolve(postId, executionKey)) throw SourceAdapterException(SourceFailureReason.RATE_LIMITED)
         val adapter = registry.adapterFor(postId.source) ?: return null
         return try {
             val resolved = postResolutions.resolve(postId) { adapter.resolvePost(postId) } ?: return null
             rememberResolvedPost(resolved, executionKey)
             resolved
         } catch (error: SourceAdapterException) {
-            if (error.reason != SourceFailureReason.RATE_LIMITED) throw error
-            rememberResolveFailure(postId, error.reason, executionKey)
-            null
+            if (error.reason == SourceFailureReason.RATE_LIMITED) rememberResolveFailure(postId, error.reason, executionKey)
+            throw error
         }
     }
 

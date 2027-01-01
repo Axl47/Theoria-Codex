@@ -91,6 +91,7 @@ import com.theoriacodex.app.viewer.feedCardRetryDelayMs
 import com.theoriacodex.app.viewer.retryingFeedCard
 import com.theoriacodex.app.viewer.viewerReturnCorners
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.adapter.isRateLimitedSourceFailure
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -283,6 +284,10 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         private set
     private var attempted = false
     private val recoveryAttemptedUrls = mutableSetOf<String>()
+    var lookupError by mutableStateOf<Throwable?>(null)
+        private set
+    var failedLookups = 0
+        private set
 
     fun requestPreview(scope: CoroutineScope, resolver: (suspend (PostId) -> Post?)?) {
         if (attempted || resolver == null) return
@@ -290,7 +295,11 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         pending = true
         scope.launch {
             try {
-                resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
+                resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrElse { error ->
+                    failedLookups += 1
+                    lookupError = error
+                    null
+                } ?: return@launch
                 onResolved()
             } finally {
                 pending = false
@@ -300,6 +309,11 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
 
     fun canRecover(canRecoverAtAll: Boolean, error: Throwable, location: String?): Boolean =
         canRecoverAtAll && isHttpNotFound(error) && recoveryAttemptedUrls.add(location.orEmpty())
+    fun forgetFailedLookup() {
+        lookupError = null
+        attempted = false
+    }
+
 
     suspend fun recover(
         current: Post,
@@ -496,6 +510,16 @@ private fun CardVideoLookupEffect(
         }
     }
     val awaitingVideo = playbackActive && videoRef == null && resolution.pending
+    LaunchedEffect(resolution, resolution.lookupError, playbackActive) {
+        val error = resolution.lookupError ?: return@LaunchedEffect
+        if (error.isRateLimitedSourceFailure) {
+            if (!playbackActive) resolution.forgetFailedLookup()
+        } else if (playbackActive) {
+            delay(error.feedCardRetryDelayMs(resolution.failedLookups - 1) ?: return@LaunchedEffect)
+            resolution.forgetFailedLookup()
+            resolution.requestPreview(scope, currentResolvePostById)
+        }
+    }
     LaunchedEffect(activation, awaitingVideo, videoRef == null) {
         if (awaitingVideo) activation.begin() else if (videoRef == null) activation.end()
     }

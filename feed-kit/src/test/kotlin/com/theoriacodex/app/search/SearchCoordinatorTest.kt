@@ -455,11 +455,11 @@ class SearchCoordinatorTest {
 
         adapter.resolveFailure = SourceAdapterException(SourceFailureReason.RATE_LIMITED, "429")
         val limitedId = PostId(SourceKey.IWARA, "limited")
-        assertEquals(null, coordinator.resolvePostForSearch(limitedId, key))
-        assertEquals(null, coordinator.resolvePostForSearch(limitedId, key))
+        assertRateLimited { coordinator.resolvePostForSearch(limitedId, key) }
+        assertRateLimited { coordinator.resolvePostForSearch(limitedId, key) }
         assertEquals(3, adapter.resolveCalls)
         now += 31_000L
-        assertEquals(null, coordinator.resolvePostForSearch(limitedId, key))
+        assertRateLimited { coordinator.resolvePostForSearch(limitedId, key) }
         assertEquals(4, adapter.resolveCalls)
     }
 
@@ -609,6 +609,11 @@ class SearchCoordinatorTest {
         authorName = null,
         createdAtEpochMs = null,
     )
+
+    private suspend fun assertRateLimited(block: suspend () -> Unit) {
+        val failure = runCatching { block() }.exceptionOrNull()
+        assertEquals(SourceFailureReason.RATE_LIMITED, (failure as? SourceAdapterException)?.reason)
+    }
 
     private fun coordinator(vararg adapters: TestAdapter): SearchCoordinator = coordinator(
         InMemoryQueryRepository(),
