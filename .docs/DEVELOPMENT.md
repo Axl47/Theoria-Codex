@@ -4,17 +4,20 @@ Detailed architecture, storage, release, and verification notes. See the [README
 
 ## Architecture
 
-- `app`: startup, the dependency container, the Compose shell and top-level navigation, the routes that wire each screen to the container, deep links, update UI, and App lock with the main Settings screen.
-- `feature-viewer`, `feature-search`, `feature-library` (Codex and Recents), `feature-discover` (For You and creator profiles), `feature-series` (the Series tab and a series' page), `feature-settings` (Settings, Sites, statistics, source accounts, backup): one screen family each. A feature may use the kits, `app-logic` and `core-*`, never another feature; a route in `app` passes in whatever one feature needs from another.
-- `ui-kit`, `media-kit`, `vision-kit`, `feed-kit`: code that several features share, lowest first. `ui-kit` holds theme, navigation types and common components; `media-kit` holds HTTP clients, image and video playback infrastructure, downloads and diagnostics; `vision-kit` holds the opt-in on-device picture tagger (its model download, the LiteRT runner on the CPU, and the Library's tagging); `feed-kit` holds the search coordinator, result cards and the pieces Viewer, Search and the other features all draw. A kit may use only kits before it.
+- `app`: startup, the dependency container, the Compose shell and top-level navigation, the routes that wire each screen to the container, deep links, update UI, and App lock.
+- `feature-viewer`, `feature-search`, `feature-library` (Codices, saved searches, History and downloads), `feature-discover` (For You and creator profiles), `feature-series` (the Series tab and a series' page), `feature-settings` (Settings, Sites, statistics, source accounts, backup): one screen family each. A feature may use the kits, `app-logic` and `core-*`, never another feature; a route in `app` passes in whatever one feature needs from another.
+- `ui-kit`, `media-kit`, `vision-kit`, `feed-kit`: code for features and `app` to share, lowest first. `ui-kit` holds theme, navigation types and common components; `media-kit` holds HTTP clients, image and video playback infrastructure, downloads and diagnostics; `vision-kit` holds the opt-in on-device picture models (their downloads, the LiteRT runner on the CPU, the Library's tagging and its search by description), which only `app` uses; `feed-kit` holds the search coordinator, result cards and the pieces Viewer, Search and the other features all draw. A kit may use only kits before it.
 - `core-domain`: immutable domain models, source adapter contracts, query state, capability gates, unified search orchestration, and recommendation primitives.
 - `app-logic`: platform-free Search reducers, visibility filtering, feed/media policy, recommendation policy, and duration scheduling.
 - `core-data`: storage-independent repository contracts, shared policy, DataStore-backed Settings/UI restore, and the remaining bounded atomic-file repositories.
 - `core-data-android`: Room ownership for Codex membership, versioned post snapshots, and profile Likes.
 - `core-sources`: real source integrations, HTTP infrastructure, source helper policy, media MIME helpers, and opt-in live provider health tooling.
+- `extension-host`: runs Mihon and Aniyomi extensions as series sources; see its [README](../extension-host/README.md).
 - `core-stubs`: fixture-backed source adapters and provider contract tests for deterministic development and CI coverage.
 - `baseline-profile`: connected profile generation for the optimized release app: cold start, top-level navigation, the feed, Viewer and Search editor, and Series, the vertical reader and the For You deck.
+- `macrobenchmark`: performance measurements on a physical phone; see its [README](../macrobenchmark/README.md).
 - `benchmark-journeys`: UI steps the profile generator and the macrobenchmark both run.
+- `detekt-rules`: the project's own Detekt rules.
 
 Kotlin package names predate the module split and do not name the module: `com.theoriacodex.app.viewer`, for example, spans `media-kit`, `feed-kit` and `feature-viewer`. `scripts/check.sh` enforces the layering (`module_layering`) and that every kit and feature is in each list of checked modules (`module_registration`).
 
@@ -26,27 +29,13 @@ Search and Creator execution services return immutable results to those route ow
 
 ## Local Persistence
 
-Runtime state is local-first. The production owners are:
-
-- `databases/theoria_content.db`: Room owns Codices, ordered membership, reusable versioned post snapshots, profile Likes, Recents, durable media-duration decisions, and cross-boundary transactions.
-- `theoria_codex/settings_store_v3.json`: typed DataStore file for source settings, profiles, favorites, blacklists, Viewer settings, health snapshots, and cache preferences.
-- `theoria_codex/ui_restore_store_v2.json`: typed DataStore file for the selected tab, Library section, Search scroll state, and feed filters.
-- `theoria_codex/query_store.json`: applied queries; Search scroll state belongs to UI restore storage.
-- `theoria_codex/pinned_searches.json`: bounded named searches independent of rolling history.
-- `theoria_codex/reading_positions.json`: last gallery page, separate from Recents' highest-page progress.
-- `theoria_codex/offline_media`: verified complete media copies shared across offline collections, separate from disposable playback caches.
-- `theoria_codex/pending_profile_restore.json`: temporary durable intent used to complete an interrupted additive backup restore before opening routes.
-- `theoria_codex/tag_suggestions.json`: learned/cached tag suggestions seeded from the bundled `tag_store.json` asset.
-- `theoria_codex/update_state.json`: startup updater state, ignored/remind-later choices, pending install metadata, and changelog state.
-- `theoria_codex/cache/thumbnails` and `theoria_codex/cache/full`: local media cache folders.
-
-Whole-file stores retired by v0.8.0 (`codex_store.json`, `likes_store.json`, `recents_store.json`, `settings_store.json`, `ui_restore_store.json`) and their `.migrated-*` archives are no longer read; the app neither imports nor deletes them. Source credentials and pending Pixiv PKCE sessions use separate bounded AES-GCM envelopes under `noBackupFilesDir`, backed by Android Keystore and excluded from device transfer.
+Runtime state is local-first: one Room database (`databases/theoria_content.db`) and state files under `files/theoria_codex/`. [docs/subsystems/persistence.md](../docs/subsystems/persistence.md) lists what each holds and the rules for changing them. Source credentials and pending Pixiv PKCE sessions use separate bounded AES-GCM envelopes under `noBackupFilesDir`, backed by Android Keystore and excluded from device transfer.
 
 ## Deep Links And Imports
 
-The Android manifest handles exact Pixiv auth callback paths, source post/profile links for supported providers, and JSON file/content URIs for Codex import. Hitomi routing accepts reader links and gallery paths for anime, CG, doujinshi, manga, artist-CG, game-CG, and image-set posts, plus `artist/<slug>-all.html` creator links. Codex sharing includes post identities and portable snapshots so collection metadata can import without a live provider. Imports validate document size, depth and version before preparing entries, prefer portable snapshots and local metadata, and resolve missing legacy entries in bounded batches. Progress, cancellation and Retry survive Activity recreation; membership commits only after preparation succeeds.
+The Android manifest handles exact Pixiv auth callback paths, source post/profile links for supported providers, Theoria share links (`https://theoria.axor.dev/open` and `theoriacodex://open`), shared text and images, and JSON content URIs for Codex import. Hitomi routing accepts reader links and gallery paths for anime, CG, doujinshi, manga, artist-CG, game-CG, and image-set posts, plus `artist/<slug>-all.html` creator links. Codex sharing includes post identities and portable snapshots so collection metadata can import without a live provider. Imports validate document size, depth and version before preparing entries, prefer portable snapshots and local metadata, and resolve missing legacy entries in bounded batches. Progress, cancellation and Retry survive Activity recreation; membership commits only after preparation succeeds.
 
-Settings > Storage & Caching also exports all profiles, collections, Likes, automatic rules, follows, favorites, named searches, and preferences, with optional Recents and reading positions. Restore previews the archive and adds new profiles alongside existing data; applying global preferences is optional. Credentials, downloaded media, signed media URLs, and device paths are excluded. Interrupted restores resume from a verified intent journal.
+Settings > Backup exports all profiles, collections, Likes, automatic rules, follows, favorites, saved searches, followed series, extension repos, custom sites, statistics, and preferences, with optional History and reading positions. Restore previews the archive and adds new profiles alongside existing data; applying global preferences is optional. Credentials, downloaded media, signed media URLs, and device paths are excluded. Interrupted restores resume from a verified intent journal.
 
 Profile creation and restore reject capacity overflow before changing library data. Collection commands retain their captured destination across navigation and Activity recreation, and keep Retry or exact membership Undo available until acknowledged.
 
@@ -58,9 +47,9 @@ Release builds enable the startup updater. The updater reads GitHub prereleases 
 
 One retained startup owner manages update choices and downloads. Release history shares a short-lived fetch cache; APK transfers are cancellable, bounded by size and time, and use separate staging files before atomic publication.
 
-Shipping releases enable R8 and resource shrinking. Saved records use kotlinx.serialization with an explicit `@SerialName` on every property; the keys live in generated code, so R8 cannot rename them and the app needs no keep rules. Three things guard stored formats: golden files that older builds wrote, which tests decode to pinned values; those explicit names; and the minified `releaseAcceptance` run (`ReleaseDataAcceptanceActivity`), which writes each surface in one process and reads it back in a fresh one, including a pending profile-removal journal and a pending restore journal the second process must finish, proving the serializers survive R8. For every serializer-declared format (the DataStore files, pinned searches, reading positions and their entries, the offline manifest, the offline and download queues, the profile-removal journal, update state, the query store, tag suggestions, recent-search payloads, the credential envelope and payload, Room payloads, and the codex and stats share files), `assertStoredFormat` also checks that the surface's goldens together hold every key its serializer declares. The backup document and restore journal are assembled by hand rather than declared by one serializer, so `BackupGoldenTest` instead compares backup goldens as whole JSON trees and finishes the restore a pending-journal golden describes; the disposable Pixiv ugoira disk cache has a decode golden only. Checked-in baseline/startup profiles cover cold start, the top-level destinations, the feed, Viewer and Search editor, and Series, the vertical reader and the For You deck. The separate `releaseAcceptance` variant keeps the same optimizer behavior but uses a debug key and updater-disabled package identity for non-debuggable device acceptance.
+Shipping releases enable R8 and resource shrinking. Saved records use kotlinx.serialization with an explicit `@SerialName` on every property; the keys live in generated code, so R8 cannot rename them and saved records need no keep rules. Extensions do: see `extension-host/consumer-rules.pro`. Three things guard stored formats: golden files that older builds wrote, which tests decode to pinned values; those explicit names; and the minified `releaseAcceptance` run (`ReleaseDataAcceptanceActivity`), which writes each surface in one process and reads it back in a fresh one, including a pending profile-removal journal and a pending restore journal the second process must finish, proving the serializers survive R8. For every serializer-declared format (the DataStore files, pinned searches, reading positions and their entries, the offline manifest, the offline and download queues, the profile-removal journal, update state, the query store, tag suggestions, recent-search payloads, the credential envelope and payload, Room payloads, and the codex and stats share files), `assertStoredFormat` also checks that the surface's goldens together hold every key its serializer declares. The backup document and restore journal are assembled by hand rather than declared by one serializer, so `BackupGoldenTest` instead compares backup goldens as whole JSON trees and finishes the restore a pending-journal golden describes; the disposable Pixiv ugoira disk cache has a decode golden only. Checked-in baseline/startup profiles cover cold start, the top-level destinations, the feed, Viewer and Search editor, and Series, the vertical reader and the For You deck. The separate `releaseAcceptance` variant keeps the same optimizer behavior but uses a debug key and updater-disabled package identity for non-debuggable device acceptance.
 
-Main-channel releases are deliberate, not made for every push to `main`. A release commit updates `versionName`, its matching SemVer-derived `versionCode`, and `release-notes/v<major>.<minor>.<patch>.md`. Dispatching `.github/workflows/release.yml` on `main` verifies those three pieces agree, runs emulator acceptance, signs the APK, and only then creates the `v<major>.<minor>.<patch>` tag and publishes the checked-in user-facing notes. A failed run creates no tag, so the same version can be retried. The Android code uses `1_500_000_000 + major * 10_000 + minor * 100 + patch`, preserving the updater’s existing ordering contract.
+Main-channel releases are deliberate, not made for every push to `main`. A release commit updates `versionName`, its matching SemVer-derived `versionCode`, and `release-notes/v<major>.<minor>.<patch>.md`. Dispatching `.github/workflows/release.yml` on `main` verifies those three pieces agree, runs any check `main` has not already recorded for that commit, signs the APK, and only then creates the `v<major>.<minor>.<patch>` tag and publishes the checked-in user-facing notes. A failed run creates no tag, so the same version can be retried. The Android code uses `1_500_000_000 + major * 10_000 + minor * 100 + patch`, preserving the updater’s existing ordering contract.
 
 ## Local Development
 
@@ -90,7 +79,7 @@ The **Build personal Debug copy bridge** Actions workflow (`personal-debug-copy.
 using the repository's existing production signing secrets. Run that manual workflow on a revision
 containing this implementation, paste the fingerprint printed above, and download the one-day
 `theoria-personal-debug-copy` artifact. It is an Actions artifact, not a public release asset.
-Save its signed APK as `/private/tmp/theoria-personal-signed.apk` for the commands below. Keep the
+Replace `/path/to/theoria-personal-signed.apk` in the commands below with where you saved it. Keep the
 downloaded file: connected preflight compares it with the installed APK exactly.
 
 Alternatively, sign locally with the **existing production key**, using the usual signed release path; retain the same
@@ -101,7 +90,7 @@ and the existing password environment variables, then use your Android SDK's `ap
 ```sh
 apksigner sign --ks "$THEORIA_PERSONAL_KEYSTORE" --ks-key-alias "$THEORIA_UPLOAD_KEY_ALIAS" \
   --ks-pass env:THEORIA_UPLOAD_STORE_PASSWORD --key-pass env:THEORIA_UPLOAD_KEY_PASSWORD \
-  --out /private/tmp/theoria-personal-signed.apk \
+  --out /path/to/theoria-personal-signed.apk \
   app/build/outputs/apk/personalRelease/app-personalRelease-unsigned.apk
 ```
 
@@ -110,7 +99,7 @@ Before installing anything, verify both signed APKs without accessing a device:
 ```sh
 python3 scripts/copy_production_to_debug.py --dry-run \
   --debug-apk app/build/outputs/apk/debug/app-debug.apk \
-  --personal-apk /private/tmp/theoria-personal-signed.apk
+  --personal-apk /path/to/theoria-personal-signed.apk
 ```
 
 Install the personal production APK once through the verified signed release/update path, and
@@ -122,7 +111,7 @@ files exactly. With your phone connected, run:
 ```sh
 python3 scripts/copy_production_to_debug.py --serial <device-serial> \
   --debug-apk app/build/outputs/apk/debug/app-debug.apk \
-  --personal-apk /private/tmp/theoria-personal-signed.apk
+  --personal-apk /path/to/theoria-personal-signed.apk
 ```
 
 The command reads both installed APKs for preflight, stops only Debug, places a short-lived private
@@ -149,21 +138,15 @@ From the project root, run the deterministic test lane. `scripts/check.sh` holds
 ```sh
 scripts/check.sh --part tests   # unit tests of every module, coverage, changed-line coverage
 scripts/check.sh --part lint    # Android lint of every Android module
-python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-./gradlew :app:compileDebugAndroidTestKotlin :core-data-android:compileDebugAndroidTestKotlin
 ```
 
 Run the maintainability lane:
 
 ```sh
-npm ci
-npm run audit:quality
-python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-scripts/check.sh --part static  # Detekt of every module, duplicate code, configuration cache
-./gradlew :koverXmlReportQuality :koverVerifyQuality
+scripts/check.sh --part static  # Python tests, Detekt of every module, duplicate code, configuration cache
 ```
 
-Gradle configuration cache is enabled repository-wide in strict fail mode. Gradle Actions 6.4.0 uses its enhanced cache provider for downloaded dependencies and build state; this does not disable local configuration-cache reuse. Trusted CI runs also save and restore encrypted configuration-cache entries using the repository’s `GRADLE_ENCRYPTION_KEY` secret. Fork and Dependabot PRs without that secret still run every check and use local configuration-cache reuse; they skip encrypted transfer. CI creates an isolated
+Gradle configuration cache is enabled repository-wide in strict fail mode. CI restores downloaded dependencies and build-cache entries that runs on `main` saved, but no configuration cache between runs. It creates an isolated
 cache entry and immediately reuses it; when diagnosing build logic, keep
 `--configuration-cache-problems=fail` enabled rather than allowing incompatible tasks to fall back
 silently. Use `--no-configuration-cache` only for an intentional comparison or diagnosis.
@@ -184,9 +167,11 @@ reopen creates fresh application dependencies over the same files; it is distinc
 instrumented process. External provider responses and local media are controlled. Structural tests
 are reserved for narrow architecture and packaged-artifact boundaries, not counted as feature proof.
 
-Build before installing or running on a device/emulator:
+Build, verify and install on the emulator. Without `ANDROID_SERIAL`, Gradle installs on every connected device,
+a phone included:
 
 ```sh
+export ANDROID_SERIAL="$(scripts/device_target.sh --prepare)"
 ./gradlew :app:installDebug --dry-run
 ./gradlew :app:assembleDebug
 python3 scripts/verify_device_apk.py app/build/outputs/apk/debug/app-debug.apk \
@@ -197,8 +182,12 @@ python3 scripts/verify_device_apk.py app/build/outputs/apk/debug/app-debug.apk \
 Compile the device journeys and platform tests when app behavior changes:
 
 ```sh
-./gradlew :app:compileDebugAndroidTestKotlin
+./gradlew :app:compileDebugAndroidTestKotlin :core-data-android:compileDebugAndroidTestKotlin \
+  :extension-host:compileDebugAndroidTestKotlin :media-kit:compileDebugAndroidTestKotlin \
+  :feature-viewer:compileDebugAndroidTestKotlin
 ```
+
+CI runs the device tests of every module except `extension-host`, whose tests need an extension APK (see its README).
 
 The canonical connected lane builds, verifies every APK, and runs each owner's tests serially:
 
@@ -211,8 +200,16 @@ DEVICE_TEST_CLASS=com.theoriacodex.app.journeys.SearchNavigationJourneyTest scri
 It runs on the connected emulator, never on a phone, which may stay connected. `scripts/device_target.sh`
 prints that emulator's serial, or says why there is none; with several emulators, name one in `ANDROID_SERIAL`.
 
-Use `data` to run only the Room device owner. `DEVICE_TEST_SHARD=k/n` runs the k-th of n disjoint
-slices of the selected owners; CI uses it to split each API level across three emulators. The wrapper retains its task graph and build log under
+Use `app`, `data` (Room), `media` or `viewer` to run one owner. `DEVICE_TEST_SHARD=k/n` runs the k-th of n disjoint
+slices of the selected owners; CI uses it to split each API level across three emulators, balanced by the class
+times in `scripts/device_test_seconds.json`. When the parts drift apart, refresh them from recent runs:
+
+```sh
+gh run download <run> -p 'connected-tests-api-*' -D /path/to/reports/<run>
+python3 scripts/device_test_shards.py record /path/to/reports
+```
+
+The wrapper retains its task graph and build log under
 `build/reports/device-preflight/` and delegates all packaged checks to `scripts/verify_device_apk.py`.
 
 To measure a flaky test, repeat its class and count the passes, on a local emulator or on both API levels
@@ -235,11 +232,12 @@ Raw evidence must remain available through comparison; deleting it afterwards pr
 comparison reports but prevents later trace inspection or independent revalidation of those runs.
 
 `scripts/check.sh` is the single definition of a verified change. With `--record` it publishes the
-pass under `refs/verified/<tree>`, keyed by the exact code tested, so GitHub's Verify and Release
-reuse it instead of repeating it. Device tests run on Android 16 and 17 (API 36 and 37) in every
-release, weekly, and on request with `gh workflow run device-validation.yml --ref <branch>`,
-including isolated minified acceptance. That
-lane verifies package ID, debuggability and the actual debug signing certificate before install,
+pass under `refs/verified/<key>`, where the key hashes the files that can affect a check, so GitHub's
+Verify and Release reuse it instead of repeating it. The full check needs about 16 GB of RAM; normally let Verify
+run it on the PR. Device tests run on Android 16 and 17 (API 36 and 37) on every push to `main` whose
+inputs have no recorded result, weekly, and on request with
+`gh workflow run device-validation.yml --ref <branch>`, including isolated minified acceptance. Release runs them only
+when that result is missing. That lane verifies package ID, debuggability and the actual debug signing certificate before install,
 then checks startup/callback and persisted JSON data across two separate process launches.
 Provider-live instrumentation remains opt-in.
 

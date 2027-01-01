@@ -1,8 +1,8 @@
 # Codex Execution Plans (HTML ExecPlans)
 
-This document defines the standard for VESTIGE execution plans. An ExecPlan is a self-contained implementation guide that a coding agent or human developer can open in a browser, read from top to bottom, and use to deliver a working feature or system change.
+This document defines the standard for Theoria Codex execution plans. An ExecPlan is a self-contained implementation guide that a coding agent or human developer can open in a browser, read from top to bottom, and use to deliver a working feature or system change.
 
-New ExecPlans must be standalone `.html` files written to `.docs/exec/`. That directory is gitignored: plans are local history and are never committed.
+New ExecPlans must be standalone `.html` files written to `.docs/exec/`. That directory is gitignored: plans are local history and are never committed. From a worktree, write to the main checkout's `.docs/exec/` (`$(git rev-parse --git-common-dir)/../.docs/exec/`), because worktrees are deleted after landing.
 
 ## Why HTML Plans
 
@@ -154,7 +154,7 @@ Do not paste huge logs or entire source files into the plan. Use summaries plus 
 
 Plans should prefer additive, testable steps. When a migration or destructive operation is necessary, describe the backup, retry, and rollback path. Commands should be safe to rerun when possible. If rerunning a command changes state, say exactly how and why.
 
-Respect VESTIGE repository constraints in every plan.
+Respect Theoria Codex repository constraints in every plan.
 
 If a future plan relies on a newer repository constraint, add it to `AGENTS.md` when it would help other developers discover the rule.
 
@@ -404,7 +404,7 @@ Copy this skeleton into a new `.docs/exec/<plan-name>.html` file and then replac
           <tr><th>File or module</th><th>Role in this plan</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>src/example.ts</code></td><td>Replace with the actual file and why it matters.</td></tr>
+          <tr><td><code>feature-viewer/src/main/kotlin/…/Example.kt</code></td><td>Replace with the actual file and why it matters.</td></tr>
         </tbody>
       </table>
     </section>
@@ -417,7 +417,7 @@ Copy this skeleton into a new `.docs/exec/<plan-name>.html` file and then replac
         <table class="status-table">
           <tbody>
             <tr><td>Goal</td><td>State the observable outcome.</td></tr>
-            <tr><td>Commands</td><td><code>npm test</code> or the exact project command.</td></tr>
+            <tr><td>Commands</td><td><code>./gradlew :&lt;module&gt;:testDebugUnitTest</code> or the exact project command.</td></tr>
             <tr><td>Acceptance</td><td>Describe what a human should see.</td></tr>
           </tbody>
         </table>
@@ -440,7 +440,7 @@ Copy this skeleton into a new `.docs/exec/<plan-name>.html` file and then replac
           <tr><th>Check</th><th>Command or action</th><th>Expected result</th></tr>
         </thead>
         <tbody>
-          <tr><td>Automated tests</td><td><code>npm test</code></td><td>All tests pass; mention the expected count when known.</td></tr>
+          <tr><td>Automated tests</td><td><code>./gradlew :&lt;module&gt;:testDebugUnitTest</code></td><td>All tests pass; mention the expected count when known.</td></tr>
           <tr><td>Manual behavior</td><td>Open the app and perform the exact steps.</td><td>Describe the expected visible behavior.</td></tr>
         </tbody>
       </table>
