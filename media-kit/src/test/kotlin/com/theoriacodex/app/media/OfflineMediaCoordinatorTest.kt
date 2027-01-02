@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +92,7 @@ class OfflineMediaCoordinatorTest {
                     awaitCancellation()
                 }
                 post
-            }, { it.media }, { _, _, file -> file.writeText("bytes") }, postTimeoutMs = 50L,
+            }, { it.media }, { _, _, file -> file.writeText("bytes") }, resolveTimeoutMs = 50L,
         )
         coordinator.makeAvailableOffline("timed", listOf(post("slow"), post("good")))
         started.await()
@@ -105,6 +106,23 @@ class OfflineMediaCoordinatorTest {
         val cancelled = coordinator.jobs.first { it["cancelled"]?.isCancelled == true }.getValue("cancelled")
         assertTrue(cancelled.failedPosts.isEmpty())
         assertFalse(cancelled.isRunning)
+    }
+
+    @Test
+    fun `a long download is not cut off, as only looking the post up has a deadline`() = runTest {
+        val coordinator = OfflineMediaCoordinator(
+            OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler)), backgroundScope, { it }, { it.media },
+            { _, _, file ->
+                delay(60 * 60_000L)
+                file.writeText("bytes")
+            },
+        )
+
+        coordinator.makeAvailableOffline("long", listOf(post("film")))
+        val job = coordinator.jobs.first { it["long"]?.isRunning == false }.getValue("long")
+
+        assertEquals(1, job.completedPosts)
+        assertTrue(job.failedPosts.isEmpty())
     }
 
     @Test

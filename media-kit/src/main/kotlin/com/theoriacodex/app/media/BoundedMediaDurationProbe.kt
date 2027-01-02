@@ -29,7 +29,7 @@ class BoundedMediaDurationProbe(
             ?: return MediaDurationState.Unsupported(
                 MediaDurationUnsupportedReason.NO_AUTHORITATIVE_MEDIA,
             )
-        val location = ref.url?.trim()?.takeIf(String::isNotBlank)
+        val location = normalizeMediaUrl(post.id.source, ref.url?.trim())?.takeIf(String::isNotBlank)
             ?: return MediaDurationState.Unsupported(
                 MediaDurationUnsupportedReason.NO_AUTHORITATIVE_MEDIA,
             )
@@ -139,8 +139,13 @@ private fun SourceByteResponse.requireNotThrottled(post: Post): SourceByteRespon
     return this
 }
 
+private fun SourceByteResponse.isPage(): Boolean {
+    val type = headers.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+    return type.startsWith("text/") || "json" in type || "html" in type
+}
+
 private fun SourceByteResponse.toHeadWindow(requested: SourceByteRange): MediaByteWindow? {
-    if (body.isEmpty()) return null
+    if (body.isEmpty() || isPage()) return null
     val requestedBytes = requested.endInclusive - requested.startInclusive + 1L
     if (body.size.toLong() > requestedBytes) return null
     return when (statusCode) {

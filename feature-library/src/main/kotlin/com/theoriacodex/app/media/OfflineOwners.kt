@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media
 
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.first
@@ -14,6 +15,11 @@ suspend fun CodexRepository.stillWantedOffline(owner: String, ids: List<PostId>)
     val codexIds = if (owner == AUTOMATIC_OFFLINE_OWNER) observeCodices().first().mapTo(mutableSetOf(), Codex::codexId)
     else setOfNotNull(codexIdOfOfflineOwner(owner))
     return observeSavedPostIds(codexIds).first().intersect(ids.toSet())
+}
+
+suspend fun OfflineMediaCoordinator.removeProfile(profileId: String) {
+    val owners = store.load().postsByOwner.keys + jobs.value.keys
+    owners.filter { owner -> codexIdOfOfflineOwner(owner)?.let { ProfileLibraryIds.belongsTo(it, profileId) } == true }.forEach { remove(it) }
 }
 
 internal fun codexOfflineStates(

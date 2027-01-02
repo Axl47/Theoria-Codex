@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.app.viewer.PixivUgoiraClient
+import com.theoriacodex.app.viewer.copySpooledViewerGif
 import com.theoriacodex.data.repository.SettingsRepository
+import com.theoriacodex.data.repository.downloadAttempts
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
@@ -12,11 +14,14 @@ import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.app.network.appHttpClients
 import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
+import com.theoriacodex.sources.http.isRateLimitHold
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +41,7 @@ class OfflineMediaAcquisition(
     private val registry: SourceAdapterRegistry,
     private val settings: SettingsRepository,
     private val ugoira: PixivUgoiraClient,
+    private val retryDelay: Duration = 2.seconds,
     private val copyCachedVideo: suspend (url: String, headers: Map<String, String>, destination: File) -> Boolean,
 ) {
     suspend fun resolve(post: Post): Post {
@@ -69,7 +75,9 @@ class OfflineMediaAcquisition(
             ugoira.copyArchiveForOffline(post.id.sourcePostId, destination)
         } else {
             val url = media.url?.takeIf(String::isNotBlank) ?: throw IOException("No full media URL is available")
-            downloadMediaFile(url, post.id.source.requestHeaders(), destination, client = context.appHttpClients.downloads)
+            downloadAttempts(retryDelay, ::worthRetrying) {
+                downloadMediaFile(url, post.id.source.requestHeaders(), destination, client = context.appHttpClients.downloads)
+            }
         }
     }
 
@@ -78,6 +86,7 @@ class OfflineMediaAcquisition(
         return withContext(Dispatchers.IO) {
             runCatchingPreservingCancellation {
                 val copied = copyCachedMediaBytes(context, post.id.source, url, destination) ||
+                    copySpooledViewerGif(context, post.id.source, url, destination) ||
                     copyCachedVideo(url, post.id.source.requestHeaders(), destination)
                 copied && run { validateOfflineMediaFile(destination); true }
             }.getOrDefault(false)
@@ -90,6 +99,12 @@ class OfflineMediaAcquisition(
             throw IOException("Connect to an allowed network or update download preferences")
         }
     }
+}
+
+private fun worthRetrying(error: Throwable): Boolean = when (error) {
+    is MediaHttpException -> error.code >= MEDIA_HTTP_SERVER_ERROR
+    is UnsupportedMediaException -> false
+    else -> error is IOException && !error.isRateLimitHold
 }
 
 suspend fun downloadMediaFile(
@@ -173,6 +188,7 @@ private fun copyMediaResponse(body: InputStream, destination: File, maxBytes: Lo
 }
 
 private const val MEDIA_HTTP_OK = 200
+private const val MEDIA_HTTP_SERVER_ERROR = 500
 
 private fun mediaTooLarge(maxBytes: Long) = IOException(
     if (maxBytes == MAX_OFFLINE_MEDIA_BYTES) "This file exceeds the 2 GiB offline limit" else "Media exceeds its byte limit",

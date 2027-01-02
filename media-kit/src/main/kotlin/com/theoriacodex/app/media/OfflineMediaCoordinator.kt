@@ -32,7 +32,7 @@ class OfflineMediaCoordinator(
     private val resolve: suspend (Post) -> Post,
     private val selectMedia: suspend (Post) -> List<ImageRef>,
     private val acquire: suspend (Post, ImageRef, File) -> Unit,
-    private val postTimeoutMs: Long = OFFLINE_POST_TIMEOUT_MS,
+    private val resolveTimeoutMs: Long = OFFLINE_RESOLVE_TIMEOUT_MS,
     private val pendingStore: OfflinePendingJobStore? = null,
     private val stillWanted: suspend (owner: String, ids: List<PostId>) -> Set<PostId> = { _, ids -> ids.toSet() },
     private val awaitSources: suspend () -> Unit = {},
@@ -194,7 +194,7 @@ class OfflineMediaCoordinator(
             synchronized(lock) { preparations[owner] }?.cancelAndJoin()
             synchronized(lock) { active[owner] }?.cancelAndJoin()
             mutableJobs.update { jobs -> jobs[owner]?.let { jobs + (owner to it.copy(isRunning = false, isCancelled = true)) } ?: jobs }
-            checkpoint()
+            if (synchronized(lock) { owner in requests }) checkpoint()
             store.removeOwner(owner)
             mutableJobs.update { it - owner }
             synchronized(lock) { requests.remove(owner); active.remove(owner) }
@@ -229,15 +229,13 @@ class OfflineMediaCoordinator(
         val admission = store.admit(owner)
         return postLocks[(post.id.hashCode() and Int.MAX_VALUE) % postLocks.size].withLock {
             store.retain(post.id, owner, admission) ?: slots.withPermit {
-                withTimeoutOrNull(postTimeoutMs) {
-                    val resolved = resolve(post)
-                    check(resolved.id == post.id) { "The provider returned a different post" }
-                    val media = selectMedia(resolved)
-                    store.save(resolved, media, owner, admission) { ref, output ->
-                        acquire(resolved, ref, output)
-                        null
-                    }
-                } ?: throw java.io.IOException("Offline download timed out")
+                val resolved = withTimeoutOrNull(resolveTimeoutMs) { resolve(post) } ?: throw java.io.IOException("Looking up the post timed out")
+                check(resolved.id == post.id) { "The provider returned a different post" }
+                val media = selectMedia(resolved)
+                store.save(resolved, media, owner, admission) { ref, output ->
+                    acquire(resolved, ref, output)
+                    null
+                }
             }
         }
     }
@@ -308,4 +306,4 @@ class OfflineAwareCacheRepository(
 const val AUTOMATIC_OFFLINE_OWNER = "saved-posts"
 private const val MAX_AUTOMATIC_OFFLINE_POSTS = 2_000
 private const val MAX_AUTOMATIC_KEPT_FAILURES = 1_000
-private const val OFFLINE_POST_TIMEOUT_MS = 10 * 60_000L
+private const val OFFLINE_RESOLVE_TIMEOUT_MS = 2 * 60_000L
