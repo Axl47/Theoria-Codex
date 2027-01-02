@@ -42,13 +42,14 @@ fun SourceFailureBlock(
 }
 
 @Composable
-internal fun SourceAccountNotice(message: String, statuses: List<SourceRunStatus>, onDismiss: (() -> Unit)? = null) {
+internal fun SourceAccountNotice(message: String, statuses: List<SourceRunStatus>, onDismiss: (() -> Unit)? = null, onOpenAccounts: (() -> Unit)? = null) {
     val health = LocalSourceHealth.current
+    val site = statuses.siteNeedingKey()
     FeedFailureTile(
         title = "Source account required",
         message = message,
-        onRetry = statuses.siteNeedingKey()?.let { site -> { health.addKey(site) } },
-        actionLabel = ADD_API_KEY_LABEL,
+        onRetry = if (site == null) onOpenAccounts else ({ health.addKey(site) }),
+        actionLabel = if (site == null) "Source accounts" else ADD_API_KEY_LABEL,
         accountProblem = true,
         onDismiss = onDismiss,
     )

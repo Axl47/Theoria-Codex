@@ -125,7 +125,7 @@ fun SearchScreen(
     ) { padding ->
         SearchChromeLayout(
             padding, state, related, feed, fabRestoreState, chrome, oldSearchBar, sourcePicker, gridState, pageDemand, inputFocus,
-            pixivUgoiraClient, durations, resolvePostById, recoverPostMedia, onAction, onNavigateBack,
+            pixivUgoiraClient, durations, resolvePostById, recoverPostMedia, onAction, onNavigateBack, onOpenSourceAccounts,
         ) { post ->
             inputFocus.clear()
             actionPost.open(post, results, scope, resolvePostById)
@@ -215,6 +215,7 @@ private fun SearchChromeLayout(
     recoverPostMedia: suspend (Post, ImageRef) -> Post?,
     onAction: (SearchAction) -> Unit,
     onNavigateBack: (() -> Unit)?,
+    onOpenSourceAccounts: () -> Unit,
     openPostActions: (Post) -> Unit,
 ) {
     CollapsingSearchChrome(
@@ -232,7 +233,7 @@ private fun SearchChromeLayout(
         )
         SearchResultsBody(
             state, related, feed, cards, gridState, pageDemand, inputFocus, resolvePostById, recoverPostMedia, onAction,
-            openPostActions, composerOpen = chrome.composerOpen,
+            openPostActions, composerOpen = chrome.composerOpen, onOpenSourceAccounts = onOpenSourceAccounts,
         )
     }
 }
