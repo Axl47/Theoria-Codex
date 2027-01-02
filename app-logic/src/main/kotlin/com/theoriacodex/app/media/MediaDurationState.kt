@@ -51,8 +51,6 @@ fun mediaDurationFingerprint(input: MediaDurationFingerprintInput): String {
 private const val HEX_DIGITS = "0123456789abcdef"
 
 sealed interface MediaDurationState {
-    data object Pending : MediaDurationState
-
     data class Known(
         val durationMs: Long,
         val provenance: MediaDurationProvenance,
@@ -75,9 +73,6 @@ sealed interface MediaDurationState {
         }
     }
 }
-
-val MediaDurationState?.isUndecided: Boolean
-    get() = this == null || this == MediaDurationState.Pending
 
 enum class MediaDurationProvenance {
     PROVIDER,

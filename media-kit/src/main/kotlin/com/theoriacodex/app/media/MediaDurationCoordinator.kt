@@ -71,7 +71,6 @@ class MediaDurationCoordinator(
     parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val clock: () -> Long = System::currentTimeMillis,
     private val retryDelayMs: Long = DEFAULT_DURATION_RETRY_DELAY_MS,
-    private val maxQueuedKeys: Int = DEFAULT_MAX_QUEUED_KEYS,
     private val maxConcurrentWork: Int = DEFAULT_MAX_CONCURRENT_WORK,
     private val maxConcurrentForSource: (SourceKey) -> Int = { source -> source.presentation().durationLookup.maxConcurrent },
     private val maxRetainedStates: Int = DEFAULT_MAX_RETAINED_STATES,
@@ -81,8 +80,7 @@ class MediaDurationCoordinator(
     private val scope = CoroutineScope(parentScope.coroutineContext + coordinatorJob)
     private val coordinationContext = parentScope.coroutineContext.minusKey(Job)
     private val lock = Mutex()
-    private val scheduler = DurationDemandScheduler(maxQueuedKeys)
-    private val deferredDemands = DurationDemandBacklog()
+    private val scheduler = DurationDemandScheduler()
     private val posts = mutableMapOf<MediaDurationKey, Post>()
     private val active = mutableMapOf<MediaDurationKey, ActiveWork>()
     private val retainedStates = LinkedHashMap<MediaDurationKey, MediaDurationState>(16, 0.75f, true)
@@ -120,7 +118,7 @@ class MediaDurationCoordinator(
         val shouldLoadStoredState = lock.withLock {
             demand.key !in retainedStates &&
                 demand.key !in active &&
-                !scheduler.contains(demand.key) && !deferredDemands.contains(demand.key)
+                !scheduler.contains(demand.key)
         }
         val storedState = if (shouldLoadStoredState) loadStoredState(demand.key) else null
         return lock.withLock { submitLocked(post, demand, storedState) }
@@ -141,9 +139,7 @@ class MediaDurationCoordinator(
                 removeStateLocked(demand.key)
             }
 
-            MediaDurationState.Pending,
-            null,
-            -> Unit
+            null -> Unit
         }
 
         active[demand.key]?.let { work ->
@@ -165,16 +161,7 @@ class MediaDurationCoordinator(
         }
 
         posts[demand.key] = post
-        val submission = scheduler.submit(demand)
-        if (submission == DurationDemandSubmission.Rejected) {
-            deferredDemands.put(listOf(demand))
-            hadOutstandingWork = true
-            return
-        }
-        val accepted = submission as DurationDemandSubmission.Accepted
-        deferEvictedDemandsLocked(accepted)
-        deferredDemands.remove(demand.key).forEach(scheduler::submit)
-        putStateLocked(demand.key, MediaDurationState.Pending)
+        scheduler.submit(demand)
         hadOutstandingWork = true
         preemptBackgroundForLocked(demand.priority, demand.key.postId.source)
         pumpLocked()
@@ -184,14 +171,13 @@ class MediaDurationCoordinator(
 
     suspend fun releaseIdentities(identities: Set<String>) = withContext(coordinationContext) {
         lock.withLock {
-            deferredDemands.removeIdentities(identities).forEach(::discardUnownedPendingKeyLocked)
             identities.forEach { identity -> require(identity.isNotBlank()) { "Duration demand identity must not be blank" } }
-            scheduler.removeIdentities(identities).forEach(::discardUnownedPendingKeyLocked)
+            scheduler.removeIdentities(identities).forEach(::forgetUnownedPostLocked)
             active.values.toList().forEach { work ->
                 if (!work.demands.keys.removeAll(identities)) return@forEach
                 if (work.demands.isEmpty()) {
                     cancelActiveLocked(work, requeue = false)
-                    discardUnownedPendingKeyLocked(work.key)
+                    forgetUnownedPostLocked(work.key)
                 } else {
                     work.priority = work.demands.values.minOf(DurationDemand::priority)
                 }
@@ -261,8 +247,7 @@ class MediaDurationCoordinator(
         if (current is MediaDurationState.Known && current.durationMs == state.durationMs) {
             return false
         }
-        scheduler.removeKey(key)
-        deferredDemands.remove(key)
+        scheduler.remove(key)
         active[key]?.let { work -> cancelActiveLocked(work, requeue = false) }
         posts.remove(key)
         putStateLocked(key, state)
@@ -291,24 +276,10 @@ class MediaDurationCoordinator(
 
     private fun pumpLocked() {
         while (active.size < maxConcurrentWork) {
-            refillQueueLocked()
             val next = scheduler.takeNext(gate, ::isSourceSaturatedLocked) ?: break
-            val post = posts[next.key]
-            if (post == null) {
-                removeStateIfPendingLocked(next.key)
-                continue
-            }
-            startWorkLocked(post, next)
+            startWorkLocked(posts.getValue(next.key), next)
         }
         recordSettledIfNeededLocked()
-    }
-
-    private fun refillQueueLocked() {
-        while (scheduler.queuedKeyCount() < maxQueuedKeys) {
-            val demands = deferredDemands.takeNext() ?: break
-            demands.forEach(scheduler::submit)
-            putStateLocked(demands.first().key, MediaDurationState.Pending)
-        }
     }
 
     private fun startWorkLocked(post: Post, scheduled: ScheduledDurationWork) {
@@ -326,7 +297,7 @@ class MediaDurationCoordinator(
                     reason = MediaDurationFailureReason.TRANSPORT_FAILURE,
                 )
             }
-            completeWork(work, normalizeResult(result))
+            completeWork(work, result)
         }
         work = ActiveWork(
             key = scheduled.key,
@@ -356,17 +327,6 @@ class MediaDurationCoordinator(
         completedState?.let { state -> persistState(work.key, state) }
     }
 
-    private fun normalizeResult(result: MediaDurationState): MediaDurationState {
-        return if (result == MediaDurationState.Pending) {
-            MediaDurationState.RetryableFailure(
-                retryAtEpochMs = clock() + retryDelayMs,
-                reason = MediaDurationFailureReason.PROVIDER_FAILURE,
-            )
-        } else {
-            result
-        }
-    }
-
     private suspend fun loadStoredState(key: MediaDurationKey): MediaDurationState? {
         val repository = durationRepository ?: return null
         return runCatchingExceptionsPreservingCancellation {
@@ -378,7 +338,7 @@ class MediaDurationCoordinator(
 
     private suspend fun persistState(key: MediaDurationKey, state: MediaDurationState) {
         val repository = durationRepository ?: return
-        val storedState = state.toStoredState() ?: return
+        val storedState = state.toStoredState()
         runCatchingExceptionsPreservingCancellation {
             repository.put(key.toStoredKey(), storedState)
         }.onFailure {
@@ -388,37 +348,12 @@ class MediaDurationCoordinator(
     private fun cancelActiveLocked(work: ActiveWork, requeue: Boolean) {
         if (active.remove(work.key) !== work) return
         traceRecorder.record(DurationTraceEvent.WorkloadFinished(work.traceCookie))
-        if (requeue) {
-            var retained = false
-            work.demands.values.forEach { demand ->
-                when (val submission = scheduler.submit(demand, work.queueSequence)) {
-                    is DurationDemandSubmission.Accepted -> {
-                        retained = true
-                        deferEvictedDemandsLocked(submission)
-                        deferredDemands.remove(work.key).forEach(scheduler::submit)
-                    }
-                    DurationDemandSubmission.Rejected -> {
-                        deferredDemands.put(listOf(demand))
-                        retained = true
-                        removeStateIfPendingLocked(work.key)
-                    }
-                }
-            }
-            if (!retained) discardUnownedPendingKeyLocked(work.key)
-        }
+        if (requeue) work.demands.values.forEach { demand -> scheduler.submit(demand, work.queueSequence) }
         work.job.cancel(CancellationException("Duration demand no longer executable"))
     }
 
-    private fun deferEvictedDemandsLocked(submission: DurationDemandSubmission.Accepted) {
-        deferredDemands.put(submission.evictedDemands)
-        submission.evictedKey?.let(::removeStateIfPendingLocked)
-    }
-
-    private fun discardUnownedPendingKeyLocked(key: MediaDurationKey) {
-        if (key !in active && !scheduler.contains(key) && !deferredDemands.contains(key)) {
-            posts.remove(key)
-            removeStateIfPendingLocked(key)
-        }
+    private fun forgetUnownedPostLocked(key: MediaDurationKey) {
+        if (key !in active && !scheduler.contains(key)) posts.remove(key)
     }
 
     private fun putStateLocked(key: MediaDurationKey, state: MediaDurationState) {
@@ -431,21 +366,16 @@ class MediaDurationCoordinator(
         if (retainedStates.remove(key) != null) mutableStates.value = retainedStates.toMap()
     }
 
-    private fun removeStateIfPendingLocked(key: MediaDurationKey) {
-        if (retainedStates[key] == MediaDurationState.Pending) removeStateLocked(key)
-    }
-
     private fun pruneStatesLocked() {
-        if (retainedStates.size <= maxRetainedStates) return
         val iterator = retainedStates.entries.iterator()
         while (retainedStates.size > maxRetainedStates && iterator.hasNext()) {
-            val entry = iterator.next()
-            if (entry.value != MediaDurationState.Pending) iterator.remove()
+            iterator.next()
+            iterator.remove()
         }
     }
 
     private fun recordSettledIfNeededLocked() {
-        if (hadOutstandingWork && active.isEmpty() && scheduler.queuedKeyCount() == 0 && deferredDemands.isEmpty()) {
+        if (hadOutstandingWork && active.isEmpty() && scheduler.isEmpty()) {
             hadOutstandingWork = false
             traceRecorder.record(DurationTraceEvent.Settled)
         }
@@ -470,7 +400,6 @@ class MediaDurationCoordinator(
     )
 
     private companion object {
-        const val DEFAULT_MAX_QUEUED_KEYS = 512
         const val DEFAULT_MAX_CONCURRENT_WORK = 8
         const val DEFAULT_MAX_RETAINED_STATES = 2_048
     }

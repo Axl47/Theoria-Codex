@@ -35,12 +35,12 @@ class DurationDemandSchedulerTest {
         scheduler.submit(demand("creator", key, DurationDemandPriority.VISIBLE))
         scheduler.submit(demand("search", key, DurationDemandPriority.ACTIVE_FILTER))
 
-        assertEquals(1, scheduler.queuedKeyCount())
         val work = requireNotNull(
             scheduler.takeNext(DurationExecutionGate(lifecycleStarted = true, scrollIdle = true)),
         )
         assertEquals(DurationDemandPriority.ACTIVE_FILTER, work.priority)
         assertEquals(setOf("creator", "search"), work.demands.mapTo(linkedSetOf(), DurationDemand::identity))
+        assertTrue(scheduler.isEmpty())
     }
 
     @Test
@@ -75,27 +75,32 @@ class DurationDemandSchedulerTest {
     }
 
     @Test
-    fun `bounded queue evicts only a lower priority key and rejects equal priority overflow`() {
-        val scheduler = DurationDemandScheduler(maxQueuedKeys = 2)
-        scheduler.submit(demand("background", "background", DurationDemandPriority.BACKGROUND_IDLE))
-        scheduler.submit(demand("near", "near", DurationDemandPriority.NEAR_VIEWPORT))
+    fun `a stronger demand moves a key up and releasing it returns the key to its place (ADR 0068)`() {
+        val scheduler = DurationDemandScheduler()
+        val idle = DurationExecutionGate(lifecycleStarted = true, scrollIdle = true)
+        scheduler.submit(demand("search", "shared", DurationDemandPriority.BACKGROUND_IDLE))
+        scheduler.submit(demand("search", "later", DurationDemandPriority.BACKGROUND_IDLE))
+        scheduler.submit(demand("search", "visible", DurationDemandPriority.VISIBLE))
+        scheduler.submit(demand("filter", "shared", DurationDemandPriority.ACTIVE_FILTER))
 
-        val accepted = scheduler.submit(demand("visible", "visible", DurationDemandPriority.VISIBLE))
-        assertEquals(
-            key("background"),
-            (accepted as DurationDemandSubmission.Accepted).evictedKey,
-        )
-        assertFalse(scheduler.contains(key("background")))
+        assertEquals(setOf(key("shared")), scheduler.removeIdentities(setOf("filter")))
 
-        val secondAccepted = scheduler.submit(
-            demand("visible-2", "visible-2", DurationDemandPriority.VISIBLE),
-        )
-        assertEquals(key("near"), (secondAccepted as DurationDemandSubmission.Accepted).evictedKey)
-        val rejected = scheduler.submit(
-            demand("visible-3", "visible-3", DurationDemandPriority.VISIBLE),
-        )
-        assertEquals(DurationDemandSubmission.Rejected, rejected)
-        assertEquals(2, scheduler.queuedKeyCount())
+        val order = generateSequence { scheduler.takeNext(idle)?.key?.postId?.sourcePostId }.toList()
+        assertEquals(listOf("visible", "shared", "later"), order)
+        assertTrue(scheduler.isEmpty())
+    }
+
+    @Test
+    fun `a saturated source is passed over for the next one in its lane (ADR 0068)`() {
+        val scheduler = DurationDemandScheduler()
+        val other = MediaDurationKey(PostId(SourceKey.PIXIV, "other"), "fingerprint-other")
+        scheduler.submit(demand("search", "first", DurationDemandPriority.VISIBLE))
+        scheduler.submit(demand("search", other, DurationDemandPriority.VISIBLE))
+
+        val next = scheduler.takeNext(DurationExecutionGate(lifecycleStarted = true, scrollIdle = true)) { it == SourceKey.HITOMI }
+
+        assertEquals(other, next?.key)
+        assertTrue(scheduler.contains(key("first")))
     }
 
     @Test

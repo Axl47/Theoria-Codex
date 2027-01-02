@@ -61,7 +61,7 @@ data class DurationFilterMetadata(
     fun isVisibilityResolved(post: Post?, resolveInBackground: Boolean, canonicalIndex: Int? = null): Boolean {
         if (!isPrepared) return false
         if (post == null || !resolveInBackground || !isAnimatedPost(post) || animatedDurationMs(post) != null) return true
-        return !stateByPostId[post.id].isUndecided && (canonicalIndex == null || canonicalIndex < revealFrontier)
+        return stateByPostId[post.id] != null && (canonicalIndex == null || canonicalIndex < revealFrontier)
     }
 
     fun stillPreparing(): DurationFilterMetadata = copy(

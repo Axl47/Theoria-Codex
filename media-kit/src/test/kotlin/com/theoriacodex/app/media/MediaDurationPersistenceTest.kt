@@ -2,7 +2,6 @@ package com.theoriacodex.app.media
 
 import com.theoriacodex.data.repository.StoredMediaDurationState
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MediaDurationPersistenceTest {
@@ -19,13 +18,8 @@ class MediaDurationPersistenceTest {
         )
 
         states.forEach { state ->
-            assertEquals(state, requireNotNull(state.toStoredState()).toMediaDurationState())
+            assertEquals(state, state.toStoredState().toMediaDurationState())
         }
-    }
-
-    @Test
-    fun `pending is never durable`() {
-        assertNull(MediaDurationState.Pending.toStoredState())
     }
 
     @Test(expected = IllegalArgumentException::class)

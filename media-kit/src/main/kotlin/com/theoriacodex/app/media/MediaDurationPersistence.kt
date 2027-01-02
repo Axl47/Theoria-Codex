@@ -7,9 +7,8 @@ internal fun MediaDurationKey.toStoredKey(): StoredMediaDurationKey {
     return StoredMediaDurationKey(postId = postId, mediaFingerprint = mediaFingerprint)
 }
 
-internal fun MediaDurationState.toStoredState(): StoredMediaDurationState? {
+internal fun MediaDurationState.toStoredState(): StoredMediaDurationState {
     return when (this) {
-        MediaDurationState.Pending -> null
         is MediaDurationState.Known -> StoredMediaDurationState.Known(
             durationMs = durationMs,
             provenance = provenance.name,

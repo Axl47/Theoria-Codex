@@ -42,7 +42,7 @@ class MediaDurationCoordinatorTest {
             coordinator.submit(post, demand("search", key, priority))
             runCurrent()
             assertEquals(priority.name, 0, acquisitions)
-            assertEquals(priority.name, MediaDurationState.Pending, coordinator.states.value[key])
+            assertNull(priority.name, coordinator.states.value[key])
 
             coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = true)
             runCurrent()
@@ -82,7 +82,7 @@ class MediaDurationCoordinatorTest {
         coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = false)
         runCurrent()
         firstCancelled.await()
-        assertEquals(MediaDurationState.Pending, coordinator.states.value[key])
+        assertNull(coordinator.states.value[key])
 
         coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = true)
         runCurrent()
@@ -162,7 +162,7 @@ class MediaDurationCoordinatorTest {
     }
 
     @Test
-    fun `last consumer release cancels active work and removes pending state (ADR 0104)`() = runTest {
+    fun `last consumer release cancels active work and publishes nothing (ADR 0104)`() = runTest {
         val started = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val coordinator = coordinator(

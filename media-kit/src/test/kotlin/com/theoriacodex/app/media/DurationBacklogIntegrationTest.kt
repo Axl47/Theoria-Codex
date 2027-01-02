@@ -6,12 +6,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DurationBacklogIntegrationTest {
-    @Test fun `a paused collection larger than the default queue completely settles without another UI event`() = runTest {
+    @Test fun `a large paused collection settles completely without another UI event`() = runTest {
         var acquisitions = 0
         val coordinator = MediaDurationCoordinator(
             acquirer = MediaDurationAcquirer { acquisitions++; known() }, parentScope = backgroundScope,
@@ -31,18 +30,17 @@ class DurationBacklogIntegrationTest {
         coordinator.close()
     }
 
-    @Test fun `priority eviction and releasing one deferred consumer preserve the remaining work`() = runTest {
+    @Test fun `stronger demand goes first and releasing one consumer keeps the work another still wants`() = runTest {
         val requested = mutableListOf<String>()
         val coordinator = MediaDurationCoordinator(
             acquirer = MediaDurationAcquirer { requested += it.id.sourcePostId; known() },
-            parentScope = backgroundScope, maxQueuedKeys = 1, traceRecorder = NoOpMediaDurationTraceRecorder,
+            parentScope = backgroundScope, traceRecorder = NoOpMediaDurationTraceRecorder,
         )
         val background = animatedTestPost(sourcePostId = "background")
         val shared = animatedTestPost(sourcePostId = "shared")
         val urgent = animatedTestPost(sourcePostId = "urgent")
         coordinator.submit(background, demand("background-owner", background, DurationDemandPriority.BACKGROUND_IDLE))
         coordinator.submit(shared, demand("search", shared, DurationDemandPriority.BACKGROUND_IDLE))
-        assertNull("A full queue defers the demand without marking it pending", coordinator.states.value[mediaDurationKey(shared)])
         coordinator.submit(urgent, demand("filter", urgent, DurationDemandPriority.ACTIVE_FILTER))
         coordinator.submit(shared, demand("creator", shared, DurationDemandPriority.VISIBLE))
         coordinator.releaseIdentities(setOf("search", "background-owner"))
@@ -55,7 +53,7 @@ class DurationBacklogIntegrationTest {
     @Test fun `a filter retains its settled decisions when the shared process cache evicts them`() = runTest {
         val coordinator = MediaDurationCoordinator(
             acquirer = MediaDurationAcquirer { known() }, parentScope = backgroundScope,
-            maxQueuedKeys = 1, maxConcurrentWork = 1, maxRetainedStates = 2, traceRecorder = NoOpMediaDurationTraceRecorder,
+            maxConcurrentWork = 1, maxRetainedStates = 2, traceRecorder = NoOpMediaDurationTraceRecorder,
         )
         val owner = MediaDurationRouteViewModel(coordinator, "evicted-decisions", backgroundScope)
         val posts = List(5) { animatedTestPost(sourcePostId = "$it") }
