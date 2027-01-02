@@ -271,7 +271,7 @@ private fun CodexActionRows(
     if (holdsItems) {
         ActionMenuRow(Icons.Default.Share, "Share") { close(); actions.shareCodex(codex.codexId) }
         ActionMenuDivider()
-        ActionMenuRow(Icons.Default.Download, "Download") { close(); actions.downloadCodex(codex.codexId) }
+        ActionMenuRow(Icons.Default.Download, "Save to device") { close(); actions.downloadCodex(codex.codexId) }
         actions.makeAvailableOffline?.let { makeOffline -> CodexOfflineMenuRow(codex.codexId, close, makeOffline) }
     }
     ActionMenuDivider()

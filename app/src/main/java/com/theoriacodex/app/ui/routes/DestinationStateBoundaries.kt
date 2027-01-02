@@ -306,7 +306,7 @@ internal fun CodexDetailDestinationStateBoundary(
     val settings = metadata.settings
     content(
         CodexDetailDestinationState(
-            codex = lookup?.codex.takeIf { posts != null },
+            codex = lookup?.codex,
             items = items.orEmpty(),
             posts = posts.orEmpty(),
             activeProfile = settings.activeRecommendationProfile(),

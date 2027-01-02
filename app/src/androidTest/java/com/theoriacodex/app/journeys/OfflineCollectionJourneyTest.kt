@@ -49,7 +49,7 @@ class OfflineCollectionJourneyTest : AppJourneyFixture() {
         launch()
         library(LibrarySection.Codices)
         longPress(compose.onNodeWithText("Offline collection"))
-        activate(compose.onNodeWithText("Make available offline"))
+        activate(compose.onNodeWithText("Keep offline"))
         val offline = requireNotNull(container.features.offlineMedia)
         waitFor("offline store keeps 2 posts") { offline.store.snapshot.value?.postCount == 2 }
         activate(compose.onNodeWithContentDescription("Library actions"))
@@ -157,7 +157,7 @@ class OfflineCollectionJourneyTest : AppJourneyFixture() {
         launch()
         library(LibrarySection.Codices)
         longPress(compose.onNodeWithText("Kept Codex"))
-        activate(compose.onNodeWithText("Make available offline"))
+        activate(compose.onNodeWithText("Keep offline"))
         openTransfers()
         val retry = compose.onNodeWithText("Retry")
         waitFor("Transfers offers Retry for the failed Codex") { retry.isDisplayed() }

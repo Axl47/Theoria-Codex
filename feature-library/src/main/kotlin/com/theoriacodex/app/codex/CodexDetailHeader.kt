@@ -56,7 +56,7 @@ internal fun CodexEditableHeader(
     onBack: () -> Unit,
     onAddPostsToAnotherCodex: (List<Post>) -> Unit,
     onRemovePosts: ((List<Post>) -> Unit)?,
-    readFailed: Boolean = false,
+    countUnknown: Boolean = false,
 ) {
     val selected = { posts.filter { it.id in editSelection.selectedPostIds } }
     val shown = rememberUpdatedState(visiblePosts)
@@ -67,7 +67,7 @@ internal fun CodexEditableHeader(
             totalCount = posts.size,
             filtersActive = filtersActive,
             selectedCount = editSelection.selectedPostIds.size.takeIf { editSelection.active },
-        ).takeUnless { readFailed },
+        ).takeUnless { countUnknown },
         onRename = headerActions.onRename.takeUnless { editSelection.active || ProfileLibraryIds.isLikes(codexId) },
         onBack = onBack,
     ) {

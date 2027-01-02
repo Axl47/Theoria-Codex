@@ -233,7 +233,7 @@ class SmartCodexScreenTest {
 
     @Test fun `Save is hidden while no filter is active`() {
         render(entries = SmartCodexEntries(offerSave = true, lookAlikesReady = false) { _, _ -> })
-        compose.onNodeWithText("Save").assertDoesNotExist()
+        compose.onNodeWithText("Smart Codex").assertDoesNotExist()
     }
 
     @Test fun `Save under an active filter names the new Smart Codex after it`() {
@@ -242,7 +242,7 @@ class SmartCodexScreenTest {
             entries = SmartCodexEntries(offerSave = true, lookAlikesReady = false) { rule, name -> created += rule to name },
             filters = FeedFabRestoreState(animatedOnly = true),
         )
-        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Smart Codex").performClick()
         compose.onNodeWithText("New Smart Codex").assertExists()
         compose.onAllNodesWithText("Save").let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
 

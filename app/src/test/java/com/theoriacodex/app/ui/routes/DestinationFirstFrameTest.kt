@@ -19,6 +19,7 @@ import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.SettingsRepository
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Codex
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -117,6 +118,21 @@ class DestinationFirstFrameTest {
         compose.runOnIdle { navigation.push(AppScreen.Viewer) }
         compose.waitForIdle()
         assertAppearsAtOnce("Kept Codex") { navigation.pop() }
+    }
+
+    @Test fun `a Codex shows its name while its posts are still being read`() {
+        val codices = object : CodexRepository by graph.content {
+            override fun observeCodexPosts(codexId: String, sort: CodexSortMode): Flow<List<Post>> = flow { awaitCancellation() }
+        }
+        val data = graph.data.copy(codexRepository = codices)
+        compose.setContent {
+            if (show.value) TestScreenHost(AppBackStack()) {
+                CodexDetailDestinationStateBoundary("kept", CodexSortMode.NEWEST_SAVED, data, graph.sources, graph.features, FeedFabRestoreState()) { state ->
+                    Text("${state.codex?.name} ${state.loading}")
+                }
+            }
+        }
+        compose.waitUntilSettled(10_000) { compose.onAllNodes(hasTextReady("Kept Codex true")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun hasTextReady(text: String) = androidx.compose.ui.test.hasText(text)

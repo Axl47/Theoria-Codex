@@ -172,6 +172,21 @@ class SaveToCodexSheetTest {
         org.junit.Assert.assertTrue(bounds("Create Codex").right < bounds("Art").left)
     }
 
+    @Test fun `with one profile there is no profile row`() {
+        compose.setContent {
+            MaterialTheme {
+                SaveToCodexSheet(
+                    profiles = listOf(RecommendationProfile("main", "Main")), initialProfileId = "main",
+                    codicesByProfile = mapOf("main" to listOf(Codex("a", "Art", 0))),
+                    codexItemCounts = emptyMap(), codexCoverCandidates = emptyMap(),
+                    onCreateCodex = { _, _ -> }, onSelectCodex = {}, onDismiss = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Art").assertIsDisplayed()
+        compose.onNodeWithText("Main").assertDoesNotExist()
+    }
+
     @Test fun `search filters eligible names and keeps profile switching and selection working`() {
         var selectedId: String? = null
         compose.setContent {

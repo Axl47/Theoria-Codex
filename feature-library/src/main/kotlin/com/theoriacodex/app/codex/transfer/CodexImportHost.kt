@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex.transfer
 
+import com.theoriacodex.app.codex.postCount
 import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -46,7 +47,7 @@ private fun CodexImportDialog(state: CodexImportState, owner: CodexImportViewMod
         is CodexImportState.Confirm -> TheoriaAlertDialog(
             onDismissRequest = { owner.dismiss(state.request) },
             title = { Text("Import “${state.title}”?", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = { Text(if (state.postCount == 1) "1 post" else "${state.postCount} posts") },
+            text = { Text(postCount(state.postCount)) },
             confirmButton = { TextButton(onClick = { owner.confirm(state.request) }) { Text("Import") } },
             dismissButton = { TextButton(onClick = { owner.dismiss(state.request) }) { Text("Cancel") } },
         )
@@ -68,14 +69,14 @@ private fun ImportingDialog(progress: CodexImportProgress?, cancel: () -> Unit) 
     )
 }
 
-private fun CodexImportResult.feedbackMessage(): String = when (this) {
+internal fun CodexImportResult.feedbackMessage(): String = when (this) {
     CodexImportResult.Failure -> "Could not import Codex. Please try again."
     CodexImportResult.TimedOut -> "Import timed out before saving. Please try again."
     CodexImportResult.Unreadable -> "Could not read Codex file."
     CodexImportResult.TooLarge -> "Codex files must be 32 MiB or smaller."
     CodexImportResult.NewerVersion -> "Update Theoria Codex to open this file"
     CodexImportResult.Invalid -> "Not a valid Codex file."
-    is CodexImportResult.Success -> "Imported $imported posts" +
+    is CodexImportResult.Success -> "Imported ${postCount(imported)}" +
         (if (skipped > 0) " ($skipped skipped)" else "") +
         when (missingSiteHosts.size) {
             0 -> ""

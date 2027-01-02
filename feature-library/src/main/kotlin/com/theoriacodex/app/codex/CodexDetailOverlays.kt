@@ -87,7 +87,7 @@ internal fun SmartCodexEntries.saveChip(filters: CodexCollectionFilters, tags: C
     val rule = SmartCodexRule(tags.selected, filters.animatedOnly, filters.source, filters.language, filters.fullColorOnly)
     if (!offerSave || rule == SmartCodexRule()) return null
     val name = (tags.selectedTags + codexFilterLabels(filters.copy(animatedDurationRange = AnimatedDurationRange.Full), false)).joinToString(" · ")
-    return CodexActionChip("save-smart", "Save", Icons.Default.AutoAwesome, { draft(SmartCodexDraft(rule, name)) })
+    return CodexActionChip("save-smart", "Smart Codex", Icons.Default.AutoAwesome, { draft(SmartCodexDraft(rule, name)) })
 }
 
 @Composable

@@ -42,7 +42,7 @@ class SmartCodexLibraryUiTest {
 
         compose.onNodeWithText("Foxes").performScrollTo().performTouchInput { longClick() }
         compose.onNodeWithText("Rename").assertExists()
-        listOf("Share", "Download", "Make available offline", "Clean").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        listOf("Share", "Save to device", "Keep offline", "Clean").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
     }
 
     @Test fun `only item-holding Codices of the profile take saves (ADR 0257)`() {

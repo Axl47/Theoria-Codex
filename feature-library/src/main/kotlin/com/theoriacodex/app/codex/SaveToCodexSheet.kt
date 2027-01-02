@@ -135,9 +135,7 @@ fun SaveToCodexSheet(
         lastSavedAt = lastSavedAt,
         containingCodexIds = containingCodexIds,
         onSelectCodex = onSelectCodex,
-        onCycleProfile = {
-            selectedProfileId = nextProfileId(profiles, selectedProfileId)
-        },
+        onCycleProfile = { selectedProfileId = nextProfileId(profiles, selectedProfileId) }.takeIf { profiles.size > 1 },
         onCreateCodex = { showCreateDialog = true },
         onDismiss = onDismiss,
     )
@@ -172,7 +170,7 @@ private fun SaveToCodexSheetContent(
     lastSavedAt: Map<String, Long>,
     containingCodexIds: Set<String>,
     onSelectCodex: (String) -> Unit,
-    onCycleProfile: () -> Unit,
+    onCycleProfile: (() -> Unit)?,
     onCreateCodex: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -204,7 +202,7 @@ private fun SaveToCodexSheetContent(
         CodexPickerSearch(searchText) { searchText = it }
     }
     val actions: @Composable () -> Unit = {
-        SheetActionRow(Icons.Default.Person, selectedProfile?.name ?: "Profile", onCycleProfile)
+        onCycleProfile?.let { SheetActionRow(Icons.Default.Person, selectedProfile?.name ?: "Profile", it) }
         SheetActionRow(Icons.Default.Add, "Create Codex", onCreateCodex)
     }
     val list: @Composable (Modifier) -> Unit = { modifier ->

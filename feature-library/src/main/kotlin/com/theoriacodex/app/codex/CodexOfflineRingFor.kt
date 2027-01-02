@@ -31,7 +31,7 @@ internal fun CodexOfflineMenuRow(codexId: String, close: () -> Unit, makeOffline
         val controls = LocalCodexOfflineControls.current
         ActionMenuRow(Icons.Default.CloudOff, "Remove offline copy") { close(); controls.remove(codexId) }
     } else {
-        ActionMenuRow(Icons.Default.OfflinePin, "Make available offline") { close(); makeOffline(codexId) }
+        ActionMenuRow(Icons.Default.OfflinePin, "Keep offline") { close(); makeOffline(codexId) }
     }
 }
 
