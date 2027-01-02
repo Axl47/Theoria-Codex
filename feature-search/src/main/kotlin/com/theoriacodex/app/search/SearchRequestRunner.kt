@@ -69,7 +69,7 @@ internal class SearchRequestRunner(
         if (
             current.execution.activeRequestId != null ||
             !current.content.hasExecutedSearch ||
-            (current.hasPendingChanges && !keepsDraft) ||
+            (current.draftEdited && !keepsDraft) ||
             current.content.holdsPages
         ) {
             return
@@ -200,7 +200,8 @@ internal class SearchRequestRunner(
 
     fun launchPage(retrySource: SourceKey? = null) {
         val current = state.value
-        val continuation = current.execution.continuation
+        if (current.loading) return
+        val continuation = current.content.continuation
         cancelActiveRequest()
         val request = SearchRequest(
             id = ++nextRequestId,

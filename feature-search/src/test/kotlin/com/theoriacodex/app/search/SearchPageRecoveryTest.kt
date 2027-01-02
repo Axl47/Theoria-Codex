@@ -10,6 +10,7 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +53,45 @@ internal class SearchPageRecoveryTest : SearchViewModelTestFixture() {
             advanceUntilIdle()
             assertEquals(early, resultIds(owner))
             assertFalse(owner.state.value.loadingMore)
+        }
+
+    @Test fun `scrolling on while a refresh runs leaves it alone, and after it fails loads the next page (ADR 0082)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val answer = CompletableDeferred<Unit>()
+            var roots = 0
+            val owner = viewModel(ViewModelSearchAdapter(), executionService = { delegate ->
+                object : SearchExecutionService by delegate {
+                    override suspend fun executeInitial(
+                        query: Query,
+                        sourceScope: SearchSourceScope,
+                        sources: SearchSources,
+                        onPartial: (suspend (SearchExecutionResult.Success) -> Unit)?,
+                    ): SearchExecutionResult {
+                        if (++roots == 1) return delegate.executeInitial(query, sourceScope, sources)
+                        answer.await()
+                        error("offline")
+                    }
+                }
+            })
+            restore(owner)
+            owner.onAction(SearchAction.SelectMode(QueryMode.Source(SourceKey.PIXIV)))
+            owner.onAction(SearchAction.AddIncludeTerm(SearchTerm("paged")))
+            owner.onAction(SearchAction.ApplyDraft)
+            advanceUntilIdle()
+
+            owner.onAction(SearchAction.Retry)
+            owner.onAction(SearchAction.LoadNextPage)
+            runCurrent()
+            assertTrue(owner.state.value.loading)
+            assertEquals(listOf("paged-result"), resultIds(owner))
+
+            answer.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("offline", owner.state.value.content.error?.message)
+            owner.onAction(SearchAction.LoadNextPage)
+            advanceUntilIdle()
+            assertEquals(2, roots)
+            assertEquals(listOf("paged-result", "paged-page"), resultIds(owner))
         }
 
     @Test fun `Retry preserves healthy results and resumes the failed page instead of restarting Search`() =

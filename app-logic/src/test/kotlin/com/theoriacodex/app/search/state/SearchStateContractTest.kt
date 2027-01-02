@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search.state
 
+import com.theoriacodex.app.search.searchContinuation
 import com.theoriacodex.app.search.SearchInitialization
 import com.theoriacodex.app.search.UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
 import com.theoriacodex.data.repository.SearchScrollState
@@ -67,7 +68,7 @@ class SearchStateContractTest {
         val resolved = first.copy(title = "Resolved title")
         val state = SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "active"),
-            content = SearchContentUiState(cards = FeedCards(listOf(first, second)), displayVersion = 4, canLoadMore = true),
+            content = SearchContentUiState(cards = FeedCards(listOf(first, second)), displayVersion = 4, continuation = searchContinuation(more = true)),
         )
 
         val updated = state.withResolvedPosts("active", listOf(first.copy(title = "Earlier"), post("absent"), resolved))
@@ -172,9 +173,9 @@ class SearchStateContractTest {
         val replaced = play(begin(done, SearchRequestKind.REPLACE))
         val unarmed = play(SearchUiState())
         val empty = play(done, emptyList())
-        val allHidden = play(done.copy(content = SearchContentUiState(canLoadMore = true)), emptyList())
-        val paused = SearchStateReducer.play(done.copy(content = SearchContentUiState(canLoadMore = true)), SearchAction.PlayResults(emptyList(), SearchVisibilityFilters(), pagingPaused = true))
-        val staleHidden = play(done.copy(playRequestId = 9L, content = SearchContentUiState(canLoadMore = true)), emptyList())
+        val allHidden = play(done.copy(content = SearchContentUiState(continuation = searchContinuation(more = true))), emptyList())
+        val paused = SearchStateReducer.play(done.copy(content = SearchContentUiState(continuation = searchContinuation(more = true))), SearchAction.PlayResults(emptyList(), SearchVisibilityFilters(), pagingPaused = true))
+        val staleHidden = play(done.copy(playRequestId = 9L, content = SearchContentUiState(continuation = searchContinuation(more = true))), emptyList())
         val manual = SearchStateReducer.reduce(waiting, SearchAction.OpenResult(second.id, listOf(first, second), 0))
 
         val effect = played.effects.single() as SearchEffect.OpenViewer

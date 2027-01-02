@@ -532,7 +532,7 @@ private fun CreatorFeedBody(
 private fun pagingStatusShown(state: CreatorUiState, pageDemand: FeedPageDemandControl) =
     state.pageError != null || pageDemand.showContinue
 
-private val CreatorUiState.refreshFailed: Boolean get() = failedRequest == CreatorRequestKind.REFRESH
+private val CreatorUiState.refreshFailed: Boolean get() = feed.failedRequest == CreatorRequestKind.REFRESH
 
 private val CreatorUiState.pageError: String? get() = errorMessage?.takeIf { canLoadMore && !refreshFailed }
 
