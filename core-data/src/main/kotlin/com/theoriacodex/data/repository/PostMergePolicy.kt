@@ -35,6 +35,7 @@ fun mergeSparsePost(existing: Post, incoming: Post): Post {
         creatorProfile = mergeOptionalCreatorProfile(existing.creatorProfile, incoming.creatorProfile),
         durationMs = incoming.durationMs ?: existing.durationMs,
         mediaCount = incoming.mediaCount ?: existing.mediaCount,
+        galleryLengthUnknown = incoming.galleryLengthUnknown && existing.galleryLengthUnknown,
         isVideo = incoming.isVideo || existing.isVideo,
         taxonomy = mergeTaxonomy(existing.taxonomy, incoming.taxonomy),
         creatorProfiles = mergeCreatorProfiles(existing.creatorProfiles, incoming.creatorProfiles),
