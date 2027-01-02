@@ -36,6 +36,8 @@ import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import com.theoriacodex.app.ui.components.ProvideFeedViewport
 import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.PreviewPresentationTrace
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -74,6 +76,47 @@ class SearchCardResolutionTest {
         compose.runOnIdle { assertEquals(listOf(PostId(SourceKey.IWARA, "p1")), resolveCalls) }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, resolveCalls.size) }
+    }
+
+    @Test
+    fun `a visible card asks again when its detail request failed in passing`() {
+        val failures = ArrayDeque(listOf(SourceFailureReason.NETWORK, SourceFailureReason.TIMED_OUT))
+        showResolvingCard { failures.removeFirstOrNull()?.let { throw SourceAdapterException(it) } }
+        compose.waitForIdle()
+        assertEquals(1, resolveCalls.size)
+
+        compose.mainClock.advanceTimeBy(FIRST_RETRY_AND_MORE_MS)
+        compose.waitForIdle()
+        assertEquals(2, resolveCalls.size)
+
+        compose.mainClock.advanceTimeBy(2 * FIRST_RETRY_AND_MORE_MS)
+        compose.waitForIdle()
+        assertEquals(3, resolveCalls.size)
+
+        compose.mainClock.advanceTimeBy(60_000L)
+        compose.waitForIdle()
+        assertEquals(3, resolveCalls.size)
+    }
+
+    @Test
+    fun `a rate limited detail request waits for the card to be shown again, and a refused one stays refused`() {
+        var hidden by mutableStateOf(false)
+        var reason = SourceFailureReason.RATE_LIMITED
+        showResolvingCard({ hidden }) { throw SourceAdapterException(reason) }
+        compose.mainClock.advanceTimeBy(120_000L)
+        compose.waitForIdle()
+        assertEquals(1, resolveCalls.size)
+
+        reason = SourceFailureReason.PARSE
+        compose.runOnIdle { hidden = true }
+        compose.waitForIdle()
+        compose.runOnIdle { hidden = false }
+        compose.waitForIdle()
+        assertEquals(2, resolveCalls.size)
+
+        compose.mainClock.advanceTimeBy(120_000L)
+        compose.waitForIdle()
+        assertEquals(2, resolveCalls.size)
     }
 
     @Test
@@ -429,6 +472,7 @@ class SearchCardResolutionTest {
     }
 
     private companion object {
+        const val FIRST_RETRY_AND_MORE_MS = 1_100L
         const val LOOKUP_MS = 5_000L
         const val FIRST_WAIT_MS = 20_000L
         const val SETTLE_STEPS = 20
@@ -447,6 +491,28 @@ class SearchCardResolutionTest {
         media = emptyList(),
         isVideo = source == SourceKey.IWARA,
     )
+
+    private fun showResolvingCard(hidden: () -> Boolean = { false }, answer: () -> Unit) {
+        compose.setContent {
+            MaterialTheme {
+                ProvideFeedViewport {
+                    Box(Modifier.size(width = 200.dp, height = 400.dp).clipToBounds()) {
+                        SearchResultCard(
+                            post = listPost(SourceKey.IWARA),
+                            modifier = Modifier.offset(y = if (hidden()) 2000.dp else 0.dp),
+                            pixivUgoiraClient = null,
+                            resolvePostById = { id ->
+                                resolveCalls += id
+                                answer()
+                                null
+                            },
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     private fun showCard(post: androidx.compose.runtime.State<Post>) {
         compose.setContent {

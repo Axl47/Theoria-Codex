@@ -190,6 +190,31 @@ class Rule34VideoSourceAdapterTest {
     }
 
     @Test
+    fun `a refused tag lookup is a failure rather than an empty answer`() = runTest {
+        suspend fun lookup(status: Int) = KvsVideoSourceAdapter(
+            KvsVideoSite.RULE34GEN,
+            httpClient = QueueHttpClient(SourceHttpResponse(statusCode = status, body = "")),
+        ).autocompleteTags("a", limit = 5)
+
+        assertEquals(SourceFailureReason.NETWORK, sourceFailureReason { lookup(503) })
+        assertEquals(SourceFailureReason.RATE_LIMITED, sourceFailureReason { lookup(429) })
+    }
+
+    @Test
+    fun `a refused trending lookup is a failure, unless another lookup found tags`() = runTest {
+        val none = SourceHttpResponse(statusCode = 200, body = """{"items":""}""")
+        val refused = SourceHttpResponse(statusCode = 503, body = "")
+        val found = SourceHttpResponse(statusCode = 200, body = SAMPLE_RULE34VIDEO_TAGS_JSON)
+        suspend fun trending(vararg answers: SourceHttpResponse) =
+            KvsVideoSourceAdapter(KvsVideoSite.RULE34VIDEO, httpClient = QueueHttpClient(*answers)).trendingTags(limit = 2)
+
+        assertEquals(SourceFailureReason.NETWORK, sourceFailureReason { trending(refused) })
+        assertEquals(SourceFailureReason.NETWORK, sourceFailureReason { trending(none, refused, none, none, none) })
+        assertEquals(listOf("animation", "anime"), trending(none, refused, found).map { it.text })
+        assertTrue(trending(none, none, none, none, none).isEmpty())
+    }
+
+    @Test
     fun `tag lookup cancellation is not degraded to an empty list`() = runTest {
         assertCancellationEscapes(successfulResponses = 0) { trendingTags(limit = 2) }
         assertCancellationEscapes(successfulResponses = 1) { trendingTags(limit = 2) }

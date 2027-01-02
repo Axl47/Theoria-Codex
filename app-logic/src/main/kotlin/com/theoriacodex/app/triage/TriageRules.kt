@@ -9,6 +9,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.recommendation.crossSourceTagKey
 import com.theoriacodex.domain.recommendation.sharesBooruVocabulary
 import com.theoriacodex.domain.tags.isImageTextTag
+import com.theoriacodex.domain.tags.nativeTagsByTranslation
 import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.tags.providedTags
 import com.theoriacodex.domain.vision.PictureTags
@@ -49,11 +50,15 @@ fun hideCandidates(
     excluded: Collection<String>,
     limit: Int = HIDE_CANDIDATE_LIMIT,
 ): List<String> {
-    val skipped = excluded.mapTo(mutableSetOf(), ::normalizeMatchToken)
+    val native = nativeTagsByTranslation(post)
+    fun nativeToken(tag: String): String = normalizeMatchToken(tag).let { token -> native[token]?.let(::normalizeMatchToken) ?: token }
+    val skipped = excluded.mapTo(mutableSetOf(), ::nativeToken)
     val nonContent = post.taxonomy.filterNot(PostTaxonomyTerm::isContentTag).mapTo(mutableSetOf()) { normalizeMatchToken(it.value) }
-    val order = providedTags(post).map(::normalizeMatchToken).distinct()
+    val order = providedTags(post).map(::nativeToken).distinct()
         .withIndex().associate { it.value to it.index }
     return tagAffinities(post, affinity)
+        .map { it.copy(tag = native[normalizeMatchToken(it.tag)] ?: it.tag) }
+        .distinctBy { normalizeMatchToken(it.tag) }
         .filterNot { it.universal || normalizeMatchToken(it.tag) in skipped }
         .sortedWith(
             compareBy(

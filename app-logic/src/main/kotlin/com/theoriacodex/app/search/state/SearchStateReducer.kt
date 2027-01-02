@@ -42,6 +42,11 @@ sealed interface SearchStateChange {
 
     data object CachedFirstPageScrolled : SearchStateChange
 
+    data class PagePartial(
+        val requestId: Long,
+        val posts: List<Post>,
+    ) : SearchStateChange
+
     data class PageResult(
         val requestId: Long,
         val result: SearchPageResult,
@@ -110,6 +115,7 @@ object SearchStateReducer {
 
             SearchStateChange.CachedFirstPageScrolled -> cachedFirstPageScrolled(state)
 
+            is SearchStateChange.PagePartial -> pagePartial(state, change)
             is SearchStateChange.PageResult -> pageResult(state, change)
 
             is SearchStateChange.RequestFailed -> requestFailed(state, change)
@@ -243,7 +249,6 @@ object SearchStateReducer {
                 content = state.content.copy(error = null),
                 execution = state.execution.copy(
                     request = change.request,
-                    continuation = state.execution.continuation.takeIf { page },
                     pageRetrySource = change.retrySource.takeIf { page },
                 ),
             ),
@@ -259,16 +264,16 @@ object SearchStateReducer {
             is SearchExecutionResult.Success -> {
                 val published = state.withPublishedResults(
                     applied, request.refreshed(state.content, result.posts), result.statuses,
-                    canLoadMore = result.continuation.canLoadMore,
+                    result.continuation,
                 )
                 val completed = published.copy(
-                    execution = published.execution.completed(request.id).copy(continuation = result.continuation),
+                    execution = published.execution.completed(request.id).copy(searchInterrupted = false),
                 )
                 completed.showingNewest(shownBefore = state, request)
             }
 
             is SearchExecutionResult.Failure -> SearchReduction(
-                state.withFailedRequest(request, result.message, result.statuses, applied, result.continuation),
+                state.withFailedRequest(request, result.message, result.statuses, applied),
             )
         }
     }
@@ -280,7 +285,7 @@ object SearchStateReducer {
         val published = state.withPublishedResults(
             AppliedSearch(result.query, result.sourceScope, result.executionKey),
             result.posts.foldedByFile(), result.statuses,
-            canLoadMore = false,
+            continuation = null,
         )
         return published.withRequest(request.copy(shownQuery = result.query)).showingNewest(shownBefore = state, request)
     }
@@ -294,7 +299,7 @@ object SearchStateReducer {
         val published = state.withPublishedResults(
             AppliedSearch(request.query, request.sourceScope, request.executionKey),
             change.posts.foldedByFile(), emptyList(),
-            canLoadMore = false,
+            continuation = null,
             recordForMode = false,
         )
         return SearchReduction(
@@ -316,14 +321,14 @@ object SearchStateReducer {
         applied: AppliedSearch,
         cards: FeedCards,
         statuses: List<SourceRunStatus>,
-        canLoadMore: Boolean,
+        continuation: SearchContinuation?,
         recordForMode: Boolean = true,
     ): SearchUiState = copy(
         query = query.withApplied(applied, execution.submittedQuery, recordForMode),
         content = content.copy(
             cards = cards,
             statuses = statuses.toList(),
-            canLoadMore = canLoadMore,
+            continuation = continuation,
             hasExecutedSearch = true,
             error = null,
             displayVersion = content.displayVersion + 1,
@@ -346,6 +351,19 @@ object SearchStateReducer {
         },
     )
 
+    private fun pagePartial(state: SearchUiState, change: SearchStateChange.PagePartial): SearchReduction {
+        val request = state.activeRequest(change.requestId) ?: return SearchReduction(state)
+        if (!request.isPage || state.query.appliedQueryHash != request.executionKey) return SearchReduction(state)
+        return SearchReduction(
+            state.copy(
+                content = state.content.copy(
+                    cards = state.content.cards + change.posts,
+                    displayVersion = state.content.displayVersion + 1,
+                ),
+            ),
+        )
+    }
+
     private fun pageResult(state: SearchUiState, change: SearchStateChange.PageResult): SearchReduction {
         val request = state.activeRequest(change.requestId) ?: return SearchReduction(state)
         val result = change.result
@@ -358,19 +376,16 @@ object SearchStateReducer {
                     content = state.content.copy(
                         cards = state.content.cards + result.posts,
                         statuses = mergeFeedStatuses(state.content.statuses, result.statuses),
-                        canLoadMore = result.continuation.canLoadMore,
+                        continuation = result.continuation,
                         error = null,
                         displayVersion = state.content.displayVersion + 1,
                     ),
-                    execution = state.execution.completed(request.id).copy(
-                        continuation = result.continuation,
-                        pageRetrySource = null,
-                    ),
+                    execution = state.execution.completed(request.id).copy(pageRetrySource = null),
                 ),
             )
 
             is SearchPageResult.Failure -> SearchReduction(
-                state.withFailedRequest(request, result.message, result.statuses, null, state.execution.continuation),
+                state.withFailedRequest(request, result.message, result.statuses, applied = null),
             )
         }
     }
@@ -379,7 +394,7 @@ object SearchStateReducer {
         val request = state.activeRequest(change.requestId) ?: return SearchReduction(state)
         val attempted = AppliedSearch(request.query, request.sourceScope, request.executionKey).takeUnless { request.isPage }
         return SearchReduction(
-            state.withFailedRequest(request, change.message, emptyList(), attempted, state.execution.continuation),
+            state.withFailedRequest(request, change.message, emptyList(), attempted),
         )
     }
 
@@ -388,30 +403,39 @@ object SearchStateReducer {
         message: String,
         statuses: List<SourceRunStatus>,
         applied: AppliedSearch?,
-        continuation: SearchContinuation?,
     ): SearchUiState {
         val queryState = if (applied == null) query else query.withApplied(applied, execution.submittedQuery)
+        val keepsPosts = queryState.appliedQueryHash == query.appliedQueryHash
         return copy(
             query = queryState,
             content = content.copy(
-                cards = if (queryState.appliedQueryHash != query.appliedQueryHash) FeedCards() else content.cards,
+                cards = if (keepsPosts) content.cards else FeedCards(),
+                continuation = content.continuation.takeIf { keepsPosts },
                 statuses = if (request.isPage && statuses.isNotEmpty()) {
                     mergeFeedStatuses(content.statuses, statuses)
                 } else {
                     statuses.ifEmpty { content.statuses }
                 },
                 hasExecutedSearch = content.hasExecutedSearch || applied != null,
-                canLoadMore = if (applied != null) false else content.canLoadMore,
                 error = SearchErrorUiState(message = message, requestKind = request.kind),
             ),
-            execution = execution.copy(request = null, continuation = continuation),
+            execution = execution.copy(
+                request = null,
+                searchInterrupted = request.isPage && execution.searchInterrupted,
+            ),
         )
     }
 
     private fun cancelRequest(state: SearchUiState, requestId: Long): SearchReduction {
-        if (state.activeRequest(requestId) == null) return SearchReduction(state)
+        val request = state.activeRequest(requestId) ?: return SearchReduction(state)
+        val leavesNoAnswer = !request.isPage && state.content.continuation == null
         return SearchReduction(
-            state.copy(execution = state.execution.copy(request = null)),
+            state.copy(
+                execution = state.execution.copy(
+                    request = null,
+                    searchInterrupted = leavesNoAnswer || state.execution.searchInterrupted,
+                ),
+            ),
         )
     }
 }

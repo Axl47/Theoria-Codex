@@ -1,9 +1,12 @@
 package com.theoriacodex.app.search
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.domain.diagnostics.Diagnostics
+import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
+import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
@@ -72,6 +75,23 @@ class SourceRetryTest {
         assertEquals(initial.executionKey, retry.executionKey)
         assertTrue(retry.continuation.failedSources.isEmpty())
         assertFalse(retry.continuation.canLoadMore)
+    }
+
+    @Test
+    fun `sources retried one after another with no answer to continue each search their own spelling`() = runTest {
+        val hitomi = TestAdapter(SourceKey.HITOMI)
+        val translating = object : SourceAdapter by hitomi, UnifiedQueryTranslatingSourceAdapter {
+            override fun translateUnifiedQuery(query: Query): Query =
+                query.withIncludeTermsAsRequired(query.includeTerms.map { SearchTerm("${it.value} translated") })
+        }
+        val owner = testSearchCoordinator(FakeRegistry(listOf(TestAdapter(SourceKey.PIXIV), translating)))
+        owner.initializeRoute()
+        val query = unifiedQuery("cat")
+
+        val first = owner.retrySource(query, SearchSourceScope.GlobalUnified, null, SourceKey.PIXIV) as SearchPageResult.Success
+        owner.retrySource(query, SearchSourceScope.GlobalUnified, first.continuation, SourceKey.HITOMI)
+
+        assertEquals(listOf(listOf("cat translated")), hitomi.searchedTags)
     }
 
     @Test

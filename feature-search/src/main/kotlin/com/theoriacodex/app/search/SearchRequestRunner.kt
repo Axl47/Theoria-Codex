@@ -69,7 +69,7 @@ internal class SearchRequestRunner(
         if (
             current.execution.activeRequestId != null ||
             !current.content.hasExecutedSearch ||
-            (current.hasPendingChanges && !keepsDraft) ||
+            (current.draftEdited && !keepsDraft) ||
             current.content.holdsPages
         ) {
             return
@@ -200,7 +200,8 @@ internal class SearchRequestRunner(
 
     fun launchPage(retrySource: SourceKey? = null) {
         val current = state.value
-        val continuation = current.execution.continuation
+        if (current.loading) return
+        val continuation = current.content.continuation
         cancelActiveRequest()
         val request = SearchRequest(
             id = ++nextRequestId,
@@ -211,8 +212,11 @@ internal class SearchRequestRunner(
         )
         reduce(SearchStateChange.BeginRequest(request, retrySource))
         launchRequest(request, failureMessage = "Could not load more results") {
-            val result = if (retrySource == null) executionService.executePage(requireNotNull(continuation))
-            else executionService.retrySource(
+            val result = if (retrySource == null) {
+                executionService.executePage(requireNotNull(continuation)) { posts ->
+                    reduce(SearchStateChange.PagePartial(request.id, posts))
+                }
+            } else executionService.retrySource(
                 request.query, request.sourceScope, sourcesFor(request.sourceScope), continuation, retrySource,
             )
             coroutineContext.ensureActive()

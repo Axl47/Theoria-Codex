@@ -8,5 +8,6 @@ These deterministic fixtures were captured from Hitomi's public data endpoints o
 - `gallery-4042375.js`: `https://ltn.gold-usergeneratedcontent.net/galleries/4042375.js`
 - `gallery-7231.js`: `https://ltn.gold-usergeneratedcontent.net/galleries/7231.js`
 - `gg-shape.js`: a sanitized structural sample of `https://ltn.gold-usergeneratedcontent.net/gg.js` retaining representative shard cases, the hash-to-path function, and the captured base path
+- `gg-current-inverted-shape.js`: the same file's later shape, also sanitized, where the listed shard cases select `0` and every other shard `1`
 
 Refresh these only when a deliberate protocol change is being investigated. Default tests must remain network-independent.

@@ -32,7 +32,9 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.query.QueryHash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import com.theoriacodex.domain.query.SearchTermLimit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -154,6 +156,53 @@ class SearchCoordinatorTest {
         assertEquals(null, result.continuation.cursor.pageTokens[SourceKey.PIXIV])
         assertEquals(null, result.continuation.cursor.pageTokens[SourceKey.GELBOORU])
         assertFalse(result.continuation.canLoadMore)
+    }
+
+    @Test
+    fun `a later page publishes the sources that answered without waiting for a slow one`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val pixiv = TestAdapter(SourceKey.PIXIV)
+        val slow = TestAdapter(SourceKey.DANBOORU)
+        val coordinator = coordinator(pixiv, slow)
+        val query = unifiedQuery("page")
+        val first = coordinator.executeInitial(query, SearchSourceScope.GlobalUnified) as SearchExecutionResult.Success
+        val answer = slow.onSearch
+        slow.onSearch = { asked, token ->
+            release.await()
+            answer(asked, token)
+        }
+        val early = CompletableDeferred<List<Post>>()
+
+        val page = async { coordinator.executePage(first.continuation) { posts -> early.complete(posts) } }
+
+        assertEquals(listOf(SourceKey.PIXIV), early.await().map { it.id.source })
+        release.complete(Unit)
+        val finished = page.await() as SearchPageResult.Success
+        assertEquals(listOf(SourceKey.PIXIV, SourceKey.DANBOORU), finished.posts.map { it.id.source })
+        assertFalse(finished.continuation.canLoadMore)
+    }
+
+    @Test
+    fun `opening Search does not wait for saved suggestions, which only an exact-tag source needs`() = runTest {
+        val loaded = CompletableDeferred<Unit>()
+        val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+            override suspend fun awaitLoaded() = loaded.await()
+        }
+        val gelbooru = TestAdapter(SourceKey.GELBOORU)
+        val coordinator = testSearchCoordinator(
+            registry = FakeRegistry(listOf(gelbooru, TestAdapter(SourceKey.PIXIV))),
+            tagSuggestionStore = store,
+        )
+
+        coordinator.initializeRoute()
+        coordinator.executeInitial(query(SourceKey.PIXIV, "tag"), SearchSourceScope.Single(SourceKey.PIXIV))
+        val exact = async { coordinator.executeInitial(unifiedQuery("tag"), SearchSourceScope.GlobalUnified) }
+        testScheduler.runCurrent()
+        assertEquals(emptyList<Query>(), gelbooru.searchedQueries)
+
+        loaded.complete(Unit)
+        exact.await()
+        assertEquals(1, gelbooru.searchedQueries.size)
     }
 
     @Test
@@ -406,11 +455,11 @@ class SearchCoordinatorTest {
 
         adapter.resolveFailure = SourceAdapterException(SourceFailureReason.RATE_LIMITED, "429")
         val limitedId = PostId(SourceKey.IWARA, "limited")
-        assertEquals(null, coordinator.resolvePostForSearch(limitedId, key))
-        assertEquals(null, coordinator.resolvePostForSearch(limitedId, key))
+        assertRateLimited { coordinator.resolvePostForSearch(limitedId, key) }
+        assertRateLimited { coordinator.resolvePostForSearch(limitedId, key) }
         assertEquals(3, adapter.resolveCalls)
         now += 31_000L
-        assertEquals(null, coordinator.resolvePostForSearch(limitedId, key))
+        assertRateLimited { coordinator.resolvePostForSearch(limitedId, key) }
         assertEquals(4, adapter.resolveCalls)
     }
 
@@ -560,6 +609,11 @@ class SearchCoordinatorTest {
         authorName = null,
         createdAtEpochMs = null,
     )
+
+    private suspend fun assertRateLimited(block: suspend () -> Unit) {
+        val failure = runCatching { block() }.exceptionOrNull()
+        assertEquals(SourceFailureReason.RATE_LIMITED, (failure as? SourceAdapterException)?.reason)
+    }
 
     private fun coordinator(vararg adapters: TestAdapter): SearchCoordinator = coordinator(
         InMemoryQueryRepository(),

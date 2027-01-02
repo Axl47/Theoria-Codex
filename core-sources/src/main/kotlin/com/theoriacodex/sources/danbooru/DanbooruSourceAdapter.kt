@@ -48,6 +48,7 @@ import com.theoriacodex.sources.common.parseJsonObject
 import com.theoriacodex.sources.common.parseOffsetDateTimeMs
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.common.getChecked
+import com.theoriacodex.sources.common.getCheckedOrNull
 import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.credentials.ApiKeyUse
 import com.theoriacodex.sources.credentials.UserApiKey
@@ -193,7 +194,15 @@ class DanbooruSourceAdapter(
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall {
         if (id.source != sourceKey) return@sourceCall null
-        val record = parseJsonObject(request(path = "/posts/${id.sourcePostId}.json"), site.label)
+        val saved = credentials.keysFor(site.credentials, site.label)
+        val response = httpClient.getCheckedOrNull(
+            site.label,
+            "${site.baseUrl}/posts/${id.sourcePostId}.json",
+            headers = site.headers,
+            query = DanbooruSite.authQuery(saved),
+            providerMessage = ::providerMessage,
+        ) ?: return@sourceCall null
+        val record = parseJsonObject(response, site.label)
         if ("id" in record && record.stringValue("file_url").isNullOrBlank()) {
             throw SourceAdapterException(SourceFailureReason.AUTH_REQUIRED, "${site.label} doesn't show this post to this account")
         }
@@ -256,12 +265,13 @@ class DanbooruSourceAdapter(
             "${site.baseUrl}$path",
             query = query + DanbooruSite.authQuery(saved),
             headers = site.headers,
-            providerMessage = { body ->
-                runCatching { parseJsonObject(body, site.label) }.getOrNull()
-                    ?.stringValue("message")?.trim()?.takeIf(String::isNotBlank)
-            },
+            providerMessage = ::providerMessage,
         )
     }
+
+    private fun providerMessage(body: String): String? =
+        runCatching { parseJsonObject(body, site.label) }.getOrNull()
+            ?.stringValue("message")?.trim()?.takeIf(String::isNotBlank)
 
     private fun parsePost(raw: JsonObject): Post? {
         val id = raw.longValue("id")?.toString() ?: return null

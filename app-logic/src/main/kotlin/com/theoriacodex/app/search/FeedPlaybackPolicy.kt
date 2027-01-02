@@ -8,9 +8,10 @@ data class FeedPreviewDecodeSize(
 fun feedPreviewDecodeSize(
     screenWidthPx: Int,
     aspectRatio: Float,
+    cardWidthPx: Int = screenWidthPx.coerceAtLeast(2) / 2,
 ): FeedPreviewDecodeSize {
     val safeRatio = aspectRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
-    val width = (screenWidthPx.coerceAtLeast(2) / 2)
+    val width = cardWidthPx
         .coerceAtMost(FEED_PREVIEW_MAX_WIDTH_PX)
         .coerceAtLeast(1)
     val height = (width / safeRatio).toInt().coerceIn(1, FEED_PREVIEW_MAX_HEIGHT_PX)

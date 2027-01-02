@@ -51,7 +51,17 @@ class AccountFeedStateTest {
         assertNull(back.effect)
         assertEquals(uploads, back.state.results)
         assertEquals("uploads-2", back.state.nextPageToken)
-        assertEquals(favorites, back.state.parkedFeeds.getValue(AccountFeed.FAVORITES).cards.posts)
+        assertEquals(favorites, back.state.feedStates.getValue(AccountFeed.FAVORITES).cards.posts)
+    }
+
+    @Test
+    fun `leaving a tab during its refresh keeps its place for the return`() {
+        val uploads = listOf(testPost(sourcePostId = "u1"))
+        val back = loaded(uploads, "uploads-2").reduce(CreatorAction.Refresh).state
+            .reduce(CreatorAction.SelectFeed(AccountFeed.FAVORITES)).state
+            .reduce(CreatorAction.SelectFeed(AccountFeed.UPLOADS)).state
+        assertEquals(uploads, back.results)
+        assertTrue(back.canLoadMore)
     }
 
     @Test

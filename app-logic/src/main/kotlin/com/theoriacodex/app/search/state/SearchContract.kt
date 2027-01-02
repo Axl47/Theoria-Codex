@@ -61,9 +61,10 @@ data class SearchUiState(
     val loadingMore: Boolean
         get() = execution.activeKind == SearchRequestKind.PAGE
 
-    val hasPendingChanges: Boolean
-        get() = query.draft != query.applied ||
-            query.draftSourceScope != query.appliedSourceScope
+    val draftEdited: Boolean
+        get() = query.draft != query.applied || query.draftSourceScope != query.appliedSourceScope
+
+    val hasPendingChanges: Boolean get() = draftEdited || execution.searchInterrupted
 
     val validationMessage: String?
         get() = suggestions.inputError ?: query.validationMessage
@@ -174,12 +175,14 @@ data class SearchQueryUiState(
 data class SearchContentUiState(
     val cards: FeedCards = FeedCards(),
     val statuses: List<SourceRunStatus> = emptyList(),
-    val canLoadMore: Boolean = false,
+    val continuation: SearchContinuation? = null,
     val hasExecutedSearch: Boolean = false,
     val error: SearchErrorUiState? = null,
     val displayVersion: Int = 0,
 ) {
     val results: List<Post> get() = cards.posts
+
+    val canLoadMore: Boolean get() = continuation?.canLoadMore == true
 
     val holdsPages: Boolean get() = results.isNotEmpty() || canLoadMore
 }
@@ -195,10 +198,10 @@ data class SearchSuggestionsUiState(
 
 data class SearchExecutionUiState(
     val request: SearchRequest? = null,
-    val continuation: SearchContinuation? = null,
     val pageRetrySource: SourceKey? = null,
     val lastCompletedRequestId: Long? = null,
     val liveSearchWaiting: Boolean = false,
+    val searchInterrupted: Boolean = false,
 ) {
     val activeRequestId: Long? get() = request?.id
     val activeKind: SearchRequestKind? get() = request?.kind

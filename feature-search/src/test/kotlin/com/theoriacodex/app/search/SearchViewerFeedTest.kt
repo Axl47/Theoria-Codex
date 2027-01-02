@@ -16,7 +16,7 @@ class SearchViewerFeedTest {
     @Test
     fun `the Viewer sees a failed page only while no page is loading`() {
         val pageError = SearchErrorUiState("Could not load more results", SearchRequestKind.PAGE)
-        val failed = SearchUiState(content = SearchContentUiState(canLoadMore = true, error = pageError))
+        val failed = SearchUiState(content = SearchContentUiState(continuation = searchContinuation(more = true), error = pageError))
         val retrying = failed.copy(
             execution = SearchExecutionUiState(request = SearchRequest(2, SearchRequestKind.PAGE, emptySearchQuery())),
         )

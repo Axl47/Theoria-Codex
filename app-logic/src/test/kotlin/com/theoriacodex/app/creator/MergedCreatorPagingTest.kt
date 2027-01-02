@@ -167,10 +167,7 @@ class MergedCreatorPagingTest {
                 val refresh = request.kind == com.theoriacodex.app.creator.state.CreatorRequestKind.REFRESH
                 val state = when {
                     random.nextInt(8) == 0 -> transition.state.reduce(CreatorAction.RequestCancelled(request)).state
-                    result.isFailure -> {
-                        if (refresh) expected = emptyMap()
-                        transition.state.reduce(CreatorAction.RequestFailed(request, "down")).state
-                    }
+                    result.isFailure -> transition.state.reduce(CreatorAction.RequestFailed(request, "down")).state
                     else -> {
                         val merged = result.getOrThrow()
                         expected = (if (refresh) emptyMap() else expected).withSuppliers(served)

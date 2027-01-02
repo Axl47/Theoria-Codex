@@ -132,7 +132,6 @@ class SearchCoordinator(
         get() = registry.availableSources().inPresentationOrder()
 
     suspend fun initializeRoute(restorePrevious: Boolean = true): SearchInitialization {
-        tagSuggestionStore.awaitLoaded()
         val settings = settingsRepository.observeSettings().first()
         val modes = if (restorePrevious) listOf(QueryMode.Unified) + availableSources.map(QueryMode::Source) else emptyList()
         val storedByMode = modes.mapNotNull { mode ->
@@ -167,6 +166,7 @@ class SearchCoordinator(
 
     private suspend fun prepareExactTags(source: SourceKey, query: Query): Query {
         val adapter = registry.adapterFor(source)?.takeIf { it.capabilities.requiresExactTags } ?: return query
+        tagSuggestionStore.awaitLoaded()
         return queryPreparation.prepareExactTags(adapter, query)
     }
 
@@ -317,13 +317,13 @@ class SearchCoordinator(
         )
         if (query.mode is QueryMode.Source) return retrySingleSource(base, source)
         val ran = base.cursor.queriesBySource
-        val overrides = ran.ifEmpty { buildUnifiedQueryOverrides(query, enabled) }
+        val overrides = ran.filterKeys { it == source }.ifEmpty { buildUnifiedQueryOverrides(query, setOf(source)) }
         val result = registry.unifiedOrchestrator().search(
             query = query,
             enabledSources = setOf(source),
             pageTokens = mapOf(source to base.cursor.pageTokens[source]),
             weights = mapOf(source to 1.0),
-            queryOverridesBySource = overrides.filterKeys { it == source },
+            queryOverridesBySource = overrides,
             prepareQuery = { key, prepared -> if (key in ran) prepared else prepareExactTags(key, prepared) },
         )
         currentCoroutineContext().ensureActive()
@@ -355,11 +355,14 @@ class SearchCoordinator(
         return SourceRunStatus(source, SourceRunState.FAILED, failureReason = reason, errorMessage = error.message)
     }
 
-    override suspend fun executePage(continuation: SearchContinuation): SearchPageResult {
+    override suspend fun executePage(
+        continuation: SearchContinuation,
+        onPartial: (suspend (List<Post>) -> Unit)?,
+    ): SearchPageResult {
         currentCoroutineContext().ensureActive()
         return runCatchingPreservingCancellation {
             when (val mode = continuation.query.mode) {
-                QueryMode.Unified -> executeUnifiedPage(continuation)
+                QueryMode.Unified -> executeUnifiedPage(continuation, onPartial)
                 is QueryMode.Source -> executeSourcePage(continuation, mode.source)
             }
         }.getOrElse { error ->
@@ -371,7 +374,10 @@ class SearchCoordinator(
         }
     }
 
-    private suspend fun executeUnifiedPage(continuation: SearchContinuation): SearchPageResult {
+    private suspend fun executeUnifiedPage(
+        continuation: SearchContinuation,
+        onPartial: (suspend (List<Post>) -> Unit)?,
+    ): SearchPageResult {
         val excluded = excludedStatuses(
             continuation.sourceScope,
             continuation.availableSources,
@@ -381,7 +387,16 @@ class SearchCoordinator(
             source !in continuation.failedSources && !continuation.cursor.pageTokens[source].isNullOrBlank()
         }
         if (pageable.isEmpty()) return SearchPageResult.Success(continuation.executionKey, emptyList(), excluded, continuation.ended())
-        val result = registry.unifiedOrchestrator().nextPage(continuation.cursor, pageable)
+        val result = registry.unifiedOrchestrator().nextPage(
+            continuation.cursor,
+            pageable,
+            onPartial?.let { publish ->
+                { partial ->
+                    fileMirrors.learn(partial.items)
+                    publish(partial.items)
+                }
+            },
+        )
         currentCoroutineContext().ensureActive()
         val statuses = mergeFeedStatuses(excluded, result.statuses)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {
@@ -487,16 +502,15 @@ class SearchCoordinator(
 
     suspend fun resolvePostForSearch(postId: PostId, executionKey: String): Post? {
         resolvedPostsByExecution[executionKey]?.get(postId)?.let { return it }
-        if (shouldDeferResolve(postId, executionKey)) return null
+        if (shouldDeferResolve(postId, executionKey)) throw SourceAdapterException(SourceFailureReason.RATE_LIMITED)
         val adapter = registry.adapterFor(postId.source) ?: return null
         return try {
             val resolved = postResolutions.resolve(postId) { adapter.resolvePost(postId) } ?: return null
             rememberResolvedPost(resolved, executionKey)
             resolved
         } catch (error: SourceAdapterException) {
-            if (error.reason != SourceFailureReason.RATE_LIMITED) throw error
-            rememberResolveFailure(postId, error.reason, executionKey)
-            null
+            if (error.reason == SourceFailureReason.RATE_LIMITED) rememberResolveFailure(postId, error.reason, executionKey)
+            throw error
         }
     }
 

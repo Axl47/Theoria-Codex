@@ -38,6 +38,8 @@ scrolled fast, three or four of ten visible cards never played in 2.2.0, 2.3.0 a
 - A card does not wait for the hold to end. Most refusals seen in feeds are bursts, such as a media host that takes six
   downloads at once, which pass in seconds, while a hold without a named time is a ten-minute guess. One request a
   minute per visible card finds out soon after the host answers.
+- A card whose video address could not be looked up asks again on the same waits. A rate-limited lookup is a source
+  call, so it waits until the card is shown again.
 - Animated images and Pixiv animations follow the same rule. A Pixiv frame list is a source call, so it sends nothing
   during a hold; one refused for a card holds the other frame lists only, never the source
   ([0112](0112-pixiv-ugoira-playback.md)).

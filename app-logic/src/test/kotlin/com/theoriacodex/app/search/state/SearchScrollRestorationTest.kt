@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search.state
 
+import com.theoriacodex.app.search.searchContinuation
 import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
@@ -14,15 +15,15 @@ import org.junit.Test
 class SearchScrollRestorationTest {
     private val pending = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L)
     private val state = SearchUiState(restoration = pending,
-        content = SearchContentUiState(hasExecutedSearch = true, canLoadMore = true))
+        content = SearchContentUiState(hasExecutedSearch = true, continuation = searchContinuation(more = true)))
 
     @Test fun `missing anchor waits for continuation and exhaustion permits empty fallback (ADR 0081)`() {
         assertFalse(state.canApplyScrollRestoration)
-        assertTrue(state.copy(content = state.content.copy(canLoadMore = false)).canApplyScrollRestoration)
+        assertTrue(state.copy(content = state.content.copy(continuation = searchContinuation(more = false))).canApplyScrollRestoration)
     }
 
     @Test fun `loading and failure are not evidence of exhaustion`() {
-        val exhausted = state.copy(content = state.content.copy(canLoadMore = false))
+        val exhausted = state.copy(content = state.content.copy(continuation = searchContinuation(more = false)))
         for (kind in listOf(SearchRequestKind.INITIAL, SearchRequestKind.PAGE)) {
             assertFalse(exhausted.copy(execution = SearchExecutionUiState(SearchRequest(1, kind, emptySearchQuery()))).canApplyScrollRestoration)
         }
@@ -52,7 +53,7 @@ class SearchScrollRestorationTest {
         canLoadMore: Boolean = true,
         error: SearchErrorUiState? = null,
     ) = SearchUiState(restoration = request, content = SearchContentUiState(
-        cards = FeedCards(List(loaded) { post(it) }), hasExecutedSearch = true, canLoadMore = canLoadMore, error = error,
+        cards = FeedCards(List(loaded) { post(it) }), hasExecutedSearch = true, continuation = searchContinuation(more = canLoadMore), error = error,
     ))
 
     private fun SearchUiState.step(visibilityDecided: Boolean = true, presented: Int = 40, wasShowingPosts: Boolean = false, wasAtTop: Boolean = false) =

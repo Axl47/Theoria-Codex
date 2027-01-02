@@ -203,7 +203,7 @@ compare and describe saved pictures.
   [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md); picture affinity
   [0087](../adr/0087-tag-affinity-scoring.md); which hidden tags to offer first
   [0089](../adr/0089-triage-hide-rules.md)
-- Creator feeds, tabs and parked lists [0066](../adr/0066-creator-feeds.md); unfollow Undo
+- Creator feeds, tabs and their lists [0066](../adr/0066-creator-feeds.md); unfollow Undo
   [0132](../adr/0132-creator-page-seen-marks-and-account-header.md); merged group paging and keys
   [0251](../adr/0251-linked-creators-are-local-aliases.md)
 - Also: tagger session memory [0097](../adr/0097-picture-tagger-session-and-commits.md); preprocessing and int8 vectors

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.theoriacodex.app.creator.state.CreatorAction
+import com.theoriacodex.app.creator.state.CreatorRequestKind
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FeedFabRestoreState
@@ -73,9 +74,7 @@ class AccountCreatorScreenTest {
         creator = creator,
         feeds = feeds,
         details = details,
-        queryHash = "creator:GELBOORU:user:Account",
-        cards = FeedCards(listOf(testPost(source = SourceKey.GELBOORU, sourcePostId = "1"))),
-    )
+    ).updatingFeed { it.copy(cards = FeedCards(listOf(testPost(source = SourceKey.GELBOORU, sourcePostId = "1")))) }
 
     @Test
     fun `an account shows its facts, one Follow button and tabs that select a feed`() {
@@ -115,7 +114,7 @@ class AccountCreatorScreenTest {
     fun `the account header, bio and tabs scroll away with the grid (ADR 0323)`() {
         val details = AccountDetails(uploadCount = 40, favoriteCount = 2, bio = "Hello there")
         val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
-        show(accountState(details).copy(cards = FeedCards(posts)))
+        show(accountState(details).updatingFeed { it.copy(cards = FeedCards(posts)) })
         compose.onNodeWithText("Hello there").assertIsDisplayed()
 
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
@@ -128,7 +127,7 @@ class AccountCreatorScreenTest {
     fun `the bar hides on scroll down and returns when the feed turns empty (ADR 0323)`() {
         val details = AccountDetails(uploadCount = 40, bio = "Hello there")
         val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
-        var state by mutableStateOf(accountState(details).copy(cards = FeedCards(posts)))
+        var state by mutableStateOf(accountState(details).updatingFeed { it.copy(cards = FeedCards(posts)) })
         compose.setContent {
             MaterialTheme {
                 CreatorProfileScreen(state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {}, onOpenUrl = {})
@@ -138,7 +137,7 @@ class AccountCreatorScreenTest {
         repeat(3) { compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() } }
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
 
-        state = state.copy(cards = FeedCards(emptyList()))
+        state = state.updatingFeed { it.copy(cards = FeedCards(emptyList())) }
 
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
@@ -150,7 +149,7 @@ class AccountCreatorScreenTest {
             MaterialTheme {
                 CompositionLocalProvider(LocalTrailOpener provides TrailOpener { TrailOutcome.Empty }) {
                     CreatorProfileScreen(
-                        state = accountState(AccountDetails(uploadCount = 40)).copy(cards = FeedCards(posts)),
+                        state = accountState(AccountDetails(uploadCount = 40)).updatingFeed { it.copy(cards = FeedCards(posts)) },
                         related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {}, onOpenUrl = {},
                     )
                 }
@@ -170,13 +169,30 @@ class AccountCreatorScreenTest {
     @Test
     fun `a page that failed to load more says so at the end of the grid, not above the profile`() {
         val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
-        show(accountState(AccountDetails(uploadCount = 80, bio = "Hello there")).copy(cards = FeedCards(posts), errorMessage = "Page failed", nextPageToken = "2"))
+        show(accountState(AccountDetails(uploadCount = 80, bio = "Hello there")).updatingFeed {
+            it.copy(cards = FeedCards(posts), errorMessage = "Page failed", nextPageToken = "2")
+        })
         compose.onNodeWithText("Hello there").assertIsDisplayed()
         compose.onNodeWithText("Page failed", substring = true).assertDoesNotExist()
 
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(posts.size + 1)
 
         compose.onNodeWithText("Page failed", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed refresh says so above the posts it kept, with Retry`() {
+        val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
+        val actions = mutableListOf<CreatorAction>()
+        val state = accountState(AccountDetails(uploadCount = 40))
+        show(state.updatingFeed {
+            it.copy(cards = FeedCards(posts), errorMessage = "Refresh failed", failedRequest = CreatorRequestKind.REFRESH)
+        }, actions)
+
+        compose.onNodeWithText("Refresh failed", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Retry").performClick()
+
+        compose.runOnIdle { assertEquals(listOf<CreatorAction>(CreatorAction.RetryPage), actions) }
     }
 
     @Test

@@ -277,13 +277,13 @@ class PixivSourceAdapter(
         pacer.awaitTurn()
         var tokens = tokenCoordinator.activeTokens()
         var response = authorizedAttempt(url, query, tokens, failureLabel = "Pixiv network")
-        if (response.statusCode == 401 || response.statusCode == 403) {
+        if ((response.statusCode == 401 || response.statusCode == 403) && !response.isPixivRateLimit()) {
             tokens = tokenCoordinator.refreshAfterAuthFailure(tokens)
             response = authorizedAttempt(url, query, tokens, failureLabel = "Pixiv retry")
         }
         if (response.statusCode == 404) return null
         if (!response.isSuccessful()) {
-            val reason = mapHttpFailure(response.statusCode)
+            val reason = if (response.isPixivRateLimit()) SourceFailureReason.RATE_LIMITED else mapHttpFailure(response.statusCode)
             throw SourceAdapterException(
                 reason = reason,
                 message = if (reason == SourceFailureReason.UNKNOWN) TEMPORARY_FAILURE_MESSAGE else "Pixiv request failed (${response.statusCode})",
@@ -352,6 +352,9 @@ private fun parseNextOffset(nextUrl: String?): String? {
 }
 
 private const val TEMPORARY_FAILURE_MESSAGE = "Temporary error. Try again."
+
+private fun SourceHttpResponse.isPixivRateLimit(): Boolean =
+    statusCode == 403 && body.contains("rate limit", ignoreCase = true)
 
 private fun mapHttpFailure(statusCode: Int): SourceFailureReason {
     return classifyHttpFailure(

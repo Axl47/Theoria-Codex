@@ -389,10 +389,23 @@ run_check() {
   phase 'Gradle: configuration-cache check' configuration_cache_check
 }
 
-# Benchmark builds only matter when the change touches them or the build itself. On main there is no
-# change to compare, so they always run.
+# The newest earlier commit on main whose release part is recorded, or nothing.
+last_release_pass() {
+  local recorded passes
+  recorded="$(git ls-remote origin 'refs/verified-release/*' | cut -f1)"
+  passes="$(git rev-list --first-parent --max-count=200 HEAD^ | grep -Fx -f <(echo "${recorded:-none}"))" || return 0
+  echo "${passes%%$'\n'*}"
+}
+
+# Benchmark builds only matter when the change touches them or the build itself. On main the change is
+# everything since the last recorded pass, not since the previous commit: a run a newer push replaced, or one
+# that failed, proved nothing. Without such a pass they run.
 benchmark_relevant() {
-  [[ "$(git merge-base origin/main HEAD)" != "$commit" ]] || return 0
+  local base="$base"
+  if [[ "$(git merge-base origin/main HEAD)" == "$commit" ]]; then
+    base="$(last_release_pass)"
+    [[ -n "$base" ]] || return 0
+  fi
   grep -Eq \
     '^(macrobenchmark/|baseline-profile/|benchmark-journeys/|app/src/(benchmarkRelease|fixtures|release/generated/baselineProfiles)/|gradle/|gradle\.properties$|gradlew|(.*/)?[^/]*\.gradle\.kts$|scripts/verify_(benchmark_fixture|macrobenchmark_runner)_apk\.py$)' \
     <<< "$(git diff --name-only "$base" --)"
@@ -404,7 +417,9 @@ run_release() {
     tasks+=(:app:verifyBenchmarkFixtureArtifact :macrobenchmark:verifyMacrobenchmarkRunnerArtifact
       :baseline-profile:verifyNonMinifiedReleaseTestApplicationId)
   else
-    echo 'Skipping benchmark builds: nothing they depend on changed since main.'
+    # The fixture app still has to compile against the app code that did change.
+    tasks+=(:app:compileBenchmarkReleaseKotlin)
+    echo 'Skipping benchmark builds: nothing they depend on changed.'
   fi
   phase 'Gradle: release builds' ./gradlew "${task_timings[@]}" "${tasks[@]}" --warning-mode=all --console=plain
   phase 'Extension keep rules' extension_symbols_kept

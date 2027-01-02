@@ -43,9 +43,7 @@ class CreatorRelatedPostsScreenTest {
         val seed = testPost(sourcePostId = "seed")
         val state = mutableStateOf(CreatorUiState(
             creator = CreatorProfile(SourceKey.PIXIV, "Artist", profileId = "artist"),
-            queryHash = "creator:PIXIV:artist",
-            cards = FeedCards(listOf(seed)),
-        ))
+        ).updatingFeed { it.copy(cards = FeedCards(listOf(seed))) })
         val pending = mutableStateOf(false)
         val screen = ScreenPostActions { pending.value = true }
         val related = mutableStateOf<RelatedPostsUiState>(RelatedPostsUiState.Idle)
@@ -94,9 +92,7 @@ class CreatorRelatedPostsScreenTest {
                     CreatorProfileScreen(
                         state = CreatorUiState(
                             creator = CreatorProfile(SourceKey.PIXIV, "Artist", profileId = "artist"),
-                            queryHash = "creator:PIXIV:artist",
-                            cards = FeedCards(listOf(post)),
-                        ),
+                        ).updatingFeed { it.copy(cards = FeedCards(listOf(post))) },
                         related = testRelatedShelf(),
                         marks = FeedMarks.NONE,
                         onAction = {},

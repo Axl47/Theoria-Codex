@@ -43,6 +43,7 @@ internal fun SearchUiState.viewerFeed() = ViewerFeedSnapshot(
     canLoadMore = content.canLoadMore,
     loadingMore = loadingMore,
     pageFailed = !loadingMore && content.error?.requestKind == SearchRequestKind.PAGE,
+    loadGeneration = execution.lastCompletedRequestId ?: 0L,
     retainedLikedPostIds = relatedPosts.retainedLikedPostIds,
     relatedPosts = relatedPosts,
     folded = content.cards.folded,

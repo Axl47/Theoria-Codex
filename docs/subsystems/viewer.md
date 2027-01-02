@@ -130,7 +130,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0176](../adr/0176-viewer-scrub-preview-player.md)
 - Each decoded GIF draws on its own serial lane into two alternating bitmaps; the shown one is never written.
   [0169](../adr/0169-viewer-gif-frame-rendering.md)
-- Only `viewerKeepsScreenOn` keeps the screen on, from whether a player actually plays, never the reducer's intent.
+- Only `viewerKeepsScreenOn` keeps the screen on: in a slideshow, while reading, or while a player actually plays.
   [0211](../adr/0211-viewer-owns-keep-screen-on.md)
 - Content never rotates the Viewer; rotate and the rotation lock are the only manual controls.
   [0174](../adr/0174-viewer-rotation-pip-and-system-controls.md)
