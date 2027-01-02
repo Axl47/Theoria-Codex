@@ -140,12 +140,12 @@ class SearchRequestReducerTest {
     }
 
     @Test
-    fun `a search that fails with an answer becomes the applied search and keeps its continuation`() {
+    fun `a search every source failed becomes the applied search and has no place to page on from`() {
         val request = root(4L, query("failing"))
         val loading = showing(query("shown"), listOf(post("old"))).reduce(SearchStateChange.BeginRequest(request))
         val status = SourceRunStatus(SourceKey.PIXIV, SourceRunState.FAILED, errorMessage = "offline")
         val answer = SearchExecutionResult.Failure(
-            request.executionKey, request.query, request.sourceScope, listOf(status), "offline", continuation(request, more = false),
+            request.executionKey, request.query, request.sourceScope, listOf(status), "offline", continuation(request, more = true),
         )
 
         val failed = loading.reduce(SearchStateChange.RootResult(4L, answer))
@@ -157,7 +157,7 @@ class SearchRequestReducerTest {
         assertEquals(listOf(status), failed.content.statuses)
         assertFalse(failed.content.canLoadMore)
         assertEquals(SearchErrorUiState("offline", SearchRequestKind.REPLACE), failed.content.error)
-        assertEquals(answer.continuation, failed.content.continuation)
+        assertNull(failed.content.continuation)
         assertNull(failed.execution.activeRequestId)
     }
 

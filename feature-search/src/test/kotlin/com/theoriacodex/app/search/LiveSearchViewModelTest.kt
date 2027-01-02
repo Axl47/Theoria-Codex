@@ -97,19 +97,21 @@ internal class LiveSearchViewModelTest : SearchViewModelTestFixture() {
     }
 
     @Test fun `undoing an edit made while a failed search retries runs the search again`() = runTest(mainDispatcherRule.dispatcher) {
-        val adapter = ViewModelSearchAdapter()
-        adapter.failingTags += "slow"
-        val owner = searched(adapter, "slow")
-        assertTrue(owner.state.value.content.error != null)
+        for (mode in listOf(QueryMode.Source(SourceKey.PIXIV), QueryMode.Unified)) {
+            val adapter = ViewModelSearchAdapter()
+            adapter.failingTags += "slow"
+            val owner = searched(adapter, "slow", mode)
+            assertTrue(owner.state.value.content.error != null)
 
-        adapter.failingTags.clear()
-        owner.onAction(SearchAction.Retry)
-        adapter.slowSearchStarted.await()
-        owner.onAction(SearchAction.AddIncludeTerm(SearchTerm("b")))
-        owner.onAction(SearchAction.RemoveIncludeTerm(SearchTerm("b")))
-        adapter.releaseSlowSearch.complete(Unit)
-        advanceUntilIdle()
-        assertEquals(listOf("slow-result"), resultIds(owner))
+            adapter.failingTags.clear()
+            owner.onAction(SearchAction.Retry)
+            adapter.slowSearchStarted.await()
+            owner.onAction(SearchAction.AddIncludeTerm(SearchTerm("b")))
+            owner.onAction(SearchAction.RemoveIncludeTerm(SearchTerm("b")))
+            adapter.releaseSlowSearch.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("$mode", listOf("slow-result"), resultIds(owner))
+        }
     }
 
     @Test fun `each finished page moves the viewer feed's load generation, also one that adds no posts`() = runTest(mainDispatcherRule.dispatcher) {
@@ -310,10 +312,14 @@ internal class LiveSearchViewModelTest : SearchViewModelTestFixture() {
         assertEquals(modes.last(), owner.state.value.query.applied.mode)
     }
 
-    private suspend fun TestScope.searched(adapter: ViewModelSearchAdapter, tag: String): SearchViewModel {
+    private suspend fun TestScope.searched(
+        adapter: ViewModelSearchAdapter,
+        tag: String,
+        mode: QueryMode = QueryMode.Source(SourceKey.PIXIV),
+    ): SearchViewModel {
         val owner = viewModel(adapter, recentsRepository = recents)
         restore(owner)
-        owner.onAction(SearchAction.ApplyTagSearch(listOf(SearchTermGroup.single(SearchTerm(tag))), mode = QueryMode.Source(SourceKey.PIXIV)))
+        owner.onAction(SearchAction.ApplyTagSearch(listOf(SearchTermGroup.single(SearchTerm(tag))), mode = mode))
         advanceUntilIdle()
         return owner
     }

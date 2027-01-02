@@ -273,7 +273,7 @@ object SearchStateReducer {
             }
 
             is SearchExecutionResult.Failure -> SearchReduction(
-                state.withFailedRequest(request, result.message, result.statuses, applied, result.continuation),
+                state.withFailedRequest(request, result.message, result.statuses, applied),
             )
         }
     }
@@ -403,7 +403,6 @@ object SearchStateReducer {
         message: String,
         statuses: List<SourceRunStatus>,
         applied: AppliedSearch?,
-        answered: SearchContinuation? = null,
     ): SearchUiState {
         val queryState = if (applied == null) query else query.withApplied(applied, execution.submittedQuery)
         val keepsPosts = queryState.appliedQueryHash == query.appliedQueryHash
@@ -411,7 +410,7 @@ object SearchStateReducer {
             query = queryState,
             content = content.copy(
                 cards = if (keepsPosts) content.cards else FeedCards(),
-                continuation = content.continuation?.takeIf { keepsPosts } ?: answered,
+                continuation = content.continuation.takeIf { keepsPosts },
                 statuses = if (request.isPage && statuses.isNotEmpty()) {
                     mergeFeedStatuses(content.statuses, statuses)
                 } else {
