@@ -80,7 +80,6 @@ class SearchViewModel internal constructor(
     private var pendingRootSearch: (() -> Unit)? = null
     private var draftStaged = false
     private val editsBeforeRestoration = mutableListOf<SearchAction.DraftEdit>()
-    private var firstSearchSuperseded = false
     private var latestEnvironmentSettings: AppSettings? = null
     private var runtime: SourceRuntimeSettings? = null
     private val suggestionRefresh =
@@ -103,7 +102,6 @@ class SearchViewModel internal constructor(
     ) { relatedResetReason ->
         relatedPosts.clear(relatedResetReason)
         liveSearch.cancel()
-        firstSearchSuperseded = false
     }
     init {
         relatedDiagnostics.record("owner created", mutableState.value.relatedPosts)
@@ -315,17 +313,12 @@ class SearchViewModel internal constructor(
         if (mutableState.value.content.hasExecutedSearch) SearchRequestKind.REPLACE else SearchRequestKind.INITIAL
 
     private fun scheduleLiveSearch() {
+        val runsDraft = mutableState.value.runsDraft
+        if (mutableState.value.loading && !runsDraft) requests.cancelActiveRequest()
         val current = mutableState.value
-        val request = current.execution.request
-        val runsDraft = current.runsDraft
-        val cancelsRequest = request != null && !request.isPage && !runsDraft
-        if (cancelsRequest) requests.cancelActiveRequest()
-        val supersedesFirstSearch = !current.content.hasExecutedSearch && (cancelsRequest || firstSearchSuperseded)
-        if ((current.hasPendingChanges || supersedesFirstSearch) && !runsDraft) {
-            firstSearchSuperseded = supersedesFirstSearch
+        if (current.hasPendingChanges && !runsDraft) {
             liveSearch.schedule(singleSource = current.query.draftSourceScope is SearchSourceScope.Single)
         } else {
-            firstSearchSuperseded = false
             liveSearch.cancel()
         }
     }
@@ -372,7 +365,6 @@ class SearchViewModel internal constructor(
     private fun startTitleSearch(input: String) {
         liveSearch.cancel()
         draftStaged = false
-        firstSearchSuperseded = false
         endSavedSearchEdit()
         if (!restoreDraft(emptySearchQuery(), SearchSourceScope.GlobalUnified)) return
         suggestionRefresh.refreshAutocomplete(input)
@@ -419,8 +411,7 @@ class SearchViewModel internal constructor(
     }
 
     override fun loadNextPage() {
-        val current = mutableState.value
-        if (current.content.canLoadMore && current.execution.continuation != null) requests.launchPage()
+        if (mutableState.value.content.canLoadMore) requests.launchPage()
     }
 
     override fun retryPage() = onAction(SearchAction.Retry)

@@ -96,8 +96,7 @@ class SwipeNewSeenTest {
             creator = first,
             members = listOf(first, partner),
             suppliers = listOf(pixiv, copy).associate { it.id to setOf(first.followKey()) },
-            cards = FeedCards(listOf(pixiv), copies = mapOf(pixiv.id to setOf(copy.id))),
-        )
+        ).updatingFeed { it.copy(cards = FeedCards(listOf(pixiv), copies = mapOf(pixiv.id to setOf(copy.id)))) }
 
         data.markFeedPostsSeen(setOf(pixiv.id), page.cards.copies, page)
 

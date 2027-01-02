@@ -3,7 +3,7 @@
 Metadata responses captured on 2026-11-07 with host `curl` (User-Agent
 `TheoriaCodex/1.0 (Android source adapter)`) from the exact requests `SiteProber` sends. Each
 folder's `routes.json` records path, query, status, content type and any `Location` /
-`WWW-Authenticate` header; the body files sit beside it. `FixtureSiteClient` serves them in tests
+`WWW-Authenticate` header; the body files sit beside it. `FixtureSiteTransport` serves them in tests
 and fails on any request a fixture does not cover.
 
 Redaction: post tags, hashes, sources, uploader names and media URLs are replaced (`tag_a tag_b`,

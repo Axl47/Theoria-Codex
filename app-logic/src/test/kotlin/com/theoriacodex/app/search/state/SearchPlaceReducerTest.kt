@@ -1,7 +1,6 @@
 package com.theoriacodex.app.search.state
 
-import com.theoriacodex.app.feed.FeedCursor
-import com.theoriacodex.app.search.SearchContinuation
+import com.theoriacodex.app.search.searchContinuation
 import com.theoriacodex.app.search.SearchExecutionResult
 import com.theoriacodex.app.search.SearchPageResult
 import com.theoriacodex.domain.model.FeedCards
@@ -23,28 +22,57 @@ class SearchPlaceReducerTest {
     @Test
     fun `cancelling a search before it shows anything lets the results on screen page on`() {
         val shown = root(1L, query("shown"))
-        val state = showing(shown.query, listOf(post("one"))).let {
-            it.copy(execution = it.execution.copy(continuation = continuation(shown, more = true)))
-        }
+        val state = showing(shown.query, listOf(post("one")))
 
         val cancelled = state.reduce(SearchStateChange.BeginRequest(root(2L, query("other"))))
             .reduce(SearchStateChange.RequestCancelled(2L))
 
-        assertEquals(state.execution.continuation, cancelled.execution.continuation)
+        assertEquals(state.content.continuation, cancelled.content.continuation)
         assertFalse(cancelled.hasPendingChanges)
     }
 
+    @Test
+    fun `a refresh answered by failure keeps the place of the posts it leaves on screen (ADR 0082)`() {
+        val shown = root(1L, query("shown"))
+        val state = showing(shown.query, listOf(post("one")))
+        val failure = SearchExecutionResult.Failure(
+            shown.executionKey, shown.query, shown.sourceScope, emptyList(), "offline",
+            searchContinuation(more = false, shown.query, shown.sourceScope),
+        )
+
+        val failed = state.reduce(SearchStateChange.BeginRequest(SearchRequest(2L, SearchRequestKind.RETRY, shown.query)))
+            .reduce(SearchStateChange.RootResult(2L, failure))
+
+        assertEquals(state.content.cards, failed.content.cards)
+        assertEquals(state.content.continuation, failed.content.continuation)
+    }
+
+    @Test
+    fun `a search cancelled with no answer on screen stays pending, whatever the draft becomes (ADR 0139)`() {
+        val placeholder = SearchUiState()
+        val failed = placeholder.reduce(SearchStateChange.BeginRequest(root(1L, query("failing"))))
+            .reduce(SearchStateChange.RequestFailed(1L, "offline"))
+            .let { it.copy(query = it.query.copy(draft = it.query.applied)) }
+
+        for (unanswered in listOf(placeholder, failed)) {
+            assertFalse(unanswered.hasPendingChanges)
+            val cancelled = unanswered.reduce(SearchStateChange.BeginRequest(root(2L, query("other"))))
+                .reduce(SearchStateChange.RequestCancelled(2L))
+            assertTrue(cancelled.hasPendingChanges)
+            assertFalse(cancelled.draftEdited)
+        }
+    }
 
     @Test
     fun `early results left by a cancelled search stay pending until a search completes`() {
         val early = root(1L, query("early"))
         val cancelled = showing(query("shown"), listOf(post("one"))).let {
-            it.copy(query = it.query.copy(draft = early.query), execution = it.execution.copy(continuation = continuation(root(9L, query("shown")), more = true)))
+            it.copy(query = it.query.copy(draft = early.query))
         }.reduce(SearchStateChange.BeginRequest(early))
             .reduce(SearchStateChange.PartialResult(1L, success(early, listOf(post("first")))))
             .reduce(SearchStateChange.RequestCancelled(1L))
 
-        assertNull(cancelled.execution.continuation)
+        assertNull(cancelled.content.continuation)
         assertTrue(cancelled.hasPendingChanges)
         val replacedAndCancelled = cancelled.reduce(SearchStateChange.BeginRequest(root(2L, query("other"))))
             .reduce(SearchStateChange.RequestCancelled(2L))
@@ -59,9 +87,7 @@ class SearchPlaceReducerTest {
     @Test
     fun `a page shows early answers below the grid and keeps its place until every source answered`() {
         val shown = root(1L, query("shown"))
-        val first = showing(shown.query, listOf(post("one"))).let {
-            it.copy(execution = it.execution.copy(continuation = continuation(shown, more = true)))
-        }
+        val first = showing(shown.query, listOf(post("one")))
         val loading = first.reduce(SearchStateChange.BeginRequest(page(2L, first)))
 
         val early = loading.reduce(SearchStateChange.PagePartial(2L, listOf(post("two"))))
@@ -71,9 +97,9 @@ class SearchPlaceReducerTest {
 
         assertEquals(listOf("one", "two"), early.content.results.map { it.id.sourcePostId })
         assertEquals(2L, early.execution.activeRequestId)
-        assertEquals(first.execution.continuation, early.execution.continuation)
+        assertEquals(first.content.continuation, early.content.continuation)
         assertEquals(loading, stale)
-        assertEquals(first.execution.continuation, cancelled.execution.continuation)
+        assertEquals(first.content.continuation, cancelled.content.continuation)
         assertTrue(cancelled.content.canLoadMore)
         assertEquals(listOf("one", "two", "late"), finished.content.results.map { it.id.sourcePostId })
         assertNull(finished.execution.activeRequestId)
@@ -90,28 +116,20 @@ class SearchPlaceReducerTest {
 
     private fun showing(query: Query, posts: List<Post>) = SearchUiState(
         query = SearchQueryUiState(draft = query, applied = query, appliedQueryHash = QueryHash.from(query)),
-        content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, canLoadMore = true),
-    )
-
-    private fun continuation(request: SearchRequest, more: Boolean) = SearchContinuation(
-        executionKey = request.executionKey,
-        sourceScope = request.sourceScope,
-        enabledSources = emptySet(),
-        availableSources = emptyList(),
-        cursor = FeedCursor(request.query, pageTokens = mapOf(SourceKey.PIXIV to "next".takeIf { more })),
+        content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, continuation = searchContinuation(more = true, query)),
     )
 
     private fun success(
         request: SearchRequest,
         posts: List<Post>,
     ) = SearchExecutionResult.Success(
-        request.executionKey, request.query, request.sourceScope, posts, emptyList(), continuation(request, more = false),
+        request.executionKey, request.query, request.sourceScope, posts, emptyList(), searchContinuation(more = false, request.query, request.sourceScope),
     )
 
     private fun nextPage(
         request: SearchRequest,
         posts: List<Post>,
-    ) = SearchPageResult.Success(request.executionKey, posts, emptyList(), continuation(request, more = false))
+    ) = SearchPageResult.Success(request.executionKey, posts, emptyList(), searchContinuation(more = false, request.query, request.sourceScope))
 
     private fun query(tag: String): Query =
         emptySearchQuery(QueryMode.Unified).withIncludeTermsAsRequired(listOf(SearchTerm(tag)))

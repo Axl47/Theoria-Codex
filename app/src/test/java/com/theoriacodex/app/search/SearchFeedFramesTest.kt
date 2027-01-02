@@ -333,7 +333,7 @@ class SearchFeedFramesTest {
     private fun ids(range: IntRange) = range.map { "v$it" }
 
     private fun searchState(results: List<Post>) = SearchUiState(
-        content = SearchContentUiState(cards = FeedCards(results), hasExecutedSearch = true, canLoadMore = true),
+        content = SearchContentUiState(cards = FeedCards(results), hasExecutedSearch = true, continuation = searchContinuation(more = true)),
         restoration = SearchRestorationUiState.Restored(),
     )
 

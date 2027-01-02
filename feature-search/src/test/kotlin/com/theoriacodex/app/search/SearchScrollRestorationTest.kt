@@ -45,7 +45,7 @@ class SearchScrollRestorationTest {
     @get:Rule val compose = createComposeRule()
     private val posts = (0..59).map { testPost(sourcePostId = "restore-$it") }
     private val state = mutableStateOf(SearchUiState(
-        content = SearchContentUiState(cards = FeedCards(posts.take(20)), hasExecutedSearch = true, canLoadMore = true),
+        content = SearchContentUiState(cards = FeedCards(posts.take(20)), hasExecutedSearch = true, continuation = searchContinuation(more = true)),
         restoration = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L),
     ))
     private val acknowledgements = mutableListOf<Long>()
@@ -177,7 +177,7 @@ class SearchScrollRestorationTest {
 
     @Test fun `failed page retains request and exhausted results permit fallback`() {
         state.value = state.value.copy(content = state.value.content.copy(
-            error = SearchErrorUiState("Failed page", SearchRequestKind.PAGE), canLoadMore = false,
+            error = SearchErrorUiState("Failed page", SearchRequestKind.PAGE), continuation = searchContinuation(more = false),
         ))
         render()
         compose.runOnIdle {

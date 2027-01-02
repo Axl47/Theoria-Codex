@@ -20,7 +20,7 @@ class SearchFooterMessageTest {
         content = SearchContentUiState(
             cards = FeedCards(listOf(testPost(SourceKey.GELBOORU, "1"))),
             statuses = listOf(SourceRunStatus(SourceKey.GELBOORU, SourceRunState.SUCCESS)),
-            canLoadMore = false,
+            continuation = searchContinuation(more = false),
             hasExecutedSearch = true,
         ),
     )
@@ -38,7 +38,7 @@ class SearchFooterMessageTest {
 
     @Test
     fun `a search with more pages shows nothing`() {
-        assertNull(footer(ended.copy(content = ended.content.copy(canLoadMore = true))))
+        assertNull(footer(ended.copy(content = ended.content.copy(continuation = searchContinuation(more = true)))))
     }
 
     @Test

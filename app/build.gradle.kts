@@ -650,6 +650,7 @@ dependencies {
     testImplementation(testFixtures(project(":feature-settings")))
     testImplementation(testFixtures(project(":feature-viewer")))
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(testFixtures(project(":app-logic")))
     androidTestImplementation(testFixtures(project(":media-kit")))
     androidTestImplementation(testFixtures(project(":ui-kit")))
     androidTestImplementation(libs.androidx.espresso.core)

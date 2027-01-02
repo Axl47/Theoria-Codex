@@ -400,7 +400,7 @@ object SearchDraftReducer {
                 content = state.content.copy(
                     cards = FeedCards(),
                     statuses = emptyList(),
-                    canLoadMore = false,
+                    continuation = null,
                     error = null,
                 ),
             ),
