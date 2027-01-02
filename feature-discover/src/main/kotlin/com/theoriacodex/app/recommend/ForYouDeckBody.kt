@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -63,7 +65,7 @@ internal fun ForYouBody(
             ReportForYouDrawn()
             FeedFailureTile(state.failure?.takeIf { level.fork == null } ?: LOAD_FAILED, onRetry = level::retryPage)
         }
-        config.grid -> ForYouGrid(level, feed, config, related, callbacks, onLongPress, end, unexplainedFailure = state.failures.isEmpty())
+        config.grid -> ForYouGrid(level, feed, config, related, callbacks, onLongPress, end, unexplainedFailure = state.failures.isEmpty(), onRefresh = owner::refresh)
         else -> ForYouDeck(owner, level, feed, state.lanes, config, callbacks, sideways, end)
     }
 }
@@ -121,6 +123,7 @@ private fun ForYouGrid(
     onLongPress: (Post) -> Unit,
     end: @Composable () -> Unit,
     unexplainedFailure: Boolean,
+    onRefresh: () -> Unit,
 ) {
     val retainKey = level.id
     val environment = config.support.environment
@@ -152,32 +155,40 @@ private fun ForYouGrid(
                 Box(Modifier.padding(bottom = 8.dp)) { FeedFailureTile(LOAD_FAILED, onRetry = level::retryPage) }
             }
             FeedContinueLoading(demand)
-            FeedGrid(
-                view = view,
-                state = gridState,
-                footerMessage = pagedFeedFooterMessage(
-                    resolvingDurations = false, hasVisibleResults = true, canLoadMore = feed.canLoadMore,
-                    requestRunning = feed.loadingMore, failed = feed.pageFailed,
-                ),
-                modifier = Modifier.fillMaxSize().testTag(FOR_YOU_GRID_TAG),
-                showPagingTile = feed.loadingMore,
-                shelf = { FeedRelatedPostsShelf(related, view.related, environment, onLongPress) },
-                post = { _, post ->
-                    FeedPostCard(
-                        post = post,
-                        environment = environment,
-                        onClick = { currentCallbacks.onOpenPost(level, post.id, gridState.firstVisibleItemScrollOffset) },
-                        onLongPress = { onLongPress(post) },
-                        showWatchHistory = true,
-                        showSourceBadge = true,
-                        recoverPostMedia = config.support.recoverPostMedia,
-                    )
-                },
-            )
+            PullToRefreshUnlessTrail(level, onRefresh) {
+                FeedGrid(
+                    view = view,
+                    state = gridState,
+                    footerMessage = pagedFeedFooterMessage(
+                        resolvingDurations = false, hasVisibleResults = true, canLoadMore = feed.canLoadMore,
+                        requestRunning = feed.loadingMore, failed = feed.pageFailed,
+                    ),
+                    modifier = Modifier.fillMaxSize().testTag(FOR_YOU_GRID_TAG),
+                    showPagingTile = feed.loadingMore,
+                    shelf = { FeedRelatedPostsShelf(related, view.related, environment, onLongPress) },
+                    post = { _, post ->
+                        FeedPostCard(
+                            post = post,
+                            environment = environment,
+                            onClick = { currentCallbacks.onOpenPost(level, post.id, gridState.firstVisibleItemScrollOffset) },
+                            onLongPress = { onLongPress(post) },
+                            showWatchHistory = true,
+                            showSourceBadge = true,
+                            recoverPostMedia = config.support.recoverPostMedia,
+                        )
+                    },
+                )
+            }
         }
         feed.loadingMore || feed.canLoadMore -> FeedLoadingState()
         else -> end()
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PullToRefreshUnlessTrail(level: ForYouLevel, onRefresh: () -> Unit, grid: @Composable () -> Unit) {
+    if (level.fork == null) PullToRefreshBox(isRefreshing = false, onRefresh = onRefresh) { grid() } else grid()
 }
 
 @Composable

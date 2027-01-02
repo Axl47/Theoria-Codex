@@ -33,6 +33,8 @@ class ProfileDeletionService(
 ) {
     private val mutex = Mutex()
 
+    val isPending: Boolean get() = journalFile.exists()
+
     fun isRemoving(profileId: String): Boolean = writeGuard.isRetired(profileId)
 
     suspend fun removeProfile(profileId: String) = withContext(ioDispatcher) {

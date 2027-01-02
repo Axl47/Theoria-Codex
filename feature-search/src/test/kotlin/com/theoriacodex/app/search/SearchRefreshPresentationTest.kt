@@ -96,6 +96,30 @@ class SearchRefreshPresentationTest {
     }
 
     @Test
+    fun `a built-in site that needs an account offers Source accounts, with and without posts beside it`() {
+        val needsAccount = SourceRunStatus(SourceKey.PIXIV, SourceRunState.FAILED, failureReason = SourceFailureReason.AUTH_REQUIRED)
+        val post = testPost(SourceKey.HITOMI, "beside").copy(
+            preview = ImageRef(null, "/nonexistent/preview.jpg", "image/jpeg"), full = null, media = emptyList(),
+        )
+        val content = SearchContentUiState(hasExecutedSearch = true, statuses = listOf(needsAccount))
+        val state = mutableStateOf(SearchUiState(content = content))
+        var opened = 0
+        compose.setContent {
+            MaterialTheme { Box(Modifier.size(400.dp, 700.dp)) {
+                SearchScreen(state.value, testRelatedShelf(), {},
+                    resolvePostById = { null }, recoverPostMedia = { _, _ -> null }, onOpenSourceAccounts = { opened++ })
+            } }
+        }
+        compose.onNodeWithText("Source accounts").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+
+        compose.runOnIdle { state.value = SearchUiState(content = content.copy(cards = FeedCards(listOf(post)))) }
+        compose.onNodeWithTag(searchCardTestTag(post.id)).assertIsDisplayed()
+        compose.onNodeWithText("Source accounts").performClick()
+        compose.runOnIdle { assertEquals(2, opened) }
+    }
+
+    @Test
     fun `refresh keeps the existing card node attached until replacement results arrive`() {
         val post = testPost(SourceKey.PIXIV, "refresh").copy(
             preview = ImageRef(null, "/nonexistent/preview.jpg", "image/jpeg"), full = null, media = emptyList(),

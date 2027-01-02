@@ -189,13 +189,30 @@ class SeriesDownloads(
     }
 
     suspend fun chapter(id: SeriesId, entry: String): Post? = store.find(PostId(id.source, entry))
+        ?: currentAddresses(id, store.load().chapters(id)).entries.firstOrNull { it.value == entry }?.let { store.find(PostId(id.source, it.key)) }
 
-    fun leadPages(id: SeriesId): Flow<Map<String, List<ImageRef>>> =
-        store.scannedSnapshots.map { it.leadPages(id) }.distinctUntilChanged()
+    fun leadPages(id: SeriesId): Flow<Map<String, List<ImageRef>>> = onEntryChanges(id, store.scannedSnapshots.map { it.leadPages(id) }) { pages, listed ->
+        val current = currentAddresses(id, pages.keys, listed)
+        pages.mapKeys { (saved, _) -> current.getValue(saved) }
+    }
 
-    suspend fun downloaded(id: SeriesId): Set<String> = store.load().chapters(id)
+    suspend fun downloaded(id: SeriesId): Set<String> = currentAddresses(id, store.load().chapters(id)).values.toSet()
 
-    fun onDevice(id: SeriesId): Flow<Set<String>> = store.scannedSnapshots.map { it.chapters(id) }.distinctUntilChanged()
+    fun onDevice(id: SeriesId): Flow<Set<String>> = onEntryChanges(id, store.scannedSnapshots.map { it.chapters(id) }) { saved, listed ->
+        currentAddresses(id, saved, listed).values.toSet()
+    }
+
+    private fun <T> onEntryChanges(id: SeriesId, saved: Flow<T>, resolve: suspend (T, Set<String>) -> T): Flow<T> = combine(
+        saved.distinctUntilChanged(),
+        repository.observeEntries(id).map { rows -> rows.mapTo(HashSet()) { it.entry.address } }.distinctUntilChanged().onStart { emit(HashSet()) },
+        resolve,
+    ).distinctUntilChanged()
+
+    private suspend fun currentAddresses(id: SeriesId, saved: Set<String>, listed: Set<String> = emptySet()): Map<String, String> {
+        if (listed.containsAll(saved)) return saved.associateWith { it }
+        val holders = repository.storedEntries(id).progressHolders()
+        return saved.associateWith { holders[it]?.entry?.address ?: it }
+    }
 
     fun downloadedCounts(): Flow<Map<SeriesId, Int>> = store.scannedSnapshots.map { snapshot ->
         snapshot.postsByOwner.mapNotNull { (owner, posts) -> seriesIdOfOfflineOwner(owner)?.takeIf { posts.isNotEmpty() }?.let { it to posts.size } }.toMap()
@@ -242,7 +259,7 @@ class SeriesDownloads(
         if (!deleteAfterReading()) return
         store.load().postsByOwner.forEach { (owner, posts) ->
             val id = seriesIdOfOfflineOwner(owner) ?: return@forEach
-            val chapters = posts.mapTo(HashSet()) { it.sourcePostId }
+            val chapters = currentAddresses(id, posts.mapTo(HashSet()) { it.sourcePostId }).values
             val series = repository.series(id) ?: return@forEach
             val read = repository.entries(id).readingChapters(series).filter { it.done }.flatMapTo(HashSet()) { it.addresses }
             (chapters intersect read).minus(setOfNotNull(series.lastOpenedEntry)).forEach {
@@ -313,7 +330,8 @@ class SeriesDownloads(
     suspend fun delete(id: SeriesId, entries: Set<String>) = withContext(NonCancellable) {
         removals.withLock {
             discard { it.series == id && it.entry in entries }
-            store.removeOwner(seriesOfflineOwner(id), (entries intersect downloaded(id)).mapTo(HashSet()) { PostId(id.source, it) })
+            val saved = currentAddresses(id, store.load().chapters(id)).filter { (address, current) -> address in entries || current in entries }
+            store.removeOwner(seriesOfflineOwner(id), saved.keys.mapTo(HashSet()) { PostId(id.source, it) })
         }
     }
 
@@ -462,7 +480,7 @@ class SeriesDownloads(
         val now = clock()
         val held = chapter.heldAgain(now)
         if (held.spentAt(now)) return Outcome.UNAVAILABLE
-        save(queue.value.map { if (it === chapter) held else it })
+        save(queue.value.filterNot { it === chapter } + held)
         return Outcome.LATER
     }
 

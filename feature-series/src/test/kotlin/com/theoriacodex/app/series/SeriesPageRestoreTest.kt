@@ -34,7 +34,7 @@ class SeriesPageRestoreTest {
         val slow = object : SeriesRepository by before.repository {
             override fun observeSeries(id: SeriesId) = combine(loaded.filter { it }, before.repository.observeSeries(id)) { _, stored -> stored }
         }
-        val rebuilt = SeriesPageViewModel(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/1"), slow, loadSources = { emptyList() }, ioDispatcher = Dispatchers.Unconfined)
+        val rebuilt = SeriesPageViewModel(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/1"), slow, loadSource = { null }, ioDispatcher = Dispatchers.Unconfined)
         var page = before.page
         val restoration = StateRestorationTester(compose)
         restoration.setContent {

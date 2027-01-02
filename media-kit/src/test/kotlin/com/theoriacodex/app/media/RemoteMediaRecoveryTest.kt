@@ -1,5 +1,11 @@
 package com.theoriacodex.app.media
 
+import android.app.Application
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import coil.network.HttpException
 import com.theoriacodex.domain.adapter.MediaRecoverySourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapter
@@ -16,13 +22,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.domain.testing.FakeSourceAdapter
 
+@OptIn(UnstableApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class RemoteMediaRecoveryTest {
     @Test
     fun `recognizes only exact coil 404 failures including wrapped causes`() {
         assertTrue(isHttpNotFound(IllegalStateException("wrapped", httpFailure(404))))
+        assertTrue(isHttpNotFound(IllegalStateException("wrapped", videoFailure(404))))
+        assertFalse(isHttpNotFound(videoFailure(403)))
         assertFalse(isHttpNotFound(httpFailure(403)))
         assertFalse(isHttpNotFound(httpFailure(500)))
         assertFalse(isHttpNotFound(IllegalStateException("unrelated")))
@@ -61,6 +75,9 @@ class RemoteMediaRecoveryTest {
 
         assertSame(cancellation, failure)
     }
+
+    private fun videoFailure(statusCode: Int) =
+        HttpDataSource.InvalidResponseCodeException(statusCode, null, null, emptyMap(), DataSpec(Uri.EMPTY), ByteArray(0))
 
     private fun httpFailure(statusCode: Int): HttpException {
         val response = Response.Builder()

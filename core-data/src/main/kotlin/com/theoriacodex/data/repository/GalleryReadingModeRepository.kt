@@ -16,6 +16,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -29,6 +30,8 @@ interface GalleryReadingModeRepository {
     suspend fun set(postId: PostId, mode: GalleryReadingMode)
     fun observeLayouts(): Flow<Map<PostId, PageLayout>>
     suspend fun setLayout(postId: PostId, layout: PageLayout)
+    suspend fun choices(): GalleryReadingChoices
+    suspend fun merge(restored: GalleryReadingChoices)
 }
 
 const val GALLERY_READING_MODES_FILE_NAME = "gallery_reading_modes.json"
@@ -55,9 +58,9 @@ private fun fileBackedGalleryReadingModes(file: File, store: AtomicJsonFileStore
     return CellGalleryReadingModeRepository(cell, entryLimit)
 }
 
-internal data class GalleryChoice<T>(val postId: PostId, val value: T)
+data class GalleryChoice<T>(val postId: PostId, val value: T)
 
-internal data class GalleryReadingChoices(
+data class GalleryReadingChoices(
     val modes: List<GalleryChoice<GalleryReadingMode>> = emptyList(),
     val layouts: List<GalleryChoice<PageLayout>> = emptyList(),
 )
@@ -83,6 +86,17 @@ internal class CellGalleryReadingModeRepository(
     override suspend fun setLayout(postId: PostId, layout: PageLayout) = withContext(Dispatchers.Default) {
         cell.update { current ->
             current.copy(layouts = (listOf(GalleryChoice(postId, layout)) + current.layouts).newestPerPost(entryLimit))
+        }
+    }
+
+    override suspend fun choices(): GalleryReadingChoices = cell.data.first()
+
+    override suspend fun merge(restored: GalleryReadingChoices) = withContext(Dispatchers.Default) {
+        cell.update { current ->
+            GalleryReadingChoices(
+                modes = (current.modes + restored.modes).newestPerPost(entryLimit),
+                layouts = (current.layouts + restored.layouts).newestPerPost(entryLimit),
+            )
         }
     }
 }
@@ -137,7 +151,7 @@ private fun <T> galleryChoice(source: String, postId: String, value: () -> T): G
     if (key.isExtensionSource()) null else GalleryChoice(PostId(key, postId), value())
 }.getOrNull()
 
-private fun encodeGalleryReadingModes(choices: GalleryReadingChoices) = GalleryReadingModesFile(
+internal fun encodeGalleryReadingModes(choices: GalleryReadingChoices) = GalleryReadingModesFile(
     choices = JsonArray(choices.modes.map { choice ->
         DurableJson.encodeToJsonElement(
             serializer<GalleryReadingModeRecord>(),

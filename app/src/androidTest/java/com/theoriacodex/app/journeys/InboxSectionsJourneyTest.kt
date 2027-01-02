@@ -77,7 +77,7 @@ class InboxSectionsJourneyTest : SeriesJourneyFixture() {
         launch()
         fillInbox(saved.id)
         openSettings()
-        waitFor("Settings covers Library") { compose.onNodeWithText("Recommendation profile").isDisplayed() }
+        waitFor("Settings covers Library") { compose.onNodeWithText("Profile").isDisplayed() }
 
         LatestDelivery.offer(IncomingDelivery.Inbox())
         waitFor("the Inbox opens over Library") { state("Searches (1)") == "Expanded" }

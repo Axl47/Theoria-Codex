@@ -35,7 +35,7 @@ internal fun LiveCodexHeader(
     onMoreLike: (List<Post>) -> Unit,
 ) {
     val state = owner.state.collectAsStateWithLifecycle().value
-    SecondaryScreenAppBar(title = title, subtitle = "${if (feed.countPending) posts.size else feed.visiblePosts.size} posts", onBack = onBack,
+    SecondaryScreenAppBar(title = title, subtitle = postCount(if (feed.countPending) posts.size else feed.visiblePosts.size), onBack = onBack,
         onTitleLongPress = onManage) {
         TextButton(onClick = onManage) { Text(manageLabel) }
         IconButton(enabled = feed.visiblePosts.isNotEmpty(), onClick = { onMoreLike(feed.visiblePosts) }) {
@@ -79,3 +79,5 @@ fun LiveCodexFailures(
         }
     }
 }
+
+internal fun postCount(count: Int): String = "$count ${if (count == 1) "post" else "posts"}"

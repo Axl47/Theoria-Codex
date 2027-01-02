@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +63,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class ViewerReadingModeChoice(
     val selected: GalleryReadingMode,
@@ -191,11 +194,15 @@ private fun ViewerOverviewOriginal(source: SourceKey, item: ViewerMediaOverviewI
 internal const val VIEWER_SHARP_SETTLE_MS = 250L
 
 @Composable
-internal fun WarmViewerPageThumbnails(postId: PostId, items: List<ViewerMediaOverviewItem>, mediaIndex: Int) {
+internal fun WarmViewerPageThumbnails(
+    postId: PostId, items: List<ViewerMediaOverviewItem>, mediaIndex: Int, mediaSettled: Boolean = true, settleLimitMs: Long = 0L,
+) {
     val context = LocalContext.current
     val currentPage by rememberUpdatedState(mediaIndex)
+    val settled by rememberUpdatedState(mediaSettled)
     LaunchedEffect(postId, items) {
         if (items.size <= 1) return@LaunchedEffect
+        withTimeoutOrNull(settleLimitMs) { snapshotFlow { settled }.first { it } }
         delay(VIEWER_SHARP_SETTLE_MS)
         warmViewerPageThumbnails(context, postId.source, items, currentPage)
     }

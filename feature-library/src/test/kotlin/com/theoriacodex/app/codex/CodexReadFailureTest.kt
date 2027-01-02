@@ -54,6 +54,29 @@ class CodexReadFailureTest {
         assertShown("1 post", 1)
     }
 
+    @Test fun `a Codex still loading shows its name without counting posts`() {
+        failed = false
+        compose.setContent {
+            CompositionLocalProvider(LocalFeedComputationContext provides background) {
+                MaterialTheme {
+                    CodexDetailScreen(
+                        codexId = "art", codexName = "Art", posts = posts.orEmpty(), sortMode = CodexSortMode.NEWEST_SAVED,
+                        availableSources = emptySet(), durations = FeedDurations.NONE,
+                        onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {},
+                        onBack = {}, load = null.codexLoad(pending = posts == null), feedPosts = posts,
+                    )
+                }
+            }
+        }
+        settle()
+        assertShown("Art", 1)
+        assertShown("0 posts", 0)
+
+        posts = listOf(testPost(sourcePostId = "1"))
+        settle()
+        assertShown("1 post", 1)
+    }
+
     private fun assertShown(text: String, count: Int) =
         assertEquals(text, count, compose.onAllNodesWithText(text).fetchSemanticsNodes().size)
 

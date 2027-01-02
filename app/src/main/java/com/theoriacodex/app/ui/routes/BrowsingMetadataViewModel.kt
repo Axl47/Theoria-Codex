@@ -17,11 +17,14 @@ import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.mergeRecentActivity
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,26 +74,39 @@ internal class BrowsingMetadataViewModel(
         combine(codices.observeSavedPostIds(ids), codices.observeSavedPostIds(madeCodexIds), ::SavedIds)
     }.shareIn(scope, started, replay = 1)
 
+    private val taughtWatched = ConcurrentHashMap.newKeySet<PostId>()
+    private val taughtStored = ConcurrentHashMap.newKeySet<PostId>()
+
     private val mirrorLinks = channelFlow {
         launch {
-            val taught = HashSet<PostId>()
             recentsRepository.observeWatchedPosts().collect { watched ->
-                mirrors.learn(watched.map(RecentPostEntry::post).filter { taught.add(it.id) }, stored = true)
+                val fresh = watched.map(RecentPostEntry::post).filter { it.id !in taughtWatched }
+                mirrors.learn(fresh, stored = true)
+                fresh.mapTo(taughtWatched, Post::id)
             }
         }
         launch { pictureHashes.collect(mirrors::learnPictures) }
         launch {
-            val taught = HashSet<PostId>()
-            combine(profileLikes, saved) { liked, savedIds -> liked.ids + savedIds.all }.collect { stored ->
-                val fresh = stored.filter(taught::add)
-                mirrors.learn(
+            combine(profileLikes, saved) { liked, savedIds -> liked.profileId to liked.ids + savedIds.all }.collect { (profileId, stored) ->
+                if (stored.count { it !in taughtStored } > SINGLE_READS) {
+                    delay(BULK_READ_DELAY_MS)
+                    val scope = ProfileLibraryIds.libraryScope(profileId, codexIds.first())
+                    teachStored(codices.observeLibrarySnapshot(scope).first().posts.map { it.post })
+                }
+                val fresh = stored.filter { it !in taughtStored }
+                teachStored(
                     if (fresh.size > SINGLE_READS) codices.observeLibraryPosts(codexIds.first()).first()
                     else fresh.mapNotNull { codices.getPost(it) },
-                    stored = true,
                 )
+                taughtStored += fresh
             }
         }
         mirrors.links.collect(::send)
+    }
+
+    private fun teachStored(posts: List<Post>) {
+        mirrors.learn(posts, stored = true)
+        posts.mapTo(taughtStored, Post::id)
     }
 
     val state = combine(settings, profileLikes, saved, recentsRepository.observeWatchedPostIds(), mirrorLinks) {
@@ -121,5 +137,6 @@ internal class BrowsingMetadataViewModel(
 
     private companion object {
         const val SINGLE_READS = 20
+        const val BULK_READ_DELAY_MS = 3_000L
     }
 }

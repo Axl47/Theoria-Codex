@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -172,7 +171,7 @@ internal fun ViewerVerticalGallery(
             .onSizeChanged { gallery.resize(it.width) }
             .nestedScroll(quickReturn)
             .verticalGalleryZoom(gallery, controls)
-            .verticalGalleryTaps(gallery, controls, frame.touchExplorationEnabled, actions),
+            .verticalGalleryTaps(ViewerMediaKey(post.id, 0), frame, actions),
     ) {
         items(pages.size, key = { index -> index }) { index ->
             val placeholder = remember { shapes.latest }
@@ -212,9 +211,15 @@ private fun verticalGalleryActions(
     val selected = frame.selection.mediaIndex
     val actions = ViewerMediaGestureActions(
         seek = {},
-        zoom = { tap -> scope.launch { gallery.animateZoomToggle(tap ?: gallery.zoomAnchor(selected)) } },
+        zoom = { tap ->
+            scope.launch { gallery.animateZoomToggle(tap ?: gallery.zoomAnchor(selected)) }
+            controls.markPassiveInteraction()
+        },
         toggleControls = { controls.toggleChrome() },
-        showInfo = { host.onAction(ViewerAction.ShowPanel(ViewerPanel.INFO)) },
+        showInfo = {
+            host.onAction(ViewerAction.ShowPanel(ViewerPanel.INFO))
+            controls.markInteraction()
+        },
     )
     val zoomed by remember(gallery) { derivedStateOf { gallery.zoomed } }
     return actions to {
@@ -487,30 +492,19 @@ private fun Modifier.verticalGalleryZoom(gallery: ViewerVerticalGalleryState, co
     }
 }
 
-private fun Modifier.verticalGalleryTaps(
-    gallery: ViewerVerticalGalleryState,
-    controls: ViewerControls,
-    touchExplorationEnabled: Boolean,
-    actions: ViewerMediaGestureActions,
-) = pointerInput(gallery, touchExplorationEnabled) {
-    detectTapGestures(
-        onTap = { if (!touchExplorationEnabled) actions.toggleControls() },
-        onDoubleTap = { tap ->
-            actions.zoom?.invoke(tap)
-            controls.markPassiveInteraction()
-        },
-        onLongPress = {
-            actions.showInfo()
-            controls.markInteraction()
-        },
-    )
-}
+@Composable
+private fun Modifier.verticalGalleryTaps(key: ViewerMediaKey, frame: ViewerFrame, actions: ViewerMediaGestureActions) =
+    viewerMediaGestures(key, active = false, seekable = false, zoomed = false, frame.chromeVisible, frame.touchExplorationEnabled, actions)
 
-private suspend fun ViewerVerticalGalleryState.animateZoomToggle(tap: Offset) {
-    var current = scale
-    animate(current, if (zoomed) 1f else DOUBLE_TAP_ZOOM, animationSpec = tween(TheoriaMotion.MEDIUM_MS)) { value, _ ->
-        transform(value / current, tap.x, tap.y, 0f)
-        current = value
+internal suspend fun ViewerVerticalGalleryState.animateZoomToggle(tap: Offset) {
+    var reached = scale
+    var pinched = false
+    animate(reached, if (zoomed) 1f else DOUBLE_TAP_ZOOM, animationSpec = tween(TheoriaMotion.MEDIUM_MS)) { value, _ ->
+        pinched = pinched || scale != reached
+        if (!pinched) {
+            transform(value / reached, tap.x, tap.y, 0f)
+            reached = scale
+        }
     }
 }
 

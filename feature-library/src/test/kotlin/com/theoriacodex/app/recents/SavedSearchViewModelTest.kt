@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -73,10 +74,35 @@ class SavedSearchViewModelTest {
         assertEquals(saved.copy(name = "Renamed"), repository.observeSavedSearches().first().single())
         assertEquals("Saved search renamed.", owner.effects.first())
 
-        owner.remove(saved.id)
+        owner.remove(saved.id) {}
         advanceUntilIdle()
         assertTrue(repository.observeSavedSearches().first().isEmpty())
-        assertEquals("Saved search removed.", owner.effects.first())
+    }
+
+    @Test
+    fun `undoing a removal puts the saved search back where it was`() = runTest {
+        repository.save("First", search())
+        val middle = repository.save("Second", search().copy(queryHash = "second", query = search().query.copy(sort = SortMode.POPULAR)))
+        repository.save("Third", search().copy(queryHash = "third", query = search().query.withIncludeTermsAsRequired(listOf(SearchTerm("third")))))
+        val before = repository.observeSavedSearches().first()
+        val owner = owner()
+        var restore: (() -> Unit)? = null
+
+        owner.remove(middle.id) { restore = it }
+        advanceUntilIdle()
+        assertEquals(before - middle, repository.observeSavedSearches().first())
+
+        checkNotNull(restore)()
+        advanceUntilIdle()
+        assertEquals(before, repository.observeSavedSearches().first())
+    }
+
+    @Test
+    fun `a saved search that is already gone offers no undo`() = runTest {
+        var offered = false
+        owner().remove("missing") { offered = true }
+        advanceUntilIdle()
+        assertFalse(offered)
     }
 
     @Test

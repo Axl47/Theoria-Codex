@@ -63,11 +63,13 @@ class SeriesDownloadQueueJourneyTest : SeriesJourneyFixture() {
 
         sheetList().performScrollToNode(hasText("Chapter 5"))
         io { downloads.drain(automatic = false) }
-        waitFor("finished chapters leave the open sheet and the held one says why") {
-            compose.onAllNodesWithContentDescription("Cancel Chapter 5").fetchSemanticsNodes().isEmpty() &&
-                compose.onNodeWithText("Chapter 101").isDisplayed() && compose.onNodeWithText("Retrying").isDisplayed()
+        waitFor("finished chapters leave the open sheet") {
+            compose.onAllNodesWithContentDescription("Cancel Chapter 5").fetchSemanticsNodes().isEmpty() && ring() == "5 of 46 done"
         }
-        assertEquals("5 of 46 done", ring())
+        sheetList().performScrollToNode(hasText("Chapter 101"))
+        waitFor("the held one waits behind the others and says why") {
+            compose.onNodeWithText("Chapter 101").isDisplayed() && compose.onNodeWithText("Retrying").isDisplayed()
+        }
 
         activate(compose.onNodeWithContentDescription("Cancel Chapter 101"))
         waitFor("a cancelled chapter leaves the count") { ring() == "5 of 45 done" }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -85,11 +86,12 @@ class CodexSaveViewModelTest {
         val owner = owner(repository, cache)
 
         var remembered = false
-        owner.save("target", posts, cacheFullImage = true, fromForYou = true, onSaved = { remembered = true })
+        owner.save("target", posts, cacheFullImage = true, fromForYou = true, newCollectionName = "Saved", onSaved = { remembered = true })
         advanceUntilIdle()
 
         assertFalse(remembered)
         assertTrue(savedIds().isEmpty())
+        assertNull(codices.observeCodex("target").first())
         assertEquals(0, cacheCalls)
         assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         assertEquals("Could not save posts. Please try again.", owner.effects.first())

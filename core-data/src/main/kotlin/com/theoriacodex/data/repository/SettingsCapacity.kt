@@ -11,3 +11,11 @@ internal fun AppSettings.requireSettingsCapacity(): AppSettings = apply {
         "A profile can hide up to $MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE recommendations. Remove some before adding more."
     }
 }
+
+internal fun AppSettings.withinSettingsCapacity(): AppSettings = copy(
+    recommendationProfiles = recommendationProfiles.take(MAX_PERSISTED_RECOMMENDATION_PROFILES),
+    favoriteTagsByProfile = favoriteTagsByProfile.mapValues { (_, tags) -> tags.take(MAX_PERSISTED_FAVORITE_TAGS_PER_PROFILE) },
+    forYouBlacklistByProfile = forYouBlacklistByProfile.mapValues { (_, hidden) -> hidden.take(MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE) },
+    hiddenCreatorsByProfile = hiddenCreatorsByProfile.mapValues { (_, hidden) -> hidden.take(MAX_PERSISTED_BLACKLIST_ENTRIES_PER_PROFILE) },
+    followedCreators = followedCreators.take(MAX_FOLLOWED_CREATORS),
+)

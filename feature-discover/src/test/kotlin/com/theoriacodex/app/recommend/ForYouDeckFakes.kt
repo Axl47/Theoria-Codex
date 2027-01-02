@@ -237,9 +237,14 @@ internal fun deckWiring(
     copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials, likeness = likeness,
 )
 
-internal class FakePictureTags(ready: Boolean = true, private val predicted: Map<String, List<PredictedTag>> = emptyMap()) : PictureTags {
+internal class FakePictureTags(
+    ready: Boolean = true,
+    private val predicted: Map<String, List<PredictedTag>> = emptyMap(),
+    vocabularyLoaded: Boolean = true,
+) : PictureTags {
+    private val vocabulary = PredictedTagIndex(baseRates = VOCABULARY.associateWith { 0.01 })
     override val ready = MutableStateFlow(ready)
-    override val library = MutableStateFlow(PredictedTagIndex(baseRates = VOCABULARY.associateWith { 0.01 }))
+    override val library = MutableStateFlow(if (vocabularyLoaded) vocabulary else PredictedTagIndex())
     private val seen = HashMap<PostId, List<PredictedTag>>()
     val asked = mutableListOf<String>()
     var held: CompletableDeferred<Unit>? = null
@@ -249,6 +254,8 @@ internal class FakePictureTags(ready: Boolean = true, private val predicted: Map
     var mostLooking = 0
 
     fun release() = held?.complete(Unit)
+
+    override suspend fun loadedLibrary(): PredictedTagIndex = vocabulary.also { library.value = it }
 
     override suspend fun look(post: Post): PictureLook {
         if (!ready.value || blind) return PictureLook.Blind

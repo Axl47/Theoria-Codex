@@ -37,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
@@ -311,6 +312,19 @@ class ForYouDeckScreenTest {
         compose.onNodeWithTag(FOR_YOU_VIEW_OPTIONS_TAG).performClick()
         compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG).assertTextEquals("Switch to grid")
         compose.onNodeWithTag(FOR_YOU_REFRESH_TAG).assertDoesNotExist()
+    }
+
+    @Test fun `pulling the Mix's grid down builds a fresh Mix, and a trail's grid does not pull`() {
+        trails.creator = List(8) { testPost(DECK_SOURCE, "t-$it") }
+        render()
+        compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").performClick()
+        switchToGrid()
+        compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeDown(startY = top + 10f, endY = bottom - 10f) }
+        compose.runOnIdle { assertEquals(1, engine.builds) }
+
+        compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}0").performClick()
+        compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeDown(startY = top + 10f, endY = bottom - 10f) }
+        compose.runOnIdle { assertEquals(2, engine.builds) }
     }
 
     @Test fun `a pill focuses in place, keeping the card's node and so its player lease, and Mix resumes on it (ADR 0134)`() {

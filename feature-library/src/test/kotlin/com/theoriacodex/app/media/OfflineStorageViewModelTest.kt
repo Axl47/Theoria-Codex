@@ -11,9 +11,11 @@ import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.PartialSave
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
+import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.seriesOfflineOwner
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -289,6 +291,42 @@ class OfflineStorageViewModelTest {
         }
     }
 
+    @Test fun `making a Codex available offline while Remove all waits keeps every copy`() = runBlocking {
+        withTimeout(10_000) {
+            codices.ensureCodex("a", "First")
+            val post = post()
+            codices.addItem("a", post)
+            val coordinator = coordinator()
+            coordinator.store.save(post, post.media, "codex:a") { _, file -> file.writeText("media"); null }
+            val owner = owner(coordinator)
+            owner.state.first { it.owners.size == 1 }
+
+            owner.removeAll()
+            owner.state.first { it.owners.isEmpty() }
+            owner.makeAvailableOffline("a")
+
+            val kept = owner.state.first { it.owners.size == 1 && it.preparingOwners.isEmpty() }
+            assertTrue(kept.pendingRemovals.isEmpty())
+            owner.commitRemovals()
+            assertEquals(setOf(post.id), coordinator.store.load().postsByOwner["codex:a"]?.toSet())
+        }
+    }
+
+    @Test fun `removing a profile's copies leaves the other profiles' copies and other owners alone`() = runBlocking {
+        withTimeout(10_000) {
+            val alt = ProfileLibraryIds.codex("alt", "art")
+            val coordinator = coordinator()
+            listOf(codexOfflineOwner(alt), codexOfflineOwner(ProfileLibraryIds.likes("alt")), "codex:main", "series:1").forEachIndexed { index, owner ->
+                val post = post("$index")
+                coordinator.store.save(post, post.media, owner) { _, file -> file.writeText("media"); null }
+            }
+
+            coordinator.removeProfile("alt")
+
+            assertEquals(setOf("codex:main", "series:1"), coordinator.store.load().postsByOwner.keys)
+        }
+    }
+
     @Test fun `making an empty Codex available offline reports why it could not start`() = runBlocking {
         withTimeout(10_000) {
             codices.ensureCodex("a", "First")
@@ -378,7 +416,14 @@ class OfflineStorageViewModelTest {
 
     private fun seriesRepository(stored: StoredSeries) = Proxy.newProxyInstance(
         SeriesRepository::class.java.classLoader, arrayOf(SeriesRepository::class.java),
-    ) { _, method, _ -> if (method.name == "observeSeries") flowOf(stored) else error("unused: ${method.name}") } as SeriesRepository
+    ) { _, method, _ ->
+        when (method.name) {
+            "observeSeries" -> flowOf(stored)
+            "storedEntries" -> emptyList<StoredSeriesEntry>()
+            "observeEntries" -> flowOf(emptyList<StoredSeriesEntry>())
+            else -> error("unused: ${method.name}")
+        }
+    } as SeriesRepository
 
     private object NoScheduler : DownloadScheduler {
         override suspend fun schedule(automatic: Boolean) = Unit

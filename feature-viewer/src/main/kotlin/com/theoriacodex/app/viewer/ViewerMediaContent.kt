@@ -44,6 +44,9 @@ internal fun ViewerMediaContent(
     val wanted = controls.isActive || controls.isPreloading
     val lookingUp = videoOptions.resolution.pending && wanted
     if (post.isEpisode && post.awaitsVideoStream) return ViewerLookupSpinner(lookingUp)
+    val onNotFound: ((String) -> Unit)? = onRequestMediaRecovery?.let { recovery ->
+        { location -> imageSession.recoverOnce(post, key.mediaIndex, media.copy(url = location), recovery::ask) }
+    }
     when (kind) {
         ViewerMediaKind.UGOIRA -> if (pixivUgoiraClient != null) PixivUgoiraPlayer(
             postId = post.id.sourcePostId, client = pixivUgoiraClient, controls = controls, events = events,
@@ -77,6 +80,7 @@ internal fun ViewerMediaContent(
                     )
                 },
                 subtitleTuning = videoOptions.subtitleTuning,
+                onNotFound = onNotFound.takeIf { media.streams.isEmpty() },
             )
         }
         ViewerMediaKind.GIF -> {
@@ -86,6 +90,7 @@ internal fun ViewerMediaContent(
                 modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
                 controls = controls, events = events,
                 loadingPreview = { ViewerLoadingPreview(post, media, modifier) },
+                onNotFound = onNotFound,
             )
         }
         else -> ViewerPageImages(

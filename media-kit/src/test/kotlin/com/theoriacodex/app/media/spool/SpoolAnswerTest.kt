@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media.spool
 
+import okhttp3.Headers
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -79,6 +80,8 @@ class SpoolAnswerTest {
             answer(OK, "ETag" to "W/$ETAG", "Last-Modified" to DATE, "Date" to MINUTE_LATER) to DATE,
             answer(OK, "ETag" to "W/$ETAG", "Last-Modified" to DATE) to null,
             answer(OK, "ETag" to "W/$ETAG") to null,
+            answer(OK, "ETag" to "\"caf\u00e9\"", "Last-Modified" to DATE, "Date" to MINUTE_LATER) to DATE,
+            answer(OK, "ETag" to "\"caf\u00e9\"") to null,
         )
         rows.forEachIndexed { row, (response, expected) -> assertEquals("row $row", expected, response.headValidator()) }
         assertEquals(DATE, answer(OK, "ETag" to "W/$ETAG", "Last-Modified" to DATE).validator())
@@ -119,7 +122,7 @@ class SpoolAnswerTest {
             .protocol(Protocol.HTTP_1_1)
             .code(code)
             .message("")
-            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .headers(Headers.Builder().apply { headers.forEach { (name, value) -> addUnsafeNonAscii(name, value) } }.build())
             .apply { if (code == PARTIAL) header("Content-Range", span ?: "bytes $START-${END - 1}/$LENGTH") }
             .body(ByteArray(bodyBytes).toResponseBody())
             .build()

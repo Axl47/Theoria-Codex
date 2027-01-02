@@ -66,7 +66,7 @@ class SeriesPageViewModelTest {
         val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
         val stored = StoredSeries(Series(id, "Title"), followed = true)
         val entries = listOf(StoredSeriesEntry(SeriesEntry("/chapter/1", "Ch.1"), sourceOrder = 0, firstSeenAtEpochMs = 1L, read = true, position = 18))
-        val viewModel = SeriesPageViewModel(id, Restored(stored, entries), loadSources = { emptyList() }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(id, Restored(stored, entries), loadSource = { null }, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { viewModel.state.collect {} }
 
         advanceUntilIdle()
@@ -85,7 +85,7 @@ class SeriesPageViewModelTest {
         val refusing = WebSeriesSource(id.source, "https://site.example", accepts = false)
         val repository = Restored(StoredSeries(Series(id, "Title")), emptyList())
         val linked = SeriesPageViewModel(
-            id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler),
+            id, repository, loadSource = { refusing }, ioDispatcher = StandardTestDispatcher(testScheduler),
             link = SeriesPageLink("https://site.example/title"),
         )
         val collecting = launch { linked.state.collect {} }
@@ -98,7 +98,7 @@ class SeriesPageViewModelTest {
         linked.toggleFollowed()
         advanceUntilIdle()
         assertEquals(0, repository.followChanges)
-        val bare = SeriesPageViewModel(id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink())
+        val bare = SeriesPageViewModel(id, repository, loadSource = { refusing }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink())
         val collectingBare = launch { bare.state.collect {} }
         advanceUntilIdle()
         assertNull(bare.state.value.webUrl)
@@ -106,7 +106,7 @@ class SeriesPageViewModelTest {
         assertEquals(0, refusing.webUrlsAsked)
         collectingBare.cancel()
 
-        val opened = SeriesPageViewModel(id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val opened = SeriesPageViewModel(id, repository, loadSource = { refusing }, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collectingOpened = launch { opened.state.collect {} }
         advanceUntilIdle()
         assertEquals(1, refusing.detailsAsked)
@@ -121,7 +121,7 @@ class SeriesPageViewModelTest {
         val repository = Restored(StoredSeries(Series(id, "Title")), emptyList())
         val sources = CompletableDeferred<List<SeriesSource>>()
         val loading = SeriesPageViewModel(
-            id, repository, loadSources = { sources.await() }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
+            id, repository, loadSource = { sources.await().firstOrNull() }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
         )
         val collectingLoading = launch { loading.state.collect {} }
         advanceUntilIdle()
@@ -131,7 +131,7 @@ class SeriesPageViewModelTest {
         assertEquals(0, repository.followChanges)
 
         val missing = SeriesPageViewModel(
-            id, repository, loadSources = { emptyList() }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
+            id, repository, loadSource = { null }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
         )
         val collectingMissing = launch { missing.state.collect {} }
         advanceUntilIdle()
@@ -158,7 +158,7 @@ class SeriesPageViewModelTest {
         val refusing = WebSeriesSource(id.source, "https://site.example", accepts = false)
         val repository = Restored(StoredSeries(Series(id, "Title"), followed = true), emptyList())
         val linked = SeriesPageViewModel(
-            id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
+            id, repository, loadSource = { refusing }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
         )
         val collecting = launch { linked.state.collect {} }
         advanceUntilIdle()
@@ -174,7 +174,7 @@ class SeriesPageViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
         var asked = 0
-        val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), loadSources = { asked++; emptyList() }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), loadSource = { asked++; null }, ioDispatcher = StandardTestDispatcher(testScheduler))
         advanceUntilIdle()
 
         viewModel.whileMoving { viewModel.refresh(); advanceUntilIdle(); false }
@@ -199,7 +199,7 @@ class SeriesPageViewModelTest {
             StoredSeriesEntry(SeriesEntry("/c/2", "Chapter 2", number = 2f, translatorGroup = "Alpha", uploadedAtEpochMs = 200L), sourceOrder = 2, firstSeenAtEpochMs = 1L),
         )
         val downloadStates = flowOf(mapOf("/c/2" to ChapterDownload.OnDevice))
-        val viewModel = SeriesPageViewModel(id, Restored(stored, entries), loadSources = { emptyList() }, downloadStates = downloadStates, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(id, Restored(stored, entries), loadSource = { null }, downloadStates = downloadStates, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { viewModel.state.collect {} }
 
         advanceUntilIdle()
@@ -248,7 +248,7 @@ class SeriesPageViewModelTest {
         )
         val repository = Restored(stored, entries)
         val source = WebSeriesSource(id.source, "https://site.example")
-        val viewModel = SeriesPageViewModel(id, repository, loadSources = { listOf(source) }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(id, repository, loadSource = { source }, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { viewModel.state.collect {} }
 
         advanceUntilIdle()
@@ -296,13 +296,13 @@ class SeriesPageViewModelTest {
         val entries = listOf(StoredSeriesEntry(SeriesEntry("/c/1", "Chapter 1"), sourceOrder = 0, firstSeenAtEpochMs = 1L))
         val prefs = MemoryChapterPreferences()
 
-        val first = SeriesPageViewModel(id, Restored(stored, entries), loadSources = { emptyList() }, chapterPreferences = prefs, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val first = SeriesPageViewModel(id, Restored(stored, entries), loadSource = { null }, chapterPreferences = prefs, ioDispatcher = StandardTestDispatcher(testScheduler))
         first.setChapterSort(ChapterSort.CHAPTER_NUMBER)
         first.setChapterSort(ChapterSort.CHAPTER_NUMBER)
         first.setChapterFilter(ChapterFilter.UNREAD)
         first.setChapterQuery("boss")
 
-        val reopened = SeriesPageViewModel(id, Restored(stored, entries), loadSources = { emptyList() }, chapterPreferences = prefs, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val reopened = SeriesPageViewModel(id, Restored(stored, entries), loadSource = { null }, chapterPreferences = prefs, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { reopened.state.collect {} }
         advanceUntilIdle()
 
@@ -318,7 +318,7 @@ class SeriesPageViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
         val stored = StoredSeries(Series(id, "Title"))
-        val viewModel = SeriesPageViewModel(id, Restored(stored, emptyList()), loadSources = { emptyList() }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(id, Restored(stored, emptyList()), loadSource = { null }, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { viewModel.state.collect {} }
 
         advanceUntilIdle()
@@ -334,7 +334,7 @@ class SeriesPageViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         fun page(source: String): SeriesPageViewModel {
             val id = SeriesId(SourceKey.parseOrThrow(source), "/title/1")
-            return SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), { emptyList() }, downloads = downloads(), ioDispatcher = StandardTestDispatcher(testScheduler))
+            return SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), { null }, downloads = downloads(), ioDispatcher = StandardTestDispatcher(testScheduler))
         }
 
         assertTrue(page("custom_mihon_7").canDownload)
@@ -343,7 +343,7 @@ class SeriesPageViewModelTest {
         val anime = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/title/1")
         val followed = StoredSeries(Series(anime, "Title"), followed = true)
         val states = flowOf(mapOf("/e/1" to ChapterDownload.OnDevice))
-        val viewModel = SeriesPageViewModel(anime, Restored(followed, emptyList()), { emptyList() }, downloadStates = states, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(anime, Restored(followed, emptyList()), { null }, downloadStates = states, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { viewModel.state.collect {} }
         advanceUntilIdle()
         assertEquals(states.first(), viewModel.state.value.downloads)
@@ -360,7 +360,7 @@ class SeriesPageViewModelTest {
             StoredSeriesEntry(SeriesEntry("/e/2", "Episode 2"), sourceOrder = 0, firstSeenAtEpochMs = 1L),
             StoredSeriesEntry(SeriesEntry("/e/1", "Episode 1"), sourceOrder = 1, firstSeenAtEpochMs = 1L),
         )
-        val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), entries), loadSources = { emptyList() }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), entries), loadSource = { null }, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { viewModel.state.collect {} }
         advanceUntilIdle()
 
@@ -379,7 +379,7 @@ class SeriesPageViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val id = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/title/1")
         val source = Seasons(id.source)
-        val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), loadSources = { listOf(source) }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), loadSource = { source }, ioDispatcher = StandardTestDispatcher(testScheduler))
         val collecting = launch { viewModel.state.collect {} }
 
         advanceUntilIdle()
@@ -396,7 +396,7 @@ class SeriesPageViewModelTest {
 
         val shown = errors.map { error ->
             val source = Seasons(id.source, error)
-            val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), loadSources = { listOf(source) }, ioDispatcher = StandardTestDispatcher(testScheduler))
+            val viewModel = SeriesPageViewModel(id, Restored(StoredSeries(Series(id, "Title")), emptyList()), loadSource = { source }, ioDispatcher = StandardTestDispatcher(testScheduler))
             val collecting = launch { viewModel.state.collect {} }
             advanceUntilIdle()
             collecting.cancel()
@@ -414,7 +414,7 @@ class SeriesPageViewModelTest {
         repository.added = listOf(SeriesEntry("/c/2", "Chapter 2"))
         val downloads = downloads(repository, StandardTestDispatcher(testScheduler))
         val source = WebSeriesSource(id.source, "https://site.example")
-        SeriesPageViewModel(id, repository, { listOf(source) }, downloads = downloads, ioDispatcher = StandardTestDispatcher(testScheduler))
+        SeriesPageViewModel(id, repository, { source }, downloads = downloads, ioDispatcher = StandardTestDispatcher(testScheduler))
         advanceUntilIdle()
 
         assertEquals(mapOf("/c/2" to ChapterDownload.Queued(null)), downloads.states(id).first())
@@ -426,8 +426,8 @@ class SeriesPageViewModelTest {
     ) = testDownloads(folder, repository, io)
 }
 
-internal fun testDownloads(folder: TemporaryFolder, repository: SeriesRepository, io: CoroutineDispatcher) = SeriesDownloads(
-    store = OfflineMediaStore(folder.newFolder(), io),
+internal fun testDownloads(folder: TemporaryFolder, repository: SeriesRepository, io: CoroutineDispatcher, store: OfflineMediaStore = OfflineMediaStore(folder.newFolder(), io)) = SeriesDownloads(
+    store = store,
     queueFile = folder.root.resolve("queue.json"),
     repository = repository,
     files = AtomicJsonFileStore(io),

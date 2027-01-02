@@ -44,7 +44,7 @@ class SeriesSettingsGroupTest {
     fun `extensions show each alert under Sources (ADR 0221)`() {
         var alerts by mutableStateOf(ExtensionAlerts(missing = 3, updates = 2))
         showSettings(series = true) { alerts }
-        val order = listOf("Recommendation profile", SettingDestinations.Stats.title, "Sources", SettingDestinations.Extensions.title)
+        val order = listOf(SettingDestinations.Profile.title, SettingDestinations.Stats.title, "Sources", SettingDestinations.Extensions.title)
         val tops = order.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(order, order.zip(tops).sortedBy { it.second }.map { it.first })
         compose.onNodeWithText("3 series need their extension\n2 updates").assertExists()

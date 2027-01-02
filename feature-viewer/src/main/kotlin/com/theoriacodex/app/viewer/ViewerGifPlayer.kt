@@ -44,6 +44,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.onAnimationEnd
 import coil.request.repeatCount
+import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.diagnostics.MediaContainer
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaFailure
@@ -65,19 +66,21 @@ internal fun ViewerGifPlayer(
     controls: ViewerRendererControls,
     events: ViewerRendererEvents,
     loadingPreview: (@Composable () -> Unit)? = null,
+    onNotFound: ((String) -> Unit)? = null,
 ) {
     val state = remember(locations, controls.loadGeneration) { ViewerGifState(locations) }
     ViewerGifLoadEffect(state, sourceKey, locations, controls.isActive)
     val activeOwner = state.activeOwner(controls.restartRequest)
     ViewerGifReadinessEffect(state, controls.restartRequest, controls.isActive, events)
     ViewerGifLoadingSlot(activeOwner != null && state.paintedBy == activeOwner, modifier, loadingPreview) {
-        ViewerGifContent(state, sourceKey, mediaModifier, controls, events)
+        ViewerGifContent(state, sourceKey, mediaModifier, controls, events, onNotFound)
     }
 }
 
 @Composable
 private fun ViewerGifContent(
     state: ViewerGifState, sourceKey: SourceKey, mediaModifier: Modifier, controls: ViewerRendererControls, events: ViewerRendererEvents,
+    onNotFound: ((String) -> Unit)?,
 ) {
     when (val load = state.load) {
         is ViewerGifLoad.Decoded -> ViewerGifMovie(
@@ -94,7 +97,7 @@ private fun ViewerGifContent(
             CircularProgressIndicator()
             ViewerPendingTimeline(controls, events, Modifier.align(Alignment.BottomCenter))
         }
-        ViewerGifLoad.Undecoded -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events)
+        ViewerGifLoad.Undecoded -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events, onNotFound)
     }
 }
 
@@ -159,12 +162,12 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
 @Composable
 private fun ViewerGifFallback(
     state: ViewerGifState, source: SourceKey, modifier: Modifier, mediaModifier: Modifier,
-    controls: ViewerRendererControls, events: ViewerRendererEvents,
+    controls: ViewerRendererControls, events: ViewerRendererEvents, onNotFound: ((String) -> Unit)?,
 ) {
     val location = state.fallbackLocations.getOrNull(state.fallbackIndex)
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.failed && location != null) {
-            ViewerGifFallbackImage(state, source, location, mediaModifier, controls, events)
+            ViewerGifFallbackImage(state, source, location, mediaModifier, controls, events, onNotFound)
         } else {
             Text("Could not play GIF", color = MaterialTheme.colorScheme.onBackground)
         }
@@ -174,7 +177,7 @@ private fun ViewerGifFallback(
 @Composable
 private fun ViewerGifFallbackImage(
     state: ViewerGifState, source: SourceKey, location: String, modifier: Modifier,
-    controls: ViewerRendererControls, events: ViewerRendererEvents,
+    controls: ViewerRendererControls, events: ViewerRendererEvents, onNotFound: ((String) -> Unit)?,
 ) {
     val owner = ViewerGifOwner.Fallback(location, controls.restartRequest)
     val fallback = rememberViewerGifFallback(source, location, controls, events)
@@ -201,6 +204,7 @@ private fun ViewerGifFallbackImage(
         onError = {
             fallback.settled = true
             Log.w(GIF_LOG_TAG, "Coil GIF fallback failed for source=$source candidate=${state.fallbackIndex + 1}/${state.fallbackLocations.size} at ${gifLocationLabel(location)}", it.result.throwable)
+            if (isHttpNotFound(it.result.throwable)) onNotFound?.invoke(location)
             if (state.fallbackIndex < state.fallbackLocations.lastIndex) state.fallbackIndex += 1
             else { state.failed = true; state.start?.finish(MediaFailure.OTHER); events.onError("Could not play GIF") }
         },

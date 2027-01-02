@@ -72,6 +72,12 @@ internal suspend fun <T> openViewerGif(
     return viewerSpool(context).open(request, role, gifSeed(context, source, request), hold, block)
 }
 
+internal suspend fun copySpooledViewerGif(context: Context, source: SourceKey, location: String, destination: File): Boolean =
+    viewerSpool(context).openIfComplete(gifRequest(source, location)) { lease ->
+        lease.awaitComplete().copyTo(destination, overwrite = true)
+        true
+    } == true
+
 private fun gifSeed(context: Context, source: SourceKey, request: SpoolRequest): (File) -> Boolean =
     { file -> copyCachedMediaBytes(context, source, request.url, file, MAX_VIEWER_GIF_BYTES) }
 

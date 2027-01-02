@@ -66,6 +66,7 @@ internal fun ColumnScope.SearchResultsBody(
     onAction: (SearchAction) -> Unit,
     openPostActions: (Post) -> Unit,
     composerOpen: Boolean = false,
+    onOpenSourceAccounts: () -> Unit = {},
 ) {
     val clearFocusInteraction = remember { MutableInteractionSource() }
     val tapToClearFocus = Modifier
@@ -97,12 +98,12 @@ internal fun ColumnScope.SearchResultsBody(
         }
         feed.related.projection.entries.isEmpty() -> Box(modifier = tapToClearFocus) {
             ReportSearchDrawn(state.restoration)
-            SearchEmptyResults(state, feed, pageDemand, sourceAuthErrorMessage, outageNotices, retrySearch)
+            SearchEmptyResults(state, feed, pageDemand, sourceAuthErrorMessage, outageNotices, onOpenSourceAccounts, retrySearch)
         }
         else -> Column(modifier = tapToClearFocus, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ReportSearchDrawn(state.restoration)
             sourceAuthErrorMessage?.let { message ->
-                DismissibleFailure(message) { dismiss -> SourceAccountNotice(message, state.content.statuses, dismiss) }
+                DismissibleFailure(message) { dismiss -> SourceAccountNotice(message, state.content.statuses, dismiss, onOpenSourceAccounts) }
             }
             PullToRefreshBox(
                 isRefreshing = state.refreshingAppliedSearch && !state.execution.showingPartialResults,
@@ -128,6 +129,7 @@ private fun SearchEmptyResults(
     pageDemand: FeedPageDemandControl,
     sourceAuthErrorMessage: String?,
     outageNotices: List<SourceOutageNotice>,
+    onOpenSourceAccounts: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val statusesLeft = state.statusesBesideFailure
@@ -138,7 +140,7 @@ private fun SearchEmptyResults(
     val sourceFailureMessage = remember(unannounced) { buildSourceFailureMessage(unannounced) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FeedContinueLoading(pageDemand)
-        sourceAuthErrorMessage?.let { SourceAccountNotice(it, state.content.statuses) }
+        sourceAuthErrorMessage?.let { SourceAccountNotice(it, state.content.statuses, onOpenAccounts = onOpenSourceAccounts) }
         sourceFailureMessage?.let { failureMessage -> SourceFailureBlock(failureMessage, unannounced, onRetry = onRetry) }
         if (feed.durationMetadata.readiness.isResolving) {
             EmptyBlock(messageOverride = "Resolving durations…")

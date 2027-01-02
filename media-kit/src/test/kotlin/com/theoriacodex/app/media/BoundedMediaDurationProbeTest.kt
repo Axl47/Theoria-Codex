@@ -13,6 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +35,13 @@ class BoundedMediaDurationProbeTest {
         assertEquals(TEST_WINDOW_BYTES, http.requests.single().maxBodyBytes)
         assertTrue("Referer" in http.requests.single().headers)
         assertTrue("User-Agent" in http.requests.single().headers)
+    }
+
+    @Test
+    fun `an error page answered as a success has no duration`() = runTest {
+        val http = FakeHttpClient(mp4File(durationMs = 5_000), ignoreRange = true, type = "text/html; charset=utf-8")
+
+        assertFalse(probe(http).probe(post("page")) is MediaDurationState.Known)
     }
 
     @Test
@@ -186,6 +194,7 @@ class BoundedMediaDurationProbeTest {
         private val ignoreRange: Boolean = false,
         private val omitContentRange: Boolean = false,
         private val laterStatus: Int? = null,
+        private val type: String = "video/mp4",
     ) : SourceHttpClient {
         val requests = mutableListOf<Request>()
 
@@ -202,7 +211,7 @@ class BoundedMediaDurationProbeTest {
                 return SourceByteResponse(
                     statusCode = 200,
                     body = media,
-                    headers = mapOf("Content-Length" to listOf(media.size.toString())),
+                    headers = mapOf("Content-Length" to listOf(media.size.toString()), "Content-Type" to listOf(type)),
                 )
             }
             val start = range.startInclusive.toInt().coerceAtMost(media.size)

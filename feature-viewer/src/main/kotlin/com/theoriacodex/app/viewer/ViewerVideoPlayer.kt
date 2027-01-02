@@ -85,6 +85,7 @@ internal fun ViewerVideoPlayer(
     loadingPreview: (@Composable () -> Unit)? = null,
     episode: ViewerEpisodeStreams? = null,
     subtitleTuning: SubtitleTuning = SubtitleTuning(),
+    onNotFound: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val metered by rememberMediaNetworkMetered()
@@ -117,7 +118,7 @@ internal fun ViewerVideoPlayer(
     val timing = remember(demand, sourceKey, postId, episode != null) {
         ViewerVideoTiming(demand, episode = episode != null, source = sourceKey.id, debug = mediaDebugRef { MediaDebugRef(sourceKey.id, postId.sourcePostId) })
     }
-    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, events, recovery, start, timing) { releasedMs, progress ->
+    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, events, recovery, start, timing, onNotFound) { releasedMs, progress ->
         val resumeMs = clipReturn.ms ?: releasedMs
         context.videoPlaybackInfrastructure().feedPositionHandoff.publish(mediaKey, positions.save(mediaKey, resumeMs))
         progress?.let { events.onPlaybackProgress?.invoke(it) }
@@ -184,11 +185,13 @@ private fun ViewerVideoBinding(
     recovery: ViewerVideoRecovery,
     start: ViewerVideoStart,
     timing: ViewerVideoTiming,
+    onNotFound: ((String) -> Unit)?,
     onRelease: (resumeMs: Long, progress: ViewerPlaybackProgress?) -> Unit,
 ) {
     val context = LocalContext.current
     val latestEvents by rememberUpdatedState(events)
     val latestOnRelease by rememberUpdatedState(onRelease)
+    val latestOnNotFound by rememberUpdatedState(onNotFound)
     DisposableEffect(state, playback, state.bindings) {
         val pool = context.videoPlaybackInfrastructure().viewerVideoPlayerPool
         val lease = pool.acquire(playback, loop = controls.repeatsAtEnd, startMs = start.startMs())
@@ -197,7 +200,7 @@ private fun ViewerVideoBinding(
         val started = start.applyTo(player)
         player.playbackParameters = PlaybackParameters(controls.playbackRate)
         player.setSubtitleDelay(subtitleDelayMs)
-        val listener = viewerVideoListener(player, state, recovery) { latestEvents }
+        val listener = viewerVideoListener(player, state, recovery, { latestEvents }) { latestOnNotFound?.invoke(playback.location) }
         val seeks = ViewerSeekReports(started, { state.scrubbing }) { progress -> latestEvents.onPlaybackProgress?.invoke(progress) }
         player.addListener(listener)
         player.addListener(seeks)

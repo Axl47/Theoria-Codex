@@ -44,21 +44,17 @@ suspend fun SeriesRepository.refresh(
     source: SeriesSource,
     series: Series,
     onNew: suspend (List<SeriesEntry>) -> Unit = {},
-): List<SeriesEntry> = fetchThenStore(
-    source.key,
-    fetch = {
-        val details = source.details(series)
-        details to fetchEntries(source, details)
-    },
-) { (details, listed) ->
-    store(listed.memoOn(details), listed.entries).also { if (it.isNotEmpty()) onNew(it) }
+): List<SeriesEntry> = oneAtATime(source.key) {
+    val details = source.details(series)
+    storing(details) { store(it) }
+    storing(fetchEntries(source, details)) { listed ->
+        store(listed.memoOn(details), listed.entries).also { if (it.isNotEmpty()) onNew(it) }
+    }
 }
 
-private suspend fun <F, T> fetchThenStore(source: SourceKey, fetch: suspend () -> F, store: suspend (F) -> T): T =
-    refreshLocks.getOrPut(source, ::Mutex).withLock {
-        val fetched = fetch()
-        withContext(NonCancellable) { store(fetched) }
-    }
+private suspend fun <T> oneAtATime(source: SourceKey, work: suspend () -> T): T = refreshLocks.getOrPut(source, ::Mutex).withLock { work() }
+
+private suspend fun <F, T> storing(fetched: F, store: suspend (F) -> T): T = withContext(NonCancellable) { store(fetched) }
 
 internal suspend fun SeriesRepository.fetchEntries(source: SeriesSource, series: Series): SeriesEntries =
     source.entries(series, entries(series.id).map(StoredSeriesEntry::entry))
@@ -74,7 +70,7 @@ suspend fun SeriesRepository.checkFollowed(
 ): FollowedCheck = coroutineScope {
     val followed = checkFacts().filter { only == null || it.id in only }
     val verdicts = followed.groupBy { it.verdict(it.id in skipped, runEvery, now) }
-    val due = verdicts[CheckVerdict.DUE].orEmpty().sortedBy { it.checkedAtEpochMs ?: Long.MIN_VALUE }
+    val due = verdicts[CheckVerdict.DUE].orEmpty().sortedBy { listOfNotNull(it.checkedAtEpochMs, it.attemptedAtEpochMs).maxOrNull() ?: Long.MIN_VALUE }
     val progress = CheckCounter(due.size, onProgress)
     val checks = due.groupBy { it.id.source }.values.map { sameSource ->
         async {
@@ -130,12 +126,14 @@ private suspend fun SeriesRepository.check(
     now: Long,
     onUpdate: suspend (SeriesUpdate) -> Unit,
 ): Checked = runCatchingExceptionsPreservingCancellation {
-    fetchThenStore(series.id.source, fetch = { source(series.id.source)?.let { fetchEntries(it, series) } }) { listed ->
-        val added = listed?.let { storeEntries(series.id, it.entries, it.seriesMemo) }
-        when {
-            added == null -> Checked.Skipped
-            added.isEmpty() -> Checked.Unchanged
-            else -> SeriesUpdate(series, added).also { onUpdate(it) }.let(Checked::Updated)
+    oneAtATime(series.id.source) {
+        storing(source(series.id.source)?.let { fetchEntries(it, series) }) { listed ->
+            val added = listed?.let { storeEntries(series.id, it.entries, it.seriesMemo) }
+            when {
+                added == null -> Checked.Skipped
+                added.isEmpty() -> Checked.Unchanged
+                else -> SeriesUpdate(series, added).also { onUpdate(it) }.let(Checked::Updated)
+            }
         }
     }
 }.getOrElse { error ->

@@ -51,7 +51,6 @@ class QuickSaveViewModel(
         onSaved: (codexId: String) -> Unit,
     ): QuickSaveRecord? = viewModelScope.async {
         val result = saver.save(codexId, listOf(post), cacheFullImage(), fromForYou, newCollectionName = newName, profileId = profileId)
-        if (result !is CodexSaveResult.Success && newName != null) runCatchingPreservingCancellation { codices.deleteCodexIfEmpty(codexId) }
         (result as? CodexSaveResult.Success)?.let { saved ->
             onSaved(codexId)
             val membership = if (saved.inserted == 1) membershipSavedAt(codexId, post.id) else null

@@ -14,6 +14,7 @@ import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.data.repository.WaitsForWifi
 import com.theoriacodex.data.repository.checkFollowed
 import com.theoriacodex.data.repository.switchSource
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionAlerts
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -24,6 +25,7 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -76,8 +78,11 @@ class SeriesDependencies(
         }
     }
 
-    suspend fun switchSource(from: SeriesId, source: SeriesSource, to: Series) =
-        repository.switchSource(from, source, to, downloads::promiseRemoval, downloads::withdrawRemoval, downloads::deleteSeries)
+    suspend fun switchSource(from: SeriesId, source: SeriesSource, to: Series): Boolean = scope.async {
+        runCatchingPreservingCancellation {
+            repository.switchSource(from, source, to, downloads::promiseRemoval, downloads::withdrawRemoval, downloads::deleteSeries)
+        }
+    }.await().getOrThrow()
 }
 
 val SeriesDependencies?.extensionAlertsOrNone: StateFlow<ExtensionAlerts>

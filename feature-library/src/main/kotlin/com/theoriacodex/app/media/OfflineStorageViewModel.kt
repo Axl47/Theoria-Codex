@@ -154,6 +154,7 @@ class OfflineStorageViewModel(
     fun makeAvailableOffline(codexId: String) {
         if (!ProfileLibraryIds.holdsItems(codexId)) return
         val owner = codexOfflineOwner(codexId)
+        listOf(owner, OFFLINE_ALL_REMOVAL).forEach(removals::undo)
         if (controls.value.working || owner in controls.value.preparingOwners || offline.jobs.value[owner]?.isRunning == true) return
         controls.update { it.copy(preparingOwners = it.preparingOwners + owner, message = null) }
         val preparation = offline.prepare(owner) { start ->

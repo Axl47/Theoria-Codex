@@ -90,6 +90,20 @@ class ExtensionsScreenTest {
         compose.onNodeWithText("Add repo").assertDoesNotExist()
     }
 
+    @Test fun `a repo that cannot be read says so with Retry instead of No extensions`() {
+        page = ExtensionsPage(ExtensionsSubpage.BROWSE)
+        val repos = FakeRepos(problems = mapOf("https://repo.example" to "Timed out"))
+        val vm = show(repos)
+        compose.waitUntilSettled { vm.state.value.listing != null }
+        compose.onNodeWithText(unreadReposLine(1)).assertIsDisplayed()
+        compose.onNodeWithText("No extensions").assertDoesNotExist()
+
+        repos.problems = emptyMap()
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntilSettled { vm.state.value.listing?.problems.orEmpty().isEmpty() }
+        compose.onNodeWithText(unreadReposLine(1)).assertDoesNotExist()
+    }
+
     @Config(qualifiers = "w320dp-h914dp-xxhdpi")
     @Test fun `the add repo dialog names the address's real host`() {
         val linked = "https://raw.githubusercontent.com.mirror-cdn.attacker.dev/keiyoushi/extensions/repo/index.min.json"
@@ -228,7 +242,10 @@ class ExtensionsScreenTest {
         Coil.setImageLoader(loader)
     }
 
-    private class FakeRepos(private val offered: List<RepoExtension> = emptyList()) : ExtensionRepos {
+    private class FakeRepos(
+        private val offered: List<RepoExtension> = emptyList(),
+        var problems: Map<String, String> = emptyMap(),
+    ) : ExtensionRepos {
         private val added = mutableListOf<ExtensionRepo>()
         override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override suspend fun repos() = added.toList()
@@ -240,7 +257,7 @@ class ExtensionsScreenTest {
 
         override suspend fun restore(repos: List<ExtensionRepo>) = emptyMap<String, String>()
         override suspend fun remove(url: String) = Unit
-        override suspend fun available(refresh: Boolean) = RepoListing(offered.toList())
+        override suspend fun available(refresh: Boolean) = RepoListing(offered.toList(), problems)
         override suspend fun install(repo: String, packageName: String): String? = null
         override suspend fun uninstall(id: String) = Unit
     }

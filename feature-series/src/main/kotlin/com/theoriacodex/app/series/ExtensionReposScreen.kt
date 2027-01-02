@@ -170,6 +170,9 @@ internal fun BrowsePage(state: ExtensionsState, viewModel: ExtensionsViewModel, 
                     }
                 }
             }
+            if (!listing?.problems.isNullOrEmpty()) {
+                item(key = "unread") { FailureRow({ viewModel.reloadListing(refresh = true) }, message = unreadReposLine(listing.problems.size)) }
+            }
             browseRowItems(rows, query, elsewhere, state, showKind = bothKinds && shownKind == null, onInstall = viewModel::install) {
                 language = LanguageFilter.Every
             }
@@ -188,6 +191,7 @@ private fun LazyListScope.browseRowItems(
 ) {
     when {
         rows == null -> item(key = "loading") { LoadingState() }
+        rows.isEmpty() && query.isBlank() && state.listing?.problems.orEmpty().isNotEmpty() -> Unit
         rows.isEmpty() -> item(key = "empty") {
             EmptyState(
                 if (query.isBlank()) "No extensions" else "No matches",

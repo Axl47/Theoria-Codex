@@ -30,7 +30,7 @@ class SettingsPagesJourneyTest : SeriesJourneyFixture() {
         activate(compose.onNodeWithContentDescription("Back"))
         waitFor("Sites is back") { compose.onNodeWithText("Settings / $SITES").isDisplayed() }
         pressSystemBack()
-        waitFor("Settings is back") { compose.onNodeWithText("Recommendation profile").isDisplayed() }
+        waitFor("Settings is back") { compose.onNodeWithText("Profile").isDisplayed() }
         pressSystemBack()
         waitFor("Library is back") { compose.onNodeWithTag(LIBRARY_SETTINGS_TAG).isDisplayed() }
     }
@@ -47,7 +47,7 @@ class SettingsPagesJourneyTest : SeriesJourneyFixture() {
         pressSystemBack()
         waitFor("Extensions is back") { compose.onNodeWithText("No extensions installed").isDisplayed() }
         pressSystemBack()
-        waitFor("Settings is back") { compose.onNodeWithText("Recommendation profile").isDisplayed() }
+        waitFor("Settings is back") { compose.onNodeWithText("Profile").isDisplayed() }
     }
 
     private fun openAndLeave(row: String, path: String, parent: String) {

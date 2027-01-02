@@ -46,7 +46,7 @@ class SmartCodexJourneyTest : AppJourneyFixture() {
         activate(compose.onAllNodes(hasText("blue", substring = false) and hasClickAction() and !hasSetTextAction())[0])
         pressSystemBack()
 
-        activate(compose.onNodeWithText("Save", substring = false))
+        activate(compose.onNodeWithText("Smart Codex", substring = false))
         activate(compose.onNode(hasText("Save", substring = false) and hasAnyAncestor(isDialog())))
         val smartId = smartCodexId()
         waitFor("the new Smart Codex shows its three blue posts") { compose.onNodeWithText("3 posts").isDisplayed() }

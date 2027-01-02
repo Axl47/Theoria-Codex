@@ -27,6 +27,7 @@ import com.theoriacodex.app.media.PostDownloads
 import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
+import com.theoriacodex.app.media.removeProfile
 import com.theoriacodex.app.media.postStillImageCandidate
 import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.series.ChapterPictures
@@ -386,7 +387,7 @@ internal class DefaultTheoriaAppContainer(
             .stateIn(durableStoreScope, SharingStarted.Eagerly, accountStore.availableSources.value)
     private val contentDatabase = TheoriaRoomDatabase.create(appContext)
     private val mediaDurationRepository = RoomMediaDurationRepository(contentDatabase)
-    private val boundedMediaDurationProbe = BoundedMediaDurationProbe(sourceHttpClient)
+    private val boundedMediaDurationProbe = BoundedMediaDurationProbe(DefaultSourceHttpClient(outages = hostOutages, okHttpClient = httpClients.video))
     private val mediaDurationAcquisitionEngine = MediaDurationAcquisitionEngine(
         registry = sourceRegistry,
         probe = boundedMediaDurationProbe,
@@ -441,6 +442,8 @@ internal class DefaultTheoriaAppContainer(
         removeProfileCaches = {
             forYouDeck.clear()
             keptShelves.clear()
+            runCatchingPreservingCancellation { offlineMedia.removeProfile(it) }
+                .onFailure { error -> Diagnostics.report("library", "A removed profile's offline copies could not be deleted", error) }
         },
         removeProfileStatistics = {
             statisticsRepository.deleteProfileStatistics(it)
@@ -478,6 +481,7 @@ internal class DefaultTheoriaAppContainer(
     )
     private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
     private val readingPositions = FileBackedReadingPositionRepository(storageDirectory, writeBehind = writeBehind)
+    private val galleryReadingModes = FileBackedGalleryReadingModeRepository(storageDirectory)
     override val series: SeriesDependencies? = extensionHost?.let { host ->
         val choices = DeviceExtensionChoices.on(appContext)
         host.bind(choices)
@@ -519,6 +523,8 @@ internal class DefaultTheoriaAppContainer(
         extensionSources = { extensionHost?.availability() ?: SourceAvailability() },
         learnSourceNames = { names -> extensionHost?.learnSourceNames(names) },
         flushPendingWrites = writeBehind::flushAll,
+        profileRemovalPending = profileDeletion::isPending,
+        galleryReadingModes = galleryReadingModes,
     )
     private val autoBackup = AutoBackupWorkflow(
         store = SharedPreferencesAutoBackupStore(appContext),
@@ -570,7 +576,7 @@ internal class DefaultTheoriaAppContainer(
         mediaDurationRepository = mediaDurationRepository,
         recoveredStores = fileStoreRecoveryRegistry.recoveries,
         readingPositions = readingPositions,
-        galleryReadingModes = FileBackedGalleryReadingModeRepository(storageDirectory),
+        galleryReadingModes = galleryReadingModes,
         savedSearches = savedSearches,
         fileMirrors = fileMirrors,
         forYouVerdicts = RoomForYouVerdictRepository(contentDatabase, profileWriteGuard),

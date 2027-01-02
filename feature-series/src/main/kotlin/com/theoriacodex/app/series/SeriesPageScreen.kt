@@ -76,6 +76,7 @@ fun SeriesPageScreen(
     val postActions = LocalPostMenuActions.current
     val undoAnchor = remember(state.stored?.series?.id) { UndoAnchor(SERIES_UNDO_SCOPE, state.stored?.series?.id?.toString()) }
     val offerBulkUndo = rememberBulkReadUndo(undoAnchor, viewModel)
+    val offerDownloadUndo = rememberDownloadUndo(undoAnchor, viewModel)
     val listState = rememberLoadedListState(loaded = state.stored != null)
     var topBarVisible by rememberSaveable { mutableStateOf(true) }
     var optionsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -87,9 +88,7 @@ fun SeriesPageScreen(
 
     Box(modifier.fillMaxSize().nestedScroll(quickReturn)) {
         SeriesPageBody(
-            state = state,
-            listState = listState,
-            viewModel = viewModel,
+            state = state, listState = listState, viewModel = viewModel,
             onToggleFollowed = viewModel::toggleFollowed,
             onOpenInBrowser = { state.webUrl?.let(postActions.openInBrowser) },
             onShare = onShareSeries ?: state.webUrl?.let { url -> { postActions.share(url) } },
@@ -98,6 +97,7 @@ fun SeriesPageScreen(
             onSearchGenre = onSearchGenre,
             onOpenEntry = onOpenEntry,
             onMarkPreviousRead = { viewModel.markPreviousRead(it, offerBulkUndo) },
+            onToggleDownload = { viewModel.toggleDownload(it, offerDownloadUndo) },
             onOpenExtensions = onOpenExtensions,
             onOpenChapterOptions = { optionsSheetOpen = true },
             onClearQuery = { viewModel.setChapterQuery("") },
@@ -119,7 +119,7 @@ fun SeriesPageScreen(
             onRefresh = { viewModel.refresh() },
             onMarkAllRead = { viewModel.markAllRead(it, offerBulkUndo) },
             onDownload = viewModel::download,
-            onDeleteDownloads = viewModel::deleteDownloads,
+            onDeleteDownloads = { viewModel.deleteDownloads(it, offerDownloadUndo) },
             onDownloadNewChapters = viewModel::setDownloadNewChapters,
             onFindArt = onFindArt,
             onOpenShelves = viewModel::openShelves,
@@ -211,6 +211,14 @@ private fun rememberBulkReadUndo(anchor: UndoAnchor, viewModel: SeriesPageViewMo
     }
 }
 
+@Composable
+private fun rememberDownloadUndo(anchor: UndoAnchor, viewModel: SeriesPageViewModel): (DownloadRemoval) -> Unit {
+    val undoSlot = LocalUndoSlot.current
+    return { removal ->
+        undoSlot.offer(undoSlot.scope, UndoOffer(removal.label, anchor, onExpire = { viewModel.commitRemoval(removal) }) { viewModel.undoRemoval(removal) })
+    }
+}
+
 private fun copySeriesTitle(context: android.content.Context, title: String) {
     if (copyTextToClipboard(context, "series_title", title)) {
         Toast.makeText(context, "Title copied", Toast.LENGTH_SHORT).show()
@@ -266,6 +274,7 @@ private fun SeriesPageBody(
     onSearchGenre: ((String) -> Unit)?,
     onOpenEntry: (String) -> Unit,
     onMarkPreviousRead: (String) -> Unit,
+    onToggleDownload: (String) -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenChapterOptions: () -> Unit,
     onClearQuery: () -> Unit,
@@ -309,7 +318,7 @@ private fun SeriesPageBody(
             }
             statusRows(state, { viewModel.refresh() }, onOpenExtensions, extras)
             pendingSharedNotice(state, extras.sharing)
-            chapterList(state, viewModel, onOpenEntry, onMarkPreviousRead, onOpenChapterOptions, onClearQuery, onClearChapterFilters, extras)
+            chapterList(state, viewModel, onOpenEntry, onMarkPreviousRead, onToggleDownload, onOpenChapterOptions, onClearQuery, onClearChapterFilters, extras)
         }
     }
 }
@@ -349,6 +358,7 @@ private fun LazyListScope.chapterList(
     viewModel: SeriesPageViewModel,
     onOpenEntry: (String) -> Unit,
     onMarkPreviousRead: (String) -> Unit,
+    onToggleDownload: (String) -> Unit,
     onOpenChapterOptions: () -> Unit,
     onClearQuery: () -> Unit,
     onClearChapterFilters: () -> Unit,
@@ -396,7 +406,7 @@ private fun LazyListScope.chapterList(
             onClick = { if (shared != null) extras.sharing.open(address) else onOpenEntry(address) },
             onSetRead = { read -> viewModel.setEntryRead(address, read) },
             onMarkPreviousRead = { onMarkPreviousRead(address) },
-            onToggleDownload = { viewModel.toggleDownload(address) },
+            onToggleDownload = { onToggleDownload(address) },
             sharedLabel = shared?.label,
             onShare = extras.onShareEntry?.let { share -> { share(entry) } },
             onDismissShared = shared?.let { extras.sharing::onDismiss },

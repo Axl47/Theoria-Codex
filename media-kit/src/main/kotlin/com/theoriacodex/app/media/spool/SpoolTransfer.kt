@@ -336,7 +336,7 @@ internal fun Response.headValidator(): String? = strongETag() ?: header("Last-Mo
 internal fun Response.origin(): String =
     request.url.let { url -> "${url.scheme}://${url.host}:${url.port}${url.encodedPath}" + url.encodedQuery?.let { "?$it" }.orEmpty() }
 
-private fun Response.strongETag(): String? = header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") }
+private fun Response.strongETag(): String? = header("ETag")?.takeIf { tag -> tag.isNotBlank() && !tag.startsWith("W/") && tag.all { it in ' '..'~' } }
 
 private fun Response.strongDate(): Boolean {
     val modified = headers.getDate("Last-Modified") ?: return false

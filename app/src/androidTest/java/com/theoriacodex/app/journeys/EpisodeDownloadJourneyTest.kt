@@ -51,7 +51,9 @@ class EpisodeDownloadJourneyTest : SeriesJourneyFixture() {
 
         activate(compose.onNodeWithContentDescription("Delete download"))
         waitFor("the episode is no longer downloaded") { !shown(hasContentDescription("Delete download")) }
+        compose.onNodeWithText("Deleted download").assertExists()
         pressSystemBack()
+        waitFor("the download is gone once its Undo is", timeoutMillis = 20_000) { io { downloads.downloaded(FixtureSeries.anime.id) }.isEmpty() }
 
         assertTrue("the Library offline list drops the anime", !offlineOwners().contains(FixtureSeries.ANIME_TITLE))
         assertEquals("storage returns to its size before the download", before, storageUsed())

@@ -20,13 +20,16 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -232,10 +235,27 @@ class ExtensionCatalog(
         }
     }
 
-    private suspend fun <T> fetch(url: String, limit: Long, read: (InputStream) -> T): T = client.newCall(request(url)).awaitSuccess().use { response ->
-        if (!response.request.url.isHttps) throw RepoProblem(NOT_HTTPS)
-        if (response.body.contentLength() > limit) throw RepoProblem(TOO_LARGE)
-        response.body.byteStream().use(read)
+    private suspend fun <T> fetch(url: String, limit: Long, read: (InputStream) -> T): T = coroutineScope {
+        val call = client.newCall(request(url))
+        val reading = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
+        try {
+            call.awaitSuccess().use { response ->
+                if (!response.request.url.isHttps) throw RepoProblem(NOT_HTTPS)
+                if (response.body.contentLength() > limit) throw RepoProblem(TOO_LARGE)
+                response.body.byteStream().use(read)
+            }
+        } catch (failure: IOException) {
+            ensureActive()
+            throw failure
+        } finally {
+            reading.cancel()
+        }
     }
 
     private fun request(url: String): Request {

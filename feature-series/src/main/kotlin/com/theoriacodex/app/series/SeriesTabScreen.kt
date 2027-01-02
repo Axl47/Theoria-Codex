@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -391,8 +392,10 @@ internal fun LazyGridScope.browseListing(
                     EmptyState("No series")
                 }
             }
-            items(listing.series, key = { it.id.toString() }) { series ->
+            val moreAt = (listing.series.size - BROWSE_MORE_AHEAD).coerceAtLeast(0).takeIf { listing.nextPage != null && !listing.moreFailed }
+            itemsIndexed(listing.series, key = { _, series -> series.id.toString() }) { index, series ->
                 ReportSeriesDrawn()
+                if (index == moreAt) LaunchedEffect(browse.generation, listing.nextPage) { onMore() }
                 SeriesCard(series, { open(series) }, followed = series.id in followedIds)
             }
             when {
@@ -569,3 +572,5 @@ private fun noExtensionsOn(kind: SeriesKind?): String =
     kind?.let { "No ${it.label.lowercase(Locale.getDefault())} extensions on" } ?: "No extensions on"
 
 internal fun seriesViewTag(view: SeriesView) = "series-view-${view.name.lowercase()}"
+
+private const val BROWSE_MORE_AHEAD = 9

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -47,8 +48,12 @@ class SavedSearchViewModel(private val repository: SavedSearchRepository) : View
         if (repository.update(id, search)) messages.send("Saved search updated.")
     }
 
-    fun remove(id: String) = mutate("Saved search removed.") {
+    fun remove(id: String, onRemoved: (restore: () -> Unit) -> Unit) = mutate(successMessage = null) {
+        val entries = repository.observeSavedSearches().first()
+        val position = entries.indexOfFirst { it.id == id }
+        if (position < 0) return@mutate
         repository.remove(id)
+        onRemoved { mutate(successMessage = null) { repository.restore(entries[position], position) } }
     }
 
     private fun confirm(id: String) {

@@ -377,7 +377,7 @@ private fun IOException.mayBeFullDisk(): Boolean = when (this) {
     else -> true
 }
 
-internal suspend fun <T> downloadAttempts(retryDelay: Duration, retryable: (Throwable) -> Boolean, block: suspend () -> T): T {
+suspend fun <T> downloadAttempts(retryDelay: Duration, retryable: (Throwable) -> Boolean, block: suspend () -> T): T {
     repeat(DOWNLOAD_ATTEMPTS - 1) { attempt ->
         runCatchingExceptionsPreservingCancellation { return block() }.onFailure { error -> if (!retryable(error)) throw error }
         delay(retryDelay * (attempt + 1))

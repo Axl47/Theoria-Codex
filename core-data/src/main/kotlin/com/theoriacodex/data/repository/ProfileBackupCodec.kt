@@ -85,6 +85,11 @@ class ProfileBackupCodec {
                 put("mediaNumber", entry.mediaNumber)
                 put("lastViewedAt", entry.lastViewedAt)
             } })
+            if (backup.galleryReadingModes != GalleryReadingChoices()) {
+                put("galleryReadingModes", DurableJson.encodeToJsonElement(
+                    serializer<GalleryReadingModesFile>(), encodeGalleryReadingModes(backup.galleryReadingModes),
+                ))
+            }
             statistics?.let { put("statistics", DurableJson.encodeToJsonElement(serializer<StatisticsStoreRecord>(), it)) }
             backup.profileStatistics?.let { profiles ->
                 put("profileStatistics", DurableJson.encodeToJsonElement(PROFILE_STATISTICS_SERIALIZER,
@@ -136,6 +141,9 @@ class ProfileBackupCodec {
                 ExtensionRepo(repo.backupString("url"), repo.backupString("name"), repo.backupString("signingKey"))
             },
             profileStatistics = decodeProfileStatistics(root, version),
+            galleryReadingModes = if ("galleryReadingModes" !in root) GalleryReadingChoices() else decodeGalleryReadingModes(
+                DurableJson.decodeFromJsonElement(serializer<GalleryReadingModesFile>(), root.backupObject("galleryReadingModes")),
+            ),
         ).also(::validate)
     }
 

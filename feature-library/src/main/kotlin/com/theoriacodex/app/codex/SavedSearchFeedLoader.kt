@@ -71,7 +71,7 @@ class SavedSearchFeedLoader(
 
     suspend fun load(branch: SavedSearchBranch, retry: Boolean): SavedSearchBranch = withContext(dispatcher) {
         runCatchingExceptionsPreservingCancellation {
-            withTimeoutOrNull(15_000L) {
+            withTimeoutOrNull(SAVED_SEARCH_TIMEOUT_MS) {
                 val part = branch.part ?: plan(branch.entry)
                 branch.copy(part = when {
                     retry && (part.error != null || branch.requestError != null) -> retry(part)
@@ -151,3 +151,5 @@ class SavedSearchFeedLoader(
         }
     }
 }
+
+private const val SAVED_SEARCH_TIMEOUT_MS = 45_000L

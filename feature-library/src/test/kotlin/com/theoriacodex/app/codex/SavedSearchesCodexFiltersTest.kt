@@ -3,6 +3,7 @@ package com.theoriacodex.app.codex
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -11,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import com.theoriacodex.app.testing.waitUntilSettled
+import com.theoriacodex.app.ui.undo.LocalUndoSlot
+import com.theoriacodex.app.ui.undo.UndoSlot
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.SavedSearchEntry
@@ -36,7 +40,7 @@ class SavedSearchesCodexFiltersTest {
         var removed: String? = null
         compose.setContent { MaterialTheme { Column {
             SavedSearchesCodexFilters(entries.value, state.value, { state.value = it },
-                SavedSearchActions({ id, name -> renamed = id to name }, { removed = it }, {}))
+                SavedSearchActions({ id, name -> renamed = id to name }, { id, _ -> removed = id }, {}))
         } } }
         compose.onNodeWithContentDescription("Include First").assertIsOn().performClick()
         compose.onNodeWithContentDescription("Include First").assertIsOff()
@@ -55,12 +59,28 @@ class SavedSearchesCodexFiltersTest {
         compose.runOnIdle { assertEquals("b", removed) }
     }
 
+    @Test fun `removing a saved search offers Undo by name, and Undo puts it back`() {
+        val undo = UndoSlot()
+        var removed: String? = null
+        var restores = 0
+        compose.setContent { CompositionLocalProvider(LocalUndoSlot provides undo) { MaterialTheme { Column {
+            SavedSearchesCodexFilters(listOf(entry("a", "First"), entry("b", "Second")), FeedFabRestoreState(), {},
+                SavedSearchActions({ _, _ -> }, { id, onRemoved -> removed = id; onRemoved { restores++ } }, {}))
+        } } } }
+        compose.onNodeWithContentDescription("Remove Second").performClick()
+        compose.runOnIdle { assertEquals("b", removed) }
+        compose.onNodeWithText("Removed Second").assertExists()
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitUntilSettled { restores == 1 }
+        compose.onNodeWithText("Removed Second").assertDoesNotExist()
+    }
+
     @Test fun `the rename dialog's Edit search hands over that saved search and keeps a name typed first (ADR 0218)`() {
         val entries = listOf(entry("a", "First"), entry("b", "Second"))
         val renamed = mutableListOf<Pair<String, String>>()
         val edited = mutableListOf<SavedSearchEntry>()
         compose.setContent { MaterialTheme { Column {
-            SavedSearchesCodexFilters(entries, FeedFabRestoreState(), {}, SavedSearchActions({ id, name -> renamed += id to name }, {}, { edited += it }))
+            SavedSearchesCodexFilters(entries, FeedFabRestoreState(), {}, SavedSearchActions({ id, name -> renamed += id to name }, { _, _ -> }, { edited += it }))
         } } }
         compose.onNodeWithContentDescription("Rename Second").performClick()
         compose.onNodeWithText("Edit search").performClick()

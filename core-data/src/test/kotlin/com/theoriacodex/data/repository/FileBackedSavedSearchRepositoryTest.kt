@@ -53,6 +53,19 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
     }
 
     @Test
+    fun `a removed search comes back in its place, and not beside one that already replays it`() = runTest {
+        val repository = FileBackedSavedSearchRepository(tempDir("pin-restore"))
+        val saved = listOf("a", "b", "c").map { SavedSearchEntry(it, it, execution().copy(query = execution().query.withIncludeTermGroups(listOf(SearchTermGroup.single(SearchTerm(it))))), 100) }
+        repository.replaceAll(saved)
+        repository.remove("b")
+
+        repository.restore(saved[1], position = 1)
+        repository.restore(saved[1], position = 0)
+
+        assertEquals(saved, repository.observeSavedSearches().first())
+    }
+
+    @Test
     fun `duplicate pins stored before the single rule stay as they are, and a save renames the first (ADR 0218)`() = runTest {
         val directory = tempDir("pin-duplicates")
         val older = SavedSearchEntry("older", "Older", execution().copy(queryHash = "older"), 100)
