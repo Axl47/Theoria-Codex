@@ -14,14 +14,15 @@ if [[ "$owner" == all && -n "${DEVICE_TEST_CLASS:-}" ]]; then
   exit 2
 fi
 # DEVICE_TEST_SHARD=k/n runs the k-th of n disjoint slices of every selected owner, so separate
-# devices can split one run. AndroidJUnitRunner assigns each test to a slice by its name's hash.
+# devices can split one run. scripts/device_test_shards.py balances the slices by how long each class takes.
 shard="${DEVICE_TEST_SHARD:-}"
 if [[ -n "$shard" ]]; then
   if [[ ! "$shard" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || (( BASH_REMATCH[1] > BASH_REMATCH[2] )); then
     echo 'DEVICE_TEST_SHARD must be k/n with 1 <= k <= n.' >&2
     exit 2
   fi
-  readonly shard_index=$((BASH_REMATCH[1] - 1)) shard_count="${BASH_REMATCH[2]}"
+  excluded_classes="$(python3 scripts/device_test_shards.py exclude "$shard")"
+  readonly excluded_classes
 fi
 serial="$(emulator_target)"
 readonly serial
@@ -34,9 +35,8 @@ test_options=()
 if [[ -n "${DEVICE_TEST_CLASS:-}" ]]; then
   test_options+=("-Pandroid.testInstrumentationRunnerArguments.class=$DEVICE_TEST_CLASS")
 fi
-if [[ -n "$shard" ]]; then
-  test_options+=("-Pandroid.testInstrumentationRunnerArguments.numShards=$shard_count"
-                 "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$shard_index")
+if [[ -n "${excluded_classes:-}" ]]; then
+  test_options+=("-Pandroid.testInstrumentationRunnerArguments.notClass=$excluded_classes")
 fi
 if [[ "$owner" == app || "$owner" == all ]]; then
   connected+=(":app:connectedDebugAndroidTest")
@@ -54,8 +54,12 @@ if [[ "$owner" == viewer || "$owner" == all ]]; then
   connected+=(":feature-viewer:connectedDebugAndroidTest")
   assemblies+=(":feature-viewer:assembleDebugAndroidTest")
 fi
-./gradlew "${connected[@]}" "${test_options[@]}" --dry-run --no-parallel --console=plain > "$evidence/task-graph.txt" 2>&1
-./gradlew "${assemblies[@]}" --console=plain > "$evidence/build.log" 2>&1
+# The CI wrapper sets DEVICE_TEST_APKS_BUILT: its job built these APKs before the emulator booted, so repeating the
+# task graph and the build would only keep the emulator waiting. Their identity is verified either way.
+if [[ "${DEVICE_TEST_APKS_BUILT:-}" != 1 ]]; then
+  ./gradlew "${connected[@]}" "${test_options[@]}" --dry-run --no-parallel --console=plain > "$evidence/task-graph.txt" 2>&1
+  ./gradlew "${assemblies[@]}" --console=plain > "$evidence/build.log" 2>&1
+fi
 for name in app data media viewer; do
   if [[ "$owner" == "$name" || "$owner" == all ]]; then verify_owner_apks "$name"; fi
 done
