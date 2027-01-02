@@ -11,7 +11,8 @@ For You, the Codex tag chips, Smart Codex rules, save-target relevance, auto-sav
 - `core-domain/.../tags/PostEvidence.kt` is the only place that turns a post into match words. Each use reads its own lens there: `libraryEvidence` and `libraryPictureEvidence` for Codex chips and Smart rules, `providedTags` for supplied-over-raw tags, `tasteTags` and `tasteTaxonomy` for For You, `PredictedTagIndex.evidence` for picture tags as weights, `autoSaveTags` for auto-save, and `postTagTerms` for the post sheet.
 - A lens may differ from another on purpose (auto-save keeps each source's own spelling, For You drops image-text and file tags), but the difference lives in the lens, never in the caller.
 - A creator is keyed by `creator:<follow key>`, using the primary member of an alias group. A creator with no id, query or link is keyed by its source and normalized name, so two such creators with different names stay apart.
-- The move kept every observable word: pin tests captured For You's learned and scored words, post tag terms and auto-save spelling on a mixed Library before the code moved, and still pass unchanged.
+- A translated tag counts once, as the source's own tag (`nativeTagsByTranslation`): triage hides and For You scores the native tag, which searches can exclude.
+- Pin tests hold For You's learned and scored words, post tag terms and auto-save spelling on a mixed Library.
 
 ## Consequences
 
@@ -19,7 +20,7 @@ A new feature that matches posts picks a lens or adds one beside the others, and
 
 ## Applies to
 
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/tags/PostEvidence.kt`: `libraryEvidence`, `libraryPictureEvidence`, `providedTags`, `tasteTags`, `tasteTaxonomy`, `evidence`, `autoSaveTags`, `postTagTerms`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/tags/PostEvidence.kt`: `libraryEvidence`, `libraryPictureEvidence`, `providedTags`, `nativeTagsByTranslation`, `tasteTags`, `tasteTaxonomy`, `evidence`, `autoSaveTags`, `postTagTerms`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/TagAffinity.kt`: `providedTags`, `evidence`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/TrainingTags.kt`: `tasteTags`, `tasteTaxonomy`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/codex/CodexSaveRelevance.kt`: `providedTags`
