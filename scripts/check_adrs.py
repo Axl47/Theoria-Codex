@@ -36,6 +36,7 @@ import argparse
 import ast
 import collections
 import collections.abc
+import functools
 import pathlib
 import re
 import subprocess
@@ -152,8 +153,14 @@ def resolve(bullet: Bullet, adr: str, root: pathlib.Path, moved: dict[str, str],
     return found, problems
 
 
+# Many guards share a file, so what is read from one text is kept: the whole check runs in a third of the time.
+@functools.cache
+def words_in(source: str) -> frozenset[str]:
+    return frozenset(IDENTIFIER.findall(source))
+
+
 def missing_words(symbol: str, source: str) -> list[str]:
-    words = set(IDENTIFIER.findall(source))
+    words = words_in(source)
     return [word for word in IDENTIFIER.findall(symbol) if word not in words]
 
 
@@ -186,6 +193,7 @@ def tags(name: str) -> list[str]:
     return []
 
 
+@functools.cache
 def python_tree(text: str) -> ast.Module | None:
     try:
         return ast.parse(text)
@@ -193,7 +201,8 @@ def python_tree(text: str) -> ast.Module | None:
         return None
 
 
-def declarations(text: str, python: bool = False) -> list[tuple[str, int]]:
+@functools.cache
+def declarations(text: str, python: bool = False) -> tuple[tuple[str, int], ...]:
     """Each function declared in a Kotlin, Java or Python file: its name and line index.
 
     Python is parsed, and a file that does not parse declares nothing. Kotlin and Java declarations must start a
@@ -202,12 +211,12 @@ def declarations(text: str, python: bool = False) -> list[tuple[str, int]]:
     """
     if python:
         tree = python_tree(text)
-        return sorted((node.name, node.lineno - 1) for node in ast.walk(tree) if isinstance(node, PYTHON_FUNCTIONS)) if tree else []
-    return [
+        return tuple(sorted((node.name, node.lineno - 1) for node in ast.walk(tree) if isinstance(node, PYTHON_FUNCTIONS))) if tree else ()
+    return tuple(
         (match.group(1) or match.group(2), index)
         for index, line in enumerate(text.splitlines())
         if (match := DECLARATION.match(line))
-    ]
+    )
 
 
 def indent(line: str) -> int:

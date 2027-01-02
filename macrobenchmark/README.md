@@ -47,7 +47,7 @@ Do not describe that retriever workload as the production remote-duration path.
 fixture video and a five-page still gallery, waiting for the post strip after every tap. Its frame timing
 covers the whole journey, the two swipes between posts included.
 
-Workload version 2 adds two complete app journeys:
+Two journeys run the complete app (workload `production-five-feed-v5`):
 
 - `mixedMediaFiveFeedJourney` launches the real app shell and production navigation, ViewModels,
   coordinators, filtering, paging, Room and settings stores. It navigates Search, For You,
@@ -136,10 +136,10 @@ Player active/total counters in the traces distinguish concurrent visible leases
 
 The comparison tooling must reject incompatible device, compilation, harness and metric versions.
 Calibrate tolerances from at least three independent fresh baseline reports; do not promote one
-old component result into a baseline for the full-app version-2 workload. Source assertions or a
+old component result into a baseline for the full-app workload. Source assertions or a
 successful APK build do not replace measured results. New journeys require fresh physical evidence.
 
-Direct capture preserves the complete unique device output directory under `NEW_EVIDENCE_DIR/raw-N/`, then archives and hashes it in `run-N/artifacts/`. It never deletes the remote traces. A manual Gradle run copies its complete result directory to:
+Direct capture preserves the complete unique device output directory under `NEW_EVIDENCE_DIR/raw-N/`, then archives and hashes it in `run-N/artifacts/`. After a successful pull the script deletes the traces from the phone, so the host copy is the only one; if the pull fails they stay on the phone. A manual Gradle run copies its complete result directory to:
 
 ```text
 macrobenchmark/build/outputs/connected_android_test_additional_output/
@@ -150,7 +150,7 @@ Keep its AndroidX JSON and every iteration's Perfetto trace when calibrating or 
 Emulator results are diagnostic only.
 
 Do not configure `androidx.benchmark.junit4.SideEffectRunListener`. In AndroidX Benchmark
-1.5.0-alpha07 it disables 41 unrelated packages and later unconditionally enables them. Its
+1.5.0-alpha07, where this was checked, it disables 41 unrelated packages and later unconditionally enables them. Its
 transitive bytecode may remain packaged; only configuring/instantiating the listener causes these
 side effects. Packaged runner verification checks the actual instrumentation configuration.
 

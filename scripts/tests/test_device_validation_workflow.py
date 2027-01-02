@@ -72,7 +72,7 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
             self.assertLessEqual(lane + 240, bound)
 
     def test_skips_are_reported_per_job_and_audited_before_recording_adr_0286(self) -> None:
-        connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
+        connected = self.workflow.split("  connected-tests:", 1)[1].split("  acceptance-apk:", 1)[0]
         audit = self.workflow.split("  skip-audit:", 1)[1].split("  record:", 1)[0]
         record = self.workflow.split("  record:", 1)[1]
         report = ("      - name: Report skipped device tests\n        if: always()\n        run: python3 scripts/device_test_skips.py "
@@ -90,7 +90,7 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         self.assertIn("needs: [connected-tests, release-acceptance, skip-audit]", record)
 
     def test_only_the_android_17_connected_emulator_decodes_video_in_software_adr_0286(self) -> None:
-        connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
+        connected = self.workflow.split("  connected-tests:", 1)[1].split("  acceptance-apk:", 1)[0]
         acceptance = self.workflow.split("  release-acceptance:", 1)[1].split("  skip-audit:", 1)[0]
         emulator = connected.split("with: &connected-emulator", 1)[1].split("script:", 1)[0]
         self.assertIn("\n            ${{ matrix.api-level == '37.0' && '-feature -HardwareDecoder' || '' }}\n", emulator)
@@ -104,10 +104,13 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         inputs = self.workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
         for name in ("owner", "test_class", "repeat"):
             self.assertIn(f"\n      {name}:\n", inputs)
-        connected, rest = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)
+        connected, rest = self.workflow.split("  connected-tests:", 1)[1].split("  acceptance-apk:", 1)
         acceptance, rest = rest.split("  skip-audit:", 1)
         probe = self.workflow.split("\n  probe:\n", 1)[1]
-        for job in (connected, acceptance):
+        # The acceptance emulators need the APK job, so they follow it.
+        self.assertIn("    needs: acceptance-apk\n", acceptance)
+        build = self.workflow.split("  acceptance-apk:", 1)[1].split("  release-acceptance:", 1)[0]
+        for job in (connected, build):
             self.assertIn("    if: inputs.test_class == '' && needs.recorded.outputs.device != 'true'\n", job)
         self.assertIn("    if: inputs.test_class != ''\n", probe)
         self.assertEqual(re.search(r"api-level: (\[.*\])", connected).group(1), re.search(r"api-level: (\[.*\])", probe).group(1))
@@ -128,38 +131,37 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         self.assertEqual(3, self.workflow.count("api-level: ${{ matrix.api-level }}"))
         self.assertEqual(3, self.workflow.count("disk-size: 6G"))
         self.assertEqual(3, self.workflow.count("ram-size: 4096M"))
-        self.assertEqual(2, self.workflow.count("run: bash scripts/prepare_ci_android_sdk.sh"))
+        self.assertEqual(2, self.workflow.count("- *update-sdk-tools\n"))
 
-    def test_acceptance_signing_directory_is_initialized_before_build(self) -> None:
-        acceptance = self.workflow.split("  release-acceptance:", 1)[1]
-        self.assertIn('echo "ANDROID_USER_HOME=$android_user_home" >> "$GITHUB_ENV"', acceptance)
-        self.assertLess(acceptance.index('mkdir -p "$android_user_home"'),
-                        acceptance.index("run: ./gradlew :app:assembleReleaseAcceptance"))
+    def test_one_acceptance_apk_and_its_signing_key_reach_both_emulators(self) -> None:
+        build = self.workflow.split("  acceptance-apk:", 1)[1].split("  release-acceptance:", 1)[0]
+        acceptance = self.workflow.split("  release-acceptance:", 1)[1].split("  skip-audit:", 1)[0]
+        self.assertEqual(1, self.workflow.count("./gradlew :app:assembleReleaseAcceptance"))
+        self.assertIn('echo "ANDROID_USER_HOME=$android_user_home" >> "$GITHUB_ENV"', build)
+        self.assertLess(build.index('mkdir -p "$android_user_home"'),
+                        build.index("run: ./gradlew :app:assembleReleaseAcceptance"))
+        for path in ("build/acceptance-signing/", "app/build/outputs/apk/releaseAcceptance/"):
+            self.assertIn(f"            {path}\n", build)
+        self.assertIn("name: release-acceptance-build\n", build)
+        self.assertIn("name: release-acceptance-build\n", acceptance)
+        key = 'cp build/acceptance-signing/debug.keystore "$ANDROID_USER_HOME/"'
+        self.assertLess(acceptance.index("- *acceptance-signing"), acceptance.index(key))
+        self.assertLess(acceptance.index(key), acceptance.index("id: acceptance\n"))
+        self.assertNotIn("./gradlew", acceptance)
 
     def test_gradle_daemons_are_stopped_between_apk_build_and_emulator_boot(self) -> None:
-        connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
-        acceptance = self.workflow.split("  release-acceptance:", 1)[1].split("  record:", 1)[0]
-        for name, job, build_cmd, boot_step in (
-            (
-                "connected-tests",
-                connected,
-                "run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :core-data-android:assembleDebugAndroidTest :media-kit:assembleDebugAndroidTest",
-                "uses: reactivecircus/android-emulator-runner@",
-            ),
-            (
-                "release-acceptance",
-                acceptance,
-                "run: ./gradlew :app:assembleReleaseAcceptance",
-                "uses: reactivecircus/android-emulator-runner@",
-            ),
-        ):
-            with self.subTest(job=name):
-                self.assertIn("run: ./gradlew --stop", job)
-                build_pos = job.index(build_cmd)
-                stop_pos = job.index("run: ./gradlew --stop")
-                boot_pos = job.index(boot_step)
-                self.assertLess(build_pos, stop_pos)
-                self.assertLess(stop_pos, boot_pos)
+        connected = self.workflow.split("  connected-tests:", 1)[1].split("  acceptance-apk:", 1)[0]
+        build = connected.index("run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :core-data-android:assembleDebugAndroidTest "
+                                ":media-kit:assembleDebugAndroidTest")
+        stop = connected.index("run: ./gradlew --stop")
+        self.assertLess(build, stop)
+        self.assertLess(stop, connected.index("uses: reactivecircus/android-emulator-runner@"))
+
+    def test_a_whole_requested_run_records_its_pass_and_a_scheduled_one_does_not(self) -> None:
+        record = self.workflow.split("  record:", 1)[1].split("\n  probe:", 1)[0]
+        self.assertIn("    if: inputs.record || github.event_name == 'workflow_dispatch'\n", record)
+        # A probe skips these, and a job whose needs were skipped is skipped too.
+        self.assertIn("needs: [connected-tests, release-acceptance, skip-audit]", record)
 
     def test_release_runs_only_the_results_that_are_missing(self) -> None:
         release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
@@ -181,7 +183,7 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
             self.assertNotIn(flag, release)
         self.assertIn('[[ "$SKIP_RECORDED_RELEASE" == true ]] && python3 scripts/release_gate.py has --same-key release', verify)
         self.assertIn("python3 scripts/release_gate.py has --same-key device", self.workflow)
-        for job in ("connected-tests:", "release-acceptance:"):
+        for job in ("connected-tests:", "acceptance-apk:"):
             header = self.workflow.split(f"\n  {job}\n", 1)[1].split("runs-on:", 1)[0]
             self.assertIn("needs: recorded\n", header)
             self.assertIn("needs.recorded.outputs.device != 'true'", header)
