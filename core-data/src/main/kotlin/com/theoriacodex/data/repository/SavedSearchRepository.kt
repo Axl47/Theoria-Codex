@@ -62,6 +62,8 @@ interface SavedSearchRepository {
     suspend fun update(id: String, search: RecentSearchEntry): Boolean
     suspend fun remove(id: String)
 
+    suspend fun restore(entry: SavedSearchEntry, position: Int)
+
     suspend fun replaceAll(entries: List<SavedSearchEntry>)
 
     suspend fun merge(entries: List<SavedSearchEntry>)
@@ -174,6 +176,12 @@ private class MutableSavedSearchRepository(
     override suspend fun remove(id: String) = mutex.withLock {
         val next = savedSearches.value.filterNot { it.id == id }
         if (next.size != savedSearches.value.size) persist(next)
+    }
+
+    override suspend fun restore(entry: SavedSearchEntry, position: Int) = mutex.withLock {
+        val current = savedSearches.value
+        if (current.any { it.id == entry.id || it.search.replaysAs(entry.search) }) return@withLock
+        persist(current.toMutableList().apply { add(position.coerceIn(0, size), entry) })
     }
 
     override suspend fun replaceAll(entries: List<SavedSearchEntry>) = mutex.withLock {

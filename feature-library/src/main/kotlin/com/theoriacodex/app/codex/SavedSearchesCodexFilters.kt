@@ -19,12 +19,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.recents.SavedSearchNameDialog
 import com.theoriacodex.app.recents.SavedSearchRow
+import com.theoriacodex.app.ui.undo.LocalUndoSlot
+import com.theoriacodex.app.ui.undo.UndoAnchor
+import com.theoriacodex.app.ui.undo.UndoOffer
+import com.theoriacodex.app.ui.undo.UndoRow
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.SavedSearchEntry
 
 class SavedSearchActions(
     val rename: (id: String, name: String) -> Unit,
-    val remove: (id: String) -> Unit,
+    val remove: (id: String, onRemoved: (restore: () -> Unit) -> Unit) -> Unit,
     val edit: (SavedSearchEntry) -> Unit,
     val play: ((SavedSearchEntry) -> Unit)? = null,
 )
@@ -39,6 +43,7 @@ fun SavedSearchesCodexFilters(
 ) {
     var filter by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf<SavedSearchEntry?>(null) }
+    val undo = LocalUndoSlot.current
     val excluded = state.excludedSavedSearches.toSet()
     Text("Saved searches", style = MaterialTheme.typography.titleMedium)
     Text("Include searches in this feed. Excluding a search keeps it saved.", style = MaterialTheme.typography.bodySmall)
@@ -51,6 +56,7 @@ fun SavedSearchesCodexFilters(
     val matching = remember(entries, filter) { entries.filter { it.name.contains(filter.trim(), ignoreCase = true) } }
     if (entries.isEmpty()) Text("No saved searches")
     else if (matching.isEmpty()) Text("No matching saved searches")
+    UndoRow(SavedSearchesUndoAnchor)
     LazyColumn(Modifier.fillMaxWidth().height(280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(matching, key = SavedSearchEntry::id) { entry ->
             SavedSearchRow(entry,
@@ -59,7 +65,11 @@ fun SavedSearchesCodexFilters(
                     val next = if (entry.id in excluded) excluded - entry.id else excluded + entry.id
                     onChange(state.copy(excludedSavedSearches = next.intersect(currentIds).toList()))
                 },
-                onRename = { renaming = it }, onRemove = { actions.remove(it.id) }, onPlay = actions.play, selected = entry.id !in excluded,
+                onRename = { renaming = it },
+                onRemove = { removed ->
+                    actions.remove(removed.id) { restore -> undo.offer(undo.scope, UndoOffer("Removed ${removed.name}", SavedSearchesUndoAnchor) { restore() }) }
+                },
+                onPlay = actions.play, selected = entry.id !in excluded,
                 newCount = newCounts[entry.id] ?: 0,
             )
         }
@@ -75,3 +85,5 @@ fun SavedSearchesCodexFilters(
         )
     }
 }
+
+private val SavedSearchesUndoAnchor = UndoAnchor("saved-searches")
