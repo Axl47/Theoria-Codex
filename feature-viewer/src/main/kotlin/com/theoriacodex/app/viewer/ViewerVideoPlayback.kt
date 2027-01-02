@@ -15,6 +15,7 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.noteMediaDemand
@@ -123,6 +124,7 @@ internal fun viewerVideoListener(
     state: ViewerVideoState,
     recovery: ViewerVideoRecovery,
     events: () -> ViewerRendererEvents,
+    onNotFound: () -> Unit = {},
 ): Player.Listener {
     val firstFrame = FirstFrameTraceGate()
     return object : Player.Listener {
@@ -140,6 +142,7 @@ internal fun viewerVideoListener(
             if (state.pending != null) return
             val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L), error.answeredTooManyRequests))
             state.follow(decision, viewerVideoFailureMessage(error.errorCode, error.message), events)
+            if (decision == ViewerRecoveryDecision.Fail && isHttpNotFound(error)) onNotFound()
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (state.player !== player) return

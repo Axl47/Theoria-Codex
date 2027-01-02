@@ -31,6 +31,7 @@ import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
@@ -51,6 +52,7 @@ class ViewerChapterTransitionTest {
     }
     private val actions = mutableListOf<ViewerAction>()
     private val reported = mutableListOf<Pair<PostId, Int>>()
+    private var reporting by mutableStateOf(true)
     private lateinit var state: ViewerTestState
     private var modes by mutableStateOf(emptyMap<PostId, GalleryReadingMode>())
 
@@ -162,6 +164,24 @@ class ViewerChapterTransitionTest {
     }
 
     @Test
+    fun `a Viewer closing on a transition page keeps showing it`() {
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        repeat(PAGES) { turn(forward = true) }
+        assertCard("Chapter 1", "Chapter 2")
+        compose.runOnIdle { state.value = state.value.copy(session = null) }
+        assertCard("Chapter 1", "Chapter 2")
+    }
+
+    @Test
+    fun `a screen that starts listening after the Viewer opened hears about the post already shown`() {
+        reporting = false
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        compose.runOnIdle { reported.clear(); reporting = true }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(listOf(chapters[0].id to 1), reported) }
+    }
+
+    @Test
     fun `switching to the vertical reader drops the transition page (ADR 0312)`() {
         show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
         turn(forward = true)
@@ -261,7 +281,7 @@ class ViewerChapterTransitionTest {
                     host = ViewerScreenHost(
                         onAction = { actions += it; state.onAction(it) },
                         onVisibleMediaChanged = { post, number, _ -> reported += post.id to number },
-                        onVisiblePostChanged = { post, number -> reported += post.id to number },
+                        onVisiblePostChanged = { post: Post, number: Int -> reported += post.id to number; Unit }.takeIf { reporting },
                     ),
                     config = ViewerScreenConfig(galleryReadingModes = modes),
                 )

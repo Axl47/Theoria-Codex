@@ -55,6 +55,10 @@ internal class ViewerImageSession {
     val stills = mutableStateSetOf<ImageRef>()
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
+
+    fun recoverOnce(post: Post, mediaIndex: Int, failed: ImageRef, recover: (Post, ImageRef) -> Unit) {
+        if (recoveryRequests.add("${post.id.source.id}:${post.id.sourcePostId}:$mediaIndex:${failed.url}")) recover(post, failed)
+    }
 }
 
 @Composable
@@ -189,9 +193,8 @@ private class ViewerImageState {
         error: Throwable, post: Post, key: ViewerMediaKey, candidate: MediaDeliveryCandidate?, count: Int,
         session: ViewerImageSession, onRecovery: ((Post, ImageRef) -> Unit)?, events: ViewerRendererEvents,
     ) {
-        val recoveryKey = "${post.id.source.id}:${post.id.sourcePostId}:${key.mediaIndex}:${candidate?.location}"
-        if (candidate != null && onRecovery != null && isHttpNotFound(error) && session.recoveryRequests.add(recoveryKey)) {
-            onRecovery(post, candidate.ref.copy(url = candidate.location))
+        if (candidate != null && onRecovery != null && isHttpNotFound(error)) {
+            session.recoverOnce(post, key.mediaIndex, candidate.ref.copy(url = candidate.location), onRecovery)
         }
         loading = false
         if (!visible && index < count - 1) index += 1

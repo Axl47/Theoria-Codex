@@ -105,7 +105,7 @@ internal fun rememberViewerSwipe(
     )
     val swipeContextState = rememberUpdatedState(swipeContext)
     val swipe = remember { ViewerSwipeController(scope, swipeContextState) }
-    LaunchedEffect(frame.uiState.session) {
+    LaunchedEffect(rememberPresentedSession(frame.uiState.session)) {
         swipe.reset()
         screen.chapterCard = null
     }
@@ -370,7 +370,7 @@ private fun ViewerNavigationEffects(
         controls.markPassiveInteraction()
     }
     val onChapterCard = controls.showsChapterCard(frame)
-    LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex, onChapterCard) {
+    LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex, onChapterCard, onVisiblePostChanged != null) {
         if (!onChapterCard && uiState.currentPage?.pendingMediaIndex == null) {
             onVisiblePostChanged?.invoke(frame.selection.post, frame.selection.mediaIndex + 1)
         }

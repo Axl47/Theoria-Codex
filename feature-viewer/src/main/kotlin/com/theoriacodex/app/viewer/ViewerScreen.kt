@@ -116,7 +116,7 @@ fun ViewerScreen(
 }
 
 @Composable
-private fun rememberPresentedSession(current: ViewerSessionIdentity?): ViewerSessionIdentity? {
+internal fun rememberPresentedSession(current: ViewerSessionIdentity?): ViewerSessionIdentity? {
     val presented = remember { object { var last = current } }
     if (current != null) presented.last = current
     return presented.last
@@ -162,7 +162,9 @@ private fun ViewerLoadedScreen(
     LaunchedEffect(posts, navigation.currentIndex, videoPositions) { videoPositions.retainAround(posts.map { it.id }, navigation.currentIndex) }
     val viewerTransform = remember(session, uiState.currentMedia?.key, uiState.controls.slideshow) { mutableStateOf(ViewerTransformState()) }
     val selection = rememberViewerSelection(uiState, navigation.pages[navigation.currentIndex], config.pixivUgoiraClient != null, screen.imageSession)
-    WarmViewerPageThumbnails(selection.post.id, selection.overviewItems, selection.mediaIndex)
+    WarmViewerPageThumbnails(
+        selection.post.id, selection.overviewItems, selection.mediaIndex, uiState.currentMediaSettled, firstMediaWaitMs(uiState.series),
+    )
     ViewerTrailReplay(trail, selection.post, screen.trailForks)
     val levelControls = rememberViewerLevelControls(!inPictureInPicture, restoreVolume = selection.media?.let(::isVideoMediaRef) == true && !uiState.overviewVisible)
     val touchExplorationEnabled = rememberTouchExplorationEnabled()
