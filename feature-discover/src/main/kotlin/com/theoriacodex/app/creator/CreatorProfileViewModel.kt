@@ -90,9 +90,9 @@ class CreatorProfileViewModel(
         canonicalPosts = { mutableState.value.results },
         promotePost = { post, index ->
             val current = mutableState.value
-            mutableState.value = current.copy(
-                cards = current.cards.inserting(post, index, folding = !current.merged),
-            )
+            mutableState.value = current.updatingFeed { feed ->
+                feed.copy(cards = feed.cards.inserting(post, index, folding = !current.merged))
+            }
         },
         updateState = { related ->
             relatedDiagnostics.record("state updated", related)
@@ -202,8 +202,7 @@ class CreatorProfileViewModel(
     override fun retryPage() = onAction(CreatorAction.RetryPage)
 
     override fun rememberResolvedPost(post: Post) {
-        val current = mutableState.value
-        mutableState.value = current.copy(cards = current.cards.refreshedBy(listOf(post)))
+        mutableState.value = mutableState.value.updatingFeed { it.copy(cards = it.cards.refreshedBy(listOf(post))) }
     }
 
     private fun handleEffect(effect: CreatorEffect) {

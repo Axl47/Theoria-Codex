@@ -42,9 +42,7 @@ class CreatorProfileSeenPostsTest {
                 CreatorProfileScreen(
                     state = CreatorUiState(
                         creator = CreatorProfile(SourceKey.PIXIV, "Artist", profileId = "artist"),
-                        queryHash = "creator:PIXIV:artist",
-                        cards = FeedCards(posts),
-                    ),
+                    ).updatingFeed { it.copy(cards = FeedCards(posts)) },
                     newPostIds = setOf(newest, oldest),
                     onNewPostsSeen = SeenPostsReport(SeenPosts()) { seen += it },
                     related = testRelatedShelf(),
@@ -66,9 +64,7 @@ class CreatorProfileSeenPostsTest {
         val seen = CopyOnWriteArraySet<PostId>()
         val feed = CreatorUiState(
             creator = CreatorProfile(SourceKey.PIXIV, "Artist", profileId = "artist"),
-            queryHash = "creator:PIXIV:artist",
-            cards = listOf(still, moving).foldedByFile(),
-        )
+        ).updatingFeed { it.copy(cards = listOf(still, moving).foldedByFile()) }
         compose.setContent {
             MaterialTheme {
                 CreatorProfileScreen(
