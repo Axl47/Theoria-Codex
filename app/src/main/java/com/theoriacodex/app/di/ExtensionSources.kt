@@ -1,7 +1,6 @@
 package com.theoriacodex.app.di
 
 import com.theoriacodex.app.series.ChapterPictures
-import com.theoriacodex.app.series.NoSeriesShelves
 import com.theoriacodex.app.series.SourceResultsHandover
 import com.theoriacodex.app.series.observeExtensionAlerts
 import com.theoriacodex.data.repository.CheckProgress
@@ -31,7 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
@@ -46,11 +44,11 @@ class SeriesDependencies(
     val downloads: SeriesDownloads,
     val scope: CoroutineScope,
     val covers: SeriesCovers,
-    val pictures: ChapterPictures = ChapterPictures(repository),
+    val pictures: ChapterPictures,
     val log: (String) -> Unit,
-    val loadedSources: () -> List<SeriesSource> = { emptyList() },
-    val shelves: SeriesShelfRepository = NoSeriesShelves,
-    waitsForWifi: Flow<WaitsForWifi> = flowOf(WaitsForWifi()),
+    val loadedSources: () -> List<SeriesSource>,
+    val shelves: SeriesShelfRepository,
+    waitsForWifi: Flow<WaitsForWifi>,
 ) {
     private val checking = Mutex()
 

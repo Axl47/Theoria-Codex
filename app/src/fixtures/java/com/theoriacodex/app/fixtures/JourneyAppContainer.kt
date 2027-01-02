@@ -15,6 +15,9 @@ import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.BuiltInAgentStore
 import com.theoriacodex.app.customsites.CustomSitesController
 import com.theoriacodex.app.customsites.SiteCookieBridge
+import com.theoriacodex.app.source.PostResolutionFlights
+import com.theoriacodex.domain.vision.DescriptionSearch
+import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.app.di.CustomSitesControllerImpl
 import com.theoriacodex.app.di.CustomSourceRuntime
@@ -81,8 +84,10 @@ import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PictureLikeness
+import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
+import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -180,11 +185,19 @@ class JourneyAppContainer(
         writeBehind = writeBehind,
         fileMirrors = fileMirrors,
         keptShelves = KeptShelfPages.stored(storageDirectory) { !profileWriteGuard.isRetired(it) },
+        clearFirstPages = {},
     )
+    private val outages = HostOutageTracker()
     override val sources = SourceDependencies(
         accounts, auth, PixivPkceController(auth, accounts, InMemoryPixivPkceSessionStore()),
         PixivUgoiraClient(accounts, httpClient, archiveDirectory = storageDirectory.resolve("ugoira")),
         registry, accounts.availableSources,
+        networkOnline = MutableStateFlow(true),
+        pixivTokens = PixivTokenCoordinator(accounts, auth),
+        outages = outages,
+        healthCheck = SiteHealthCheck(outages),
+        warmConnections = {},
+        postResolutions = PostResolutionFlights(),
     )
     override val updates = UpdateDependencies(
         AppUpdater(appContext, feed, ApkDownloadManager(appContext),
@@ -209,13 +222,16 @@ class JourneyAppContainer(
         offlineMedia = offline,
         postDownloads = appPostDownloads(appContext, storageDirectory.resolve("download_jobs.json"), ownerScope, settings, sources,
             ready::await),
+        pictureTags = PictureTags.None,
         pictureLikeness = pictureLikeness,
+        descriptionSearch = DescriptionSearch.None,
     )
     override val workflows = WorkflowDependencies(
         com.theoriacodex.app.codex.CodexCleaningService(content),
         LikesCodexSyncService(content, content, content, canonicalizePost = offline::withoutOfflineLocations),
         CodexTransferService(content, content, data.cacheRepository, registry, canonicalizePost = offline::withoutOfflineLocations,
             keepOffline = { codexId, posts -> offline.keepOffline(codexOfflineOwner(codexId), posts) }),
+        autoBackup = null,
         profileDeletion = ProfileDeletionService(settings, content,
             storageDirectory.resolve("pending_profile_deletion.json"), profileWriteGuard,
             removeProfileStatistics = {
@@ -235,7 +251,7 @@ class JourneyAppContainer(
         openedSettings = settings.observeSettings(),
         library = content,
         scope = ownerScope,
-        outages = HostOutageTracker(),
+        outages = outages,
         cookieBridge = SiteCookieBridge(AndroidBrowserCookieStore),
         builtInAgents = object : BuiltInAgentStore {
             override fun read(): Map<String, String> = emptyMap()

@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
+import com.theoriacodex.data.repository.WaitsForWifi
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -37,6 +38,7 @@ import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -137,5 +139,6 @@ internal fun TestScope.seriesDependencies(
         deleteAfterReading = { deleteAfterReading },
         files = AtomicJsonFileStore(StandardTestDispatcher(testScheduler)),
     )
-    return SeriesDependencies(repository, sources, source, NoExtensions, NoRepos, downloads, scope = this, covers = covers, pictures = pictures, log = {})
+    return SeriesDependencies(repository, sources, source, NoExtensions, NoRepos, downloads, scope = this, covers = covers, pictures = pictures, log = {},
+        loadedSources = { emptyList() }, shelves = NoSeriesShelves, waitsForWifi = flowOf(WaitsForWifi()))
 }
