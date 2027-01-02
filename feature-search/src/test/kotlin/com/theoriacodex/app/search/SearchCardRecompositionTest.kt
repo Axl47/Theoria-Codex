@@ -39,7 +39,7 @@ class SearchCardRecompositionTest {
 
     private val shown = (0 until 4).map(::post)
     private val state = mutableStateOf(
-        SearchUiState(content = SearchContentUiState(cards = FeedCards(shown), hasExecutedSearch = true, canLoadMore = true)),
+        SearchUiState(content = SearchContentUiState(cards = FeedCards(shown), hasExecutedSearch = true, continuation = searchContinuation(more = true))),
     )
 
     private val screen = ScreenPostActions()

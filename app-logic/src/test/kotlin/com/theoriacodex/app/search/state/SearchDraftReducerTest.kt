@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search.state
 
+import com.theoriacodex.app.search.searchContinuation
 import com.theoriacodex.app.search.SearchAutocompleteResult
 import com.theoriacodex.app.search.UNIFIED_SCOPED_INPUT_BLOCKED_MESSAGE
 import com.theoriacodex.app.search.UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
@@ -177,7 +178,7 @@ class SearchDraftReducerTest {
     @Test
     fun `prepare tag search normalizes duplicates clears content and rejects invalid requests`() {
         val dirty = state().copy(
-            content = SearchContentUiState(cards = FeedCards(listOf(post(SourceKey.PIXIV))), canLoadMore = true),
+            content = SearchContentUiState(cards = FeedCards(listOf(post(SourceKey.PIXIV))), continuation = searchContinuation(more = true)),
         )
         val prepared = SearchDraftReducer.prepareTagSearch(
             dirty,
