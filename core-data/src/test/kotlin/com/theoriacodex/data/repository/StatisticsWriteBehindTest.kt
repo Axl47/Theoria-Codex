@@ -41,13 +41,13 @@ class StatisticsWriteBehindTest {
         repeat(VIEWS) { index -> repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("tag-$index", "shared")) }
         writeClock.runCurrent()
         assertEquals(0, writes.size)
-        assertEquals(VIEWS.toLong(), repository.observeLifetime(MAIN).first().watchedPostCount)
+        assertEquals(VIEWS.toLong(), repository.observeLifetime(MAIN).first().activity.watchedPostCount)
 
         writeClock.advanceTimeBy(WRITE_BEHIND_DELAY.inWholeMilliseconds + 1)
 
         assertEquals(1, writes.size)
         val written = writes.single().getValue(MAIN).lifetime
-        assertEquals(VIEWS.toLong(), written.watchedPostCount)
+        assertEquals(VIEWS.toLong(), written.activity.watchedPostCount)
         assertEquals(VIEWS.toLong(), written.watchedByTag.getValue(StatisticsTagKey(SourceKey.GELBOORU, "shared")))
     }
 
@@ -59,7 +59,7 @@ class StatisticsWriteBehindTest {
             val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = pendingWrites)
             repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf(" padded ", "plain"))
             repository.recordSearch(ALT, setOf(SourceKey.GELBOORU), setOf(SearchTerm("plain")))
-            repository.addUsage(MAIN, listOf(DailyUsageDuration(LocalDate.of(2025, 12, 31), UsageDurationDelta(totalMs = 4_000L))))
+            repository.addUsage(MAIN, listOf(DailyUsageDuration(LocalDate.of(2025, 12, 31), DailyActivity(totalForegroundMs = 4_000L))))
             val seen = repository.observeAllProfiles().first()
 
             pendingWrites.flushAll()
@@ -94,7 +94,7 @@ class StatisticsWriteBehindTest {
         val repository = CellStatisticsRepository(MemoryStateCell(emptyMap()))
         repository.recordAppOpen(MAIN)
         repository.addUsage(MAIN, listOf(DailyUsageDuration(LocalDate.of(2026, 3, 1),
-            UsageDurationDelta(totalMs = 9_000L, browsingMs = 4_000L, readingMs = 2_000L))), CodexUsageTarget("codex-a", codexName = "A"))
+            DailyActivity(totalForegroundMs = 9_000L, browsingMs = 4_000L, readingMs = 2_000L))), CodexUsageTarget("codex-a", codexName = "A"))
         repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("Plain", " padded ", "shared"), CodexPostOpen("codex-a", "post-1", "First"))
         repository.recordWatchedPost(ALT, custom, setOf("shared"))
         repeat(TAGGED_VIEWS) { index -> repository.recordWatchedPost(MAIN, SourceKey.PIXIV, setOf("tag-$index", "tag-${index / 2}")) }
@@ -134,7 +134,7 @@ class StatisticsWriteBehindTest {
         }
 
         val stored = reopened(directory).getValue(MAIN).lifetime
-        assertEquals(1L, stored.watchedPostCount)
+        assertEquals(1L, stored.activity.watchedPostCount)
         assertEquals(setOf(StatisticsTagKey(SourceKey.GELBOORU, "first")), stored.watchedByTag.keys)
     }
 
@@ -145,10 +145,10 @@ class StatisticsWriteBehindTest {
             val stoppedScope = CoroutineScope(Job().apply { cancel() })
             val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = WriteBehind(stoppedScope))
 
-            repository.mergeRestoredLegacy(LifetimeStatistics(watchedPostCount = 7L, watchedBySource = mapOf(SourceKey.GELBOORU to 7L)))
+            repository.mergeRestoredLegacy(LifetimeStatistics(activity = DailyActivity(watchedPostCount = 7L), watchedBySource = mapOf(SourceKey.GELBOORU to 7L)))
         }
 
-        assertEquals(7L, reopened(directory).getValue(MAIN).lifetime.watchedPostCount)
+        assertEquals(7L, reopened(directory).getValue(MAIN).lifetime.activity.watchedPostCount)
     }
 
     @Test
@@ -169,7 +169,7 @@ class StatisticsWriteBehindTest {
         }
 
         assertEquals(4, FileBackedReadingPositionRepository(directory).snapshot().single().mediaNumber)
-        assertEquals(1L, reopened(directory).getValue(MAIN).lifetime.watchedPostCount)
+        assertEquals(1L, reopened(directory).getValue(MAIN).lifetime.activity.watchedPostCount)
     }
 
     @Test
@@ -184,7 +184,7 @@ class StatisticsWriteBehindTest {
         writeClock.advanceUntilIdle()
 
         assertEquals(STATISTICS_WRITE_DELAY.inWholeMilliseconds, writeClock.currentTime)
-        assertEquals(1L, reopened(directory).getValue(MAIN).lifetime.watchedPostCount)
+        assertEquals(1L, reopened(directory).getValue(MAIN).lifetime.activity.watchedPostCount)
     }
 
     private suspend fun reopened(directory: java.io.File): Map<String, ProfileStatisticsSnapshot> {

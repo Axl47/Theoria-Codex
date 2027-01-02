@@ -387,7 +387,7 @@ private fun PostsSection(statistics: StatisticsSummary) {
     var view by rememberSaveable { mutableStateOf(PostSourceView.WATCHED) }
     StatsSectionTitle("Posts")
     StatTiles(
-        "Watched" to statistics.watchedPostCount,
+        "Watched" to statistics.activity.watchedPostCount,
         "Saved" to statistics.savedPostCount,
         "Saved from For You" to statistics.forYouSaveCount,
         "Links copied" to statistics.postUrlCopyCount,
@@ -403,7 +403,7 @@ private fun PostsSection(statistics: StatisticsSummary) {
 @Composable
 private fun SearchesSection(statistics: StatisticsSummary) {
     StatsSectionTitle("Searches")
-    StatTiles("Searches" to statistics.searchCount)
+    StatTiles("Searches" to statistics.activity.searchCount)
     Box(Modifier.padding(top = 8.dp)) {
         StatsCard { SourceBars(statistics.searchSources) }
     }

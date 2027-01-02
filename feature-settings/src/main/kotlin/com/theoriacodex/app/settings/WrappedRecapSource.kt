@@ -146,16 +146,8 @@ class WrappedRecapSource(
         val savedOnly = library.codices.filter { codex -> codex.codexId !in shown && savedInYear.any { it.codexId == codex.codexId } }
         val statistics = yearly.statistics
         val overall = ProfileOverallStatistics(
-            totalForegroundMs = statistics.totalForegroundMs,
-            browsingMs = statistics.browsingMs,
-            watchingMs = statistics.watchingMs,
-            codexMs = statistics.codexMs,
-            readingMs = statistics.readingMs,
-            animeMs = statistics.animeMs,
-            appOpenCount = statistics.appOpenCount,
-            watchedPostCount = statistics.watchedPostCount,
+            activity = statistics.activity,
             savedPostIds = savedInYear.mapTo(HashSet(), CodexItem::postId) + likedInYear.map(LikedPost::postId),
-            searchCount = statistics.searchCount,
         )
         val savedIds = savedInYear.mapTo(HashSet(), CodexItem::postId)
         val inputs = StatsShareRecapInputs(
@@ -187,7 +179,7 @@ class WrappedRecapSource(
     private suspend fun preview(profileId: String, year: Int, items: List<CodexItem>, likes: List<LikedPost>, zoneId: ZoneId): WrappedYearPreview {
         val inYear = items.filter { yearOf(it.savedAtEpochMs, zoneId) == year }
         val saved = (inYear.map(CodexItem::postId) + likes.filter { yearOf(it.likedAtEpochMs, zoneId) == year }.map(LikedPost::postId)).toSet()
-        val foregroundMs = statisticsRepository.observeYear(profileId, year).first()?.statistics?.totalForegroundMs ?: 0L
+        val foregroundMs = statisticsRepository.observeYear(profileId, year).first()?.statistics?.activity?.totalForegroundMs ?: 0L
         val covers = inYear.sortedByDescending(CodexItem::savedAtEpochMs).map(CodexItem::postId).distinct()
             .take(PREVIEW_CANDIDATES).mapNotNull { codexRepository.getPost(it) }
             .filter { postFormat(it) == PostFormat.STILL }.take(PREVIEW_COVERS)

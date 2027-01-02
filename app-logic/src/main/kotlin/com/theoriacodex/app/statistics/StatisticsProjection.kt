@@ -15,12 +15,11 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.sourceTagKey
 import com.theoriacodex.data.repository.rankedStatisticsPosts
 import com.theoriacodex.data.repository.DailyActivity
-import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.ScopedUsageDurationDelta
 import com.theoriacodex.data.repository.YearlyStatistics
 import com.theoriacodex.data.repository.computeCoverage
-import com.theoriacodex.data.repository.saturatingAdd
+import com.theoriacodex.data.repository.total
 import com.theoriacodex.data.repository.retainedHistory
 import com.theoriacodex.data.repository.yearHistory
 import com.theoriacodex.data.repository.withDailyUsage
@@ -61,30 +60,9 @@ data class CodexPostStatistic(
     val thumbnail: String? = null,
 )
 
-data class DailyStatistic(
-    val date: LocalDate,
-    val appOpenCount: Long = 0L,
-    val totalForegroundMs: Long = 0L,
-    val browsingMs: Long = 0L,
-    val watchingMs: Long = 0L,
-    val codexMs: Long = 0L,
-    val readingMs: Long = 0L,
-    val animeMs: Long = 0L,
-    val watchedPostCount: Long = 0L,
-    val searchCount: Long = 0L,
-)
-
 data class ProfileOverallStatistics(
-    val totalForegroundMs: Long = 0L,
-    val browsingMs: Long = 0L,
-    val watchingMs: Long = 0L,
-    val codexMs: Long = 0L,
-    val readingMs: Long = 0L,
-    val animeMs: Long = 0L,
-    val appOpenCount: Long = 0L,
-    val watchedPostCount: Long = 0L,
+    val activity: DailyActivity = DailyActivity(),
     val savedPostIds: Set<PostId> = emptySet(),
-    val searchCount: Long = 0L,
 )
 
 data class ProfileStatistics(
@@ -96,23 +74,15 @@ data class ProfileStatistics(
 
 data class StatisticsSummary(
     val profileId: String = DEFAULT_MAIN_PROFILE_ID,
-    val history: List<DailyStatistic> = emptyList(),
+    val activity: DailyActivity = DailyActivity(),
+    val history: Map<LocalDate, DailyActivity> = emptyMap(),
     val codices: List<CodexStatisticsSummary> = emptyList(),
     val profiles: List<ProfileStatistics> = emptyList(),
-    val appOpenCount: Long = 0L,
-    val totalForegroundMs: Long = 0L,
-    val browsingMs: Long = 0L,
-    val watchingMs: Long = 0L,
-    val codexMs: Long = 0L,
-    val readingMs: Long = 0L,
-    val animeMs: Long = 0L,
-    val watchedPostCount: Long = 0L,
     val watchedSources: List<SourceStatistic> = emptyList(),
     val savedPostCount: Long = 0L,
     val savedSources: List<SourceStatistic> = emptyList(),
     val forYouSaveCount: Long = 0L,
     val postUrlCopyCount: Long = 0L,
-    val searchCount: Long = 0L,
     val searchSources: List<SourceStatistic> = emptyList(),
     val topWatchedTags: List<TagStatistic> = emptyList(),
     val topSavedTags: List<TagStatistic> = emptyList(),
@@ -134,24 +104,16 @@ object StatisticsProjection {
         profileId: String = DEFAULT_MAIN_PROFILE_ID,
     ): StatisticsSummary = StatisticsSummary(
         profileId = profileId,
-        history = dailyRows(lifetime.history.retainedHistory(LocalDate.now())),
+        activity = lifetime.activity,
+        history = lifetime.history.retainedHistory(LocalDate.now()),
         codices = codexStatistics(lifetime, savedContent.codices),
-        appOpenCount = lifetime.appOpenCount,
-        totalForegroundMs = lifetime.totalForegroundMs,
-        browsingMs = lifetime.browsingMs,
-        watchingMs = lifetime.watchingMs,
-        codexMs = lifetime.codexMs,
-        readingMs = lifetime.readingMs,
-        animeMs = lifetime.animeMs,
-        watchedPostCount = lifetime.watchedPostCount,
-        watchedSources = sourceRows(lifetime.watchedBySource, lifetime.watchedPostCount),
+        watchedSources = sourceRows(lifetime.watchedBySource, lifetime.activity.watchedPostCount),
         savedPostCount = savedContent.postCount,
         savedSources = savedContent.sources,
         forYouSaveCount = lifetime.forYouSaveCount,
         postUrlCopyCount = lifetime.postUrlCopyCount,
-        searchCount = lifetime.searchCount,
-        searchSources = sourceRows(lifetime.searchesBySource, lifetime.searchCount),
-        topWatchedTags = tagRows(lifetime.watchedByTag, lifetime.watchedPostCount, TOP_TAG_LIMIT),
+        searchSources = sourceRows(lifetime.searchesBySource, lifetime.activity.searchCount),
+        topWatchedTags = tagRows(lifetime.watchedByTag, lifetime.activity.watchedPostCount, TOP_TAG_LIMIT),
         topSavedTags = savedContent.tags,
     )
 
@@ -197,15 +159,8 @@ fun StatisticsSummary.withLiveUsage(usage: ScopedUsageDurationDelta): Statistics
     if (usage.profileId != profileId) this else withLiveUsage(usage.delta)
 
 fun StatisticsSummary.withLiveUsage(usage: UsageDurationDelta): StatisticsSummary = copy(
-    history = dailyRows(history.associate { it.date to DailyActivity(it.appOpenCount, it.totalForegroundMs,
-        it.browsingMs, it.watchingMs, it.codexMs, it.readingMs, it.animeMs, it.watchedPostCount, it.searchCount) }
-        .withDailyUsage(usage.dailyUsage).retainedHistory(LocalDate.now())),
-    totalForegroundMs = totalForegroundMs.saturatingAdd(usage.totalMs),
-    browsingMs = browsingMs.saturatingAdd(usage.browsingMs),
-    watchingMs = watchingMs.saturatingAdd(usage.watchingMs),
-    codexMs = codexMs.saturatingAdd(usage.codexMs),
-    readingMs = readingMs.saturatingAdd(usage.readingMs),
-    animeMs = animeMs.saturatingAdd(usage.animeMs),
+    activity = activity + usage.activity,
+    history = history.withDailyUsage(usage.dailyUsage).retainedHistory(LocalDate.now()),
 )
 
 fun statisticsTagsForPost(post: Post): Set<String> {
@@ -230,18 +185,10 @@ fun YearlyStatistics.withLiveUsage(usage: ScopedUsageDurationDelta): YearlyStati
     if (live.isEmpty()) return this
     val merged = statistics.copy(
         history = statistics.history.withDailyUsage(live).yearHistory(year),
-        totalForegroundMs = statistics.totalForegroundMs.saturatingAdd(live.usageSum { it.totalMs }),
-        browsingMs = statistics.browsingMs.saturatingAdd(live.usageSum { it.browsingMs }),
-        watchingMs = statistics.watchingMs.saturatingAdd(live.usageSum { it.watchingMs }),
-        codexMs = statistics.codexMs.saturatingAdd(live.usageSum { it.codexMs }),
-        readingMs = statistics.readingMs.saturatingAdd(live.usageSum { it.readingMs }),
-        animeMs = statistics.animeMs.saturatingAdd(live.usageSum { it.animeMs }),
+        activity = statistics.activity + live.total(),
     )
     return copy(statistics = merged, coverage = computeCoverage(merged))
 }
-
-private fun List<DailyUsageDuration>.usageSum(counter: (UsageDurationDelta) -> Long): Long =
-    fold(0L) { sum, slice -> sum.saturatingAdd(counter(slice.usage)) }
 
 private const val TOP_TAG_LIMIT = 5
 
@@ -298,9 +245,3 @@ fun statisticsCodexId(context: ViewerLaunchContext?): String? =
         ?.queryHash?.takeIf { it.startsWith("codex:") }?.removePrefix("codex:")?.takeIf(String::isNotBlank)
 
 fun statisticsPostKey(id: PostId): String = "${id.source.id}:${id.sourcePostId}"
-
-private fun dailyRows(history: Map<LocalDate, DailyActivity>): List<DailyStatistic> =
-    history.map { (date, day) -> DailyStatistic(
-        date, day.appOpenCount, day.totalForegroundMs, day.browsingMs, day.watchingMs,
-        day.codexMs, day.readingMs, day.animeMs, day.watchedPostCount, day.searchCount,
-    ) }

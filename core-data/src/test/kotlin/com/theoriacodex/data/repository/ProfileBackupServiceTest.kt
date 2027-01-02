@@ -307,8 +307,8 @@ class ProfileBackupServiceTest {
             FileBackedReadingPositionRepository(temporary.newFolder()), directory.resolve("target.json"), target)
         restoring.restore(exported)
         val first = target.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
-        assertEquals(2L, first.appOpenCount)
-        assertEquals(1L, first.watchedPostCount)
+        assertEquals(2L, first.activity.appOpenCount)
+        assertEquals(1L, first.activity.watchedPostCount)
         assertEquals(1L, first.watchedByTag[StatisticsTagKey(SourceKey.PIXIV, "cat")])
         restoring.restore(exported)
         assertEquals(first, target.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first())
@@ -586,7 +586,7 @@ class ProfileBackupServiceTest {
             createdAtEpochMs = 1L,
             settings = AppSettings(oldSearchBar = true),
             library = BackupLibrary(emptyList(), emptyList(), listOf(post), emptyList()),
-            statistics = LifetimeStatistics(watchedPostCount = 2L),
+            statistics = LifetimeStatistics(activity = DailyActivity(watchedPostCount = 2L)),
             customSources = listOf(site),
         )
 
@@ -594,7 +594,7 @@ class ProfileBackupServiceTest {
         val restored = codec.decode(bytes)
         assertEquals(post, restored.library.posts.single())
         assertEquals(true, restored.settings.oldSearchBar)
-        assertEquals(2L, restored.statistics?.watchedPostCount)
+        assertEquals(2L, restored.statistics?.activity?.watchedPostCount)
         assertEquals(listOf(site), restored.customSources)
     }
 

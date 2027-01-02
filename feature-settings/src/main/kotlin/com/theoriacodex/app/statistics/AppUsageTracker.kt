@@ -8,6 +8,7 @@ import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.ScopedUsageDurationDelta
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.UsageDurationDelta
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -199,7 +200,7 @@ class AppUsageTracker constructor(
 
     private fun datedUsage(elapsedMs: Long, category: StatisticsUsageCategory?): UsageDurationDelta {
         val usage = usageDelta(elapsedMs, category)
-        return usage.copy(dailyUsage = splitDailyUsage(intervalWallStart, clock.zone, usage))
+        return UsageDurationDelta(usage, splitDailyUsage(intervalWallStart, clock.zone, usage))
     }
 
     private suspend fun flushInterval(
@@ -221,10 +222,10 @@ class AppUsageTracker constructor(
 internal fun usageDelta(
     elapsedMs: Long,
     category: StatisticsUsageCategory?,
-): UsageDurationDelta {
+): DailyActivity {
     val normalized = elapsedMs.coerceAtLeast(0L)
-    return UsageDurationDelta(
-        totalMs = normalized,
+    return DailyActivity(
+        totalForegroundMs = normalized,
         browsingMs = normalized.takeIf { category == StatisticsUsageCategory.BROWSING } ?: 0L,
         watchingMs = normalized.takeIf { category == StatisticsUsageCategory.WATCHING } ?: 0L,
         codexMs = normalized.takeIf { category == StatisticsUsageCategory.CODEX } ?: 0L,

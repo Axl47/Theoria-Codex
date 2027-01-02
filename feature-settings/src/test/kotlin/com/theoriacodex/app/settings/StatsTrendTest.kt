@@ -1,6 +1,6 @@
 package com.theoriacodex.app.settings
 
-import com.theoriacodex.app.statistics.DailyStatistic
+import com.theoriacodex.data.repository.DailyActivity
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -11,7 +11,7 @@ class StatsTrendTest {
     @Test
     fun `week fills inactive days and ends today`() {
         val bars = statsTrendBars(
-            listOf(DailyStatistic(today.minusDays(2), totalForegroundMs = 5L, watchedPostCount = 2L)),
+            mapOf(today.minusDays(2) to DailyActivity(totalForegroundMs = 5L, watchedPostCount = 2L)),
             today,
             StatsTrendRange.WEEK,
         )
@@ -23,11 +23,11 @@ class StatsTrendTest {
     @Test
     fun `year sums days by month and ignores older history`() {
         val bars = statsTrendBars(
-            listOf(
-                DailyStatistic(LocalDate.of(2026, 3, 1), totalForegroundMs = 1L),
-                DailyStatistic(LocalDate.of(2026, 3, 2), totalForegroundMs = 2L),
-                DailyStatistic(LocalDate.of(2026, 2, 28), totalForegroundMs = 4L),
-                DailyStatistic(LocalDate.of(2025, 3, 31), totalForegroundMs = 100L),
+            mapOf(
+                LocalDate.of(2026, 3, 1) to DailyActivity(totalForegroundMs = 1L),
+                LocalDate.of(2026, 3, 2) to DailyActivity(totalForegroundMs = 2L),
+                LocalDate.of(2026, 2, 28) to DailyActivity(totalForegroundMs = 4L),
+                LocalDate.of(2025, 3, 31) to DailyActivity(totalForegroundMs = 100L),
             ),
             today,
             StatsTrendRange.YEAR,

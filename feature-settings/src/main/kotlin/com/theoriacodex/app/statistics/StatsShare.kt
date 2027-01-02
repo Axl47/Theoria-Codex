@@ -4,7 +4,8 @@ import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.data.repository.checkDocumentDepth
 import com.theoriacodex.data.repository.rankedStatisticsPosts
-import com.theoriacodex.data.repository.saturatingAdd
+import com.theoriacodex.data.repository.DailyActivity
+import com.theoriacodex.data.repository.total
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.serialization.SerialName
@@ -72,7 +73,9 @@ internal data class StatsShareSelection(
     val excludedPostKeys: Set<String> = emptySet(),
 )
 
-fun StatisticsSummary.shareOverall() = StatsShareOverall(
+fun StatisticsSummary.shareOverall() = activity.shareOverall(savedPostCount)
+
+private fun DailyActivity.shareOverall(postsSaved: Long) = StatsShareOverall(
     timeInAppMs = totalForegroundMs,
     browsingMs = browsingMs,
     watchingMs = watchingMs,
@@ -81,7 +84,7 @@ fun StatisticsSummary.shareOverall() = StatsShareOverall(
     animeMs = animeMs,
     appOpens = appOpenCount,
     postsWatched = watchedPostCount,
-    postsSaved = savedPostCount,
+    postsSaved = postsSaved,
     searches = searchCount,
 )
 
@@ -90,19 +93,8 @@ fun profileCodexShareKey(profileId: String, codexId: String): String = "$profile
 fun shareOverallForProfiles(profiles: List<ProfileStatistics>, includedProfileIds: Set<String>): StatsShareOverall? {
     val selected = profiles.filter { it.profileId in includedProfileIds }
     if (selected.isEmpty()) return null
-    fun sum(value: (ProfileOverallStatistics) -> Long) = selected.fold(0L) { total, profile -> total.saturatingAdd(value(profile.overall)) }
-    return StatsShareOverall(
-        timeInAppMs = sum { it.totalForegroundMs },
-        browsingMs = sum { it.browsingMs },
-        watchingMs = sum { it.watchingMs },
-        codexMs = sum { it.codexMs },
-        readingMs = sum { it.readingMs },
-        animeMs = sum { it.animeMs },
-        appOpens = sum { it.appOpenCount },
-        postsWatched = sum { it.watchedPostCount },
-        postsSaved = selected.flatMapTo(HashSet()) { it.overall.savedPostIds }.size.toLong(),
-        searches = sum { it.searchCount },
-    )
+    return selected.map { it.overall.activity }.total()
+        .shareOverall(postsSaved = selected.flatMapTo(HashSet()) { it.overall.savedPostIds }.size.toLong())
 }
 
 internal val CodexStatisticsSummary.hasShareableActivity: Boolean

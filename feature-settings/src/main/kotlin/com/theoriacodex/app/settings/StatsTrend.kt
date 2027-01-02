@@ -1,6 +1,6 @@
 package com.theoriacodex.app.settings
 
-import com.theoriacodex.app.statistics.DailyStatistic
+import com.theoriacodex.data.repository.DailyActivity
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -15,27 +15,26 @@ internal enum class StatsTrendRange(val label: String) {
 internal data class StatsTrendBar(val label: String, val foregroundMs: Long, val watchedPosts: Long)
 
 internal fun statsTrendBars(
-    history: List<DailyStatistic>,
+    history: Map<LocalDate, DailyActivity>,
     today: LocalDate,
     range: StatsTrendRange,
 ): List<StatsTrendBar> {
     if (range == StatsTrendRange.YEAR) {
-        val byMonth = history.groupBy { YearMonth.from(it.date) }
+        val byMonth = history.entries.groupBy({ (date) -> YearMonth.from(date) }, { (_, day) -> day })
         return (11L downTo 0L).map { back ->
             val month = YearMonth.from(today).minusMonths(back)
             bar(month.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()), byMonth[month].orEmpty())
         }
     }
     val days = if (range == StatsTrendRange.WEEK) 7L else 30L
-    val byDate = history.associateBy(DailyStatistic::date)
     return (days - 1 downTo 0L).map { back ->
         val date = today.minusDays(back)
-        bar("${date.monthValue}/${date.dayOfMonth}", listOfNotNull(byDate[date]))
+        bar("${date.monthValue}/${date.dayOfMonth}", listOfNotNull(history[date]))
     }
 }
 
-private fun bar(label: String, days: List<DailyStatistic>) =
-    StatsTrendBar(label, days.sumOf(DailyStatistic::totalForegroundMs), days.sumOf(DailyStatistic::watchedPostCount))
+private fun bar(label: String, days: List<DailyActivity>) =
+    StatsTrendBar(label, days.sumOf(DailyActivity::totalForegroundMs), days.sumOf(DailyActivity::watchedPostCount))
 
 fun formatStatsDuration(durationMs: Long): String {
     val totalSeconds = durationMs.coerceAtLeast(0L) / 1_000L

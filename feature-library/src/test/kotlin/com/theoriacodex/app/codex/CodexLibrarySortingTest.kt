@@ -3,6 +3,7 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.data.repository.CodexStatistics
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.StatisticsRepository
@@ -68,7 +69,7 @@ class CodexLibrarySortingTest {
             codexStatistics = mapOf("watched" to CodexStatistics(browsingMs = 9L, watchingMs = 40L)),
             codexEntryCounts = mapOf("watched" to 2L, "opened" to 3L),
         )
-        repository.statistics.update { it.copy(appOpenCount = 1L) }
+        repository.statistics.update { it.copy(activity = DailyActivity(appOpenCount = 1L)) }
         collecting.cancel()
         assertEquals(
             listOf(

@@ -126,7 +126,7 @@ internal class BenchmarkAppJourney private constructor(
             fixture.data.queryRepository.upsertAppliedQuery(modeKey(query.mode), query)
             fixture.data.queryRepository.upsertAppliedQuery(LAST_ACTIVE_QUERY_KEY, query)
             val statistics = fixture.data.statisticsRepository.observeAllProfiles()
-                .map { it[profile.profileId]?.lifetime?.watchedPostCount ?: 0L }
+                .map { it[profile.profileId]?.lifetime?.activity?.watchedPostCount ?: 0L }
             val alreadyWatched = statistics.first()
             val statisticsWrites = statisticsWriteTrace(storage).apply { startWatching() }
             BenchmarkAppJourney(fixture, container, posts, transport, storage, statistics.map { it - alreadyWatched }, statisticsWrites)

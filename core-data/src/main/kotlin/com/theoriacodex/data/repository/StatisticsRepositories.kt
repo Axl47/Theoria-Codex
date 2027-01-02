@@ -90,23 +90,20 @@ internal data class StatisticsStoreRecord(
     @SerialName("postUrlCopyCount") val postUrlCopyCount: Long = 0L,
     @SerialName("codexEntryCounts") val codexEntryCounts: Map<String, Long> = emptyMap(),
 ) {
+    private val activity: DailyActivity
+        get() = DailyActivity(
+            appOpenCount, totalForegroundMs, browsingMs, watchingMs, codexMs, readingMs, animeMs, watchedPostCount, searchCount,
+        )
+
     fun toDomain(): LifetimeStatistics {
         return StatisticsPolicies.normalize(
             LifetimeStatistics(
                 history = history.mapKeys { (day, _) -> parseHistoryDay(day) },
                 codexStatistics = codexStatistics,
-                appOpenCount = appOpenCount,
-                totalForegroundMs = totalForegroundMs,
-                browsingMs = browsingMs,
-                watchingMs = watchingMs,
-                codexMs = codexMs,
-                readingMs = readingMs,
-                animeMs = animeMs,
-                watchedPostCount = watchedPostCount,
+                activity = activity,
                 watchedBySource = watchedBySource.decodeSourceCounts(),
                 watchedByTag = watchedByTag.decodeTagCounts(),
                 watchedTagFloors = watchedTagFloors.orEmpty().decodeSourceCounts(),
-                searchCount = searchCount,
                 searchesBySource = searchesBySource.decodeSourceCounts(),
                 searchesByTag = decodeSearchedTagCounts(searchesByTag, searchesByTypedTag),
                 searchesByTagSeeded = searchesByTagSeeded,
@@ -121,20 +118,7 @@ internal data class StatisticsStoreRecord(
 
     fun validate() {
         require(
-            listOf(
-                appOpenCount,
-                totalForegroundMs,
-                browsingMs,
-                watchingMs,
-                codexMs,
-                readingMs,
-                animeMs,
-                watchedPostCount,
-                searchCount,
-                forYouSearchCount,
-                forYouSaveCount,
-                postUrlCopyCount,
-            ).all { value -> value >= 0L }
+            activity.isNonNegative() && forYouSearchCount >= 0L && forYouSaveCount >= 0L && postUrlCopyCount >= 0L
         ) { "Statistics totals must be non-negative" }
         require(watchedBySource.values.all { value -> value >= 0L } && watchedTagFloors.orEmpty().values.all { value -> value >= 0L }) {
             "Watched source counts must be non-negative"
@@ -170,18 +154,18 @@ internal data class StatisticsStoreRecord(
                 history = normalized.history.toSortedMap().entries.associate { it.key.toString() to it.value },
                 codexStatistics = normalized.codexStatistics.toSortedMap()
                     .mapValues { (_, codex) -> codex.copy(posts = codex.posts.toSortedMap()) },
-                appOpenCount = normalized.appOpenCount,
-                totalForegroundMs = normalized.totalForegroundMs,
-                browsingMs = normalized.browsingMs,
-                watchingMs = normalized.watchingMs,
-                codexMs = normalized.codexMs,
-                readingMs = normalized.readingMs,
-                animeMs = normalized.animeMs,
-                watchedPostCount = normalized.watchedPostCount,
+                appOpenCount = normalized.activity.appOpenCount,
+                totalForegroundMs = normalized.activity.totalForegroundMs,
+                browsingMs = normalized.activity.browsingMs,
+                watchingMs = normalized.activity.watchingMs,
+                codexMs = normalized.activity.codexMs,
+                readingMs = normalized.activity.readingMs,
+                animeMs = normalized.activity.animeMs,
+                watchedPostCount = normalized.activity.watchedPostCount,
                 watchedBySource = normalized.watchedBySource.encodeSourceCounts(),
                 watchedByTag = normalized.watchedByTag.encodeTagCounts(),
                 watchedTagFloors = normalized.watchedTagFloors.encodeSourceCounts().takeIf(Map<String, Long>::isNotEmpty),
-                searchCount = normalized.searchCount,
+                searchCount = normalized.activity.searchCount,
                 searchesBySource = normalized.searchesBySource.encodeSourceCounts(),
                 searchesByTag = normalized.searchesByTag.filterKeys { it.term.isPortableGeneralTag }
                     .mapKeys { (key, _) -> StatisticsTagKey(key.source, key.term.value) }.encodeTagCounts(),
@@ -207,19 +191,7 @@ internal object StatisticsPolicies {
     fun sum(current: LifetimeStatistics, other: LifetimeStatistics) = combine(current, other, Long::saturatingAdd)
 
     private fun combine(current: LifetimeStatistics, other: LifetimeStatistics, op: (Long, Long) -> Long) = current.copy(
-        history = current.history.mergeWith(other.history) { a, b ->
-            DailyActivity(
-                appOpenCount = op(a.appOpenCount, b.appOpenCount),
-                totalForegroundMs = op(a.totalForegroundMs, b.totalForegroundMs),
-                browsingMs = op(a.browsingMs, b.browsingMs),
-                watchingMs = op(a.watchingMs, b.watchingMs),
-                codexMs = op(a.codexMs, b.codexMs),
-                readingMs = op(a.readingMs, b.readingMs),
-                animeMs = op(a.animeMs, b.animeMs),
-                watchedPostCount = op(a.watchedPostCount, b.watchedPostCount),
-                searchCount = op(a.searchCount, b.searchCount),
-            )
-        },
+        history = current.history.mergeWith(other.history) { a, b -> a.combine(b, op) },
         codexStatistics = current.codexStatistics.mergeWith(other.codexStatistics) { a, b ->
             CodexStatistics(
                 browsingMs = op(a.browsingMs, b.browsingMs),
@@ -235,18 +207,10 @@ internal object StatisticsPolicies {
                 name = a.name ?: b.name,
             )
         },
-        appOpenCount = op(current.appOpenCount, other.appOpenCount),
-        totalForegroundMs = op(current.totalForegroundMs, other.totalForegroundMs),
-        browsingMs = op(current.browsingMs, other.browsingMs),
-        watchingMs = op(current.watchingMs, other.watchingMs),
-        codexMs = op(current.codexMs, other.codexMs),
-        readingMs = op(current.readingMs, other.readingMs),
-        animeMs = op(current.animeMs, other.animeMs),
-        watchedPostCount = op(current.watchedPostCount, other.watchedPostCount),
+        activity = current.activity.combine(other.activity, op),
         watchedBySource = current.watchedBySource.mergeWith(other.watchedBySource, op),
         watchedByTag = current.watchedByTag.mergeWatchedTags(other.watchedByTag, op),
         watchedTagFloors = current.watchedTagFloors.mergeWith(other.watchedTagFloors, ::maxOf),
-        searchCount = op(current.searchCount, other.searchCount),
         searchesBySource = current.searchesBySource.mergeWith(other.searchesBySource, op),
         searchesByTag = current.searchesByTag.mergeWith(other.searchesByTag, op),
         searchedOn = current.searchedOn.mergeWith(other.searchedOn, ::maxOf),
@@ -274,17 +238,9 @@ internal object StatisticsPolicies {
                 val normalizedId = codexId.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
                 normalizedId to codex.normalizeNonNegative()
             }.toMap(),
-            appOpenCount = statistics.appOpenCount.coerceAtLeast(0L),
-            totalForegroundMs = statistics.totalForegroundMs.coerceAtLeast(0L),
-            browsingMs = statistics.browsingMs.coerceAtLeast(0L),
-            watchingMs = statistics.watchingMs.coerceAtLeast(0L),
-            codexMs = statistics.codexMs.coerceAtLeast(0L),
-            readingMs = statistics.readingMs.coerceAtLeast(0L),
-            animeMs = statistics.animeMs.coerceAtLeast(0L),
-            watchedPostCount = statistics.watchedPostCount.coerceAtLeast(0L),
+            activity = statistics.activity.normalizeNonNegative(),
             watchedBySource = statistics.watchedBySource.normalizeCounts(),
             watchedByTag = statistics.watchedByTag.normalizeTagCounts(),
-            searchCount = statistics.searchCount.coerceAtLeast(0L),
             searchesBySource = statistics.searchesBySource.normalizeCounts(),
             searchesByTag = searches,
             searchedOn = statistics.searchedOn.normalizeSearchedOn(searches.keys),
@@ -332,24 +288,13 @@ internal object StatisticsPolicies {
     }
 
     fun recordAppOpen(current: LifetimeStatistics, date: LocalDate): LifetimeStatistics {
-        return current.copy(
-            appOpenCount = current.appOpenCount.saturatingAdd(1L),
-            history = current.history.updateDay(date) { it.copy(appOpenCount = it.appOpenCount.saturatingAdd(1L)) },
-        )
+        return current.counting(DailyActivity(appOpenCount = 1L), date)
     }
 
     fun addUsage(current: LifetimeStatistics, slices: List<DailyUsageDuration>, target: CodexUsageTarget?): LifetimeStatistics {
-        fun total(part: (UsageDurationDelta) -> Long) = slices.fold(0L) { sum, slice -> sum.saturatingAdd(part(slice.usage)) }
-        val usage = current.copy(
-            history = current.history.withDailyUsage(slices),
-            totalForegroundMs = current.totalForegroundMs.saturatingAdd(total { it.totalMs }),
-            browsingMs = current.browsingMs.saturatingAdd(total { it.browsingMs }),
-            watchingMs = current.watchingMs.saturatingAdd(total { it.watchingMs }),
-            codexMs = current.codexMs.saturatingAdd(total { it.codexMs }),
-            readingMs = current.readingMs.saturatingAdd(total { it.readingMs }),
-            animeMs = current.animeMs.saturatingAdd(total { it.animeMs }),
-        )
-        return target?.let { addCodexUsage(usage, it, total { slice -> slice.totalMs }) } ?: usage
+        val added = slices.total()
+        val usage = current.copy(history = current.history.withDailyUsage(slices), activity = current.activity + added)
+        return target?.let { addCodexUsage(usage, it, added.totalForegroundMs) } ?: usage
     }
 
     fun recordWatched(
@@ -359,11 +304,9 @@ internal object StatisticsPolicies {
         date: LocalDate,
         tagLimit: Int = WATCHED_TAGS_PER_SOURCE,
     ): LifetimeStatistics {
-        return current.copy(
-            history = current.history.updateDay(date) { it.copy(watchedPostCount = it.watchedPostCount.saturatingAdd(1L)) },
-            watchedPostCount = current.watchedPostCount.saturatingAdd(1L),
-            watchedBySource = current.watchedBySource.increment(source),
-        ).recordWatchedTags(source, tags, tagLimit)
+        return current.counting(DailyActivity(watchedPostCount = 1L), date)
+            .copy(watchedBySource = current.watchedBySource.increment(source))
+            .recordWatchedTags(source, tags, tagLimit)
     }
 
     fun recordSearch(
@@ -380,9 +323,7 @@ internal object StatisticsPolicies {
             tagCounts[key] = (tagCounts[key] ?: 0L).saturatingAdd(1L)
             searchedOn[key] = maxOf(date, searchedOn[key] ?: date)
         }
-        return current.copy(
-            history = current.history.updateDay(date) { it.copy(searchCount = it.searchCount.saturatingAdd(1L)) },
-            searchCount = current.searchCount.saturatingAdd(1L),
+        return current.counting(DailyActivity(searchCount = 1L), date).copy(
             searchesBySource = sourceCounts,
             searchesByTag = tagCounts,
             searchedOn = searchedOn,
@@ -406,6 +347,9 @@ internal object StatisticsPolicies {
             codexStatistics = named?.let { current.codexStatistics + (normalized to it) } ?: current.codexStatistics,
         )
     }
+
+    private fun LifetimeStatistics.counting(added: DailyActivity, date: LocalDate): LifetimeStatistics =
+        copy(history = history.updateDay(date) { it + added }, activity = activity + added)
 
     private fun CodexStatistics.named(codexName: String?): CodexStatistics =
         codexName?.trim()?.takeIf(String::isNotBlank)?.let { copy(name = it.take(MAX_CODEX_NAME_LENGTH)) } ?: this
@@ -569,18 +513,6 @@ fun Long.saturatingAdd(delta: Long): Long {
     val normalizedDelta = delta.coerceAtLeast(0L)
     return if (this > Long.MAX_VALUE - normalizedDelta) Long.MAX_VALUE else this + normalizedDelta
 }
-
-private fun DailyActivity.normalizeNonNegative(): DailyActivity = DailyActivity(
-    appOpenCount = appOpenCount.coerceAtLeast(0L),
-    totalForegroundMs = totalForegroundMs.coerceAtLeast(0L),
-    browsingMs = browsingMs.coerceAtLeast(0L),
-    watchingMs = watchingMs.coerceAtLeast(0L),
-    codexMs = codexMs.coerceAtLeast(0L),
-    readingMs = readingMs.coerceAtLeast(0L),
-    animeMs = animeMs.coerceAtLeast(0L),
-    watchedPostCount = watchedPostCount.coerceAtLeast(0L),
-    searchCount = searchCount.coerceAtLeast(0L),
-)
 
 private fun CodexStatistics.normalizeNonNegative(): CodexStatistics = copy(
     browsingMs = browsingMs.coerceAtLeast(0L),

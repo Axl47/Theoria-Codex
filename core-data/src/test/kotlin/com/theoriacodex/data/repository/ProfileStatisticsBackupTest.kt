@@ -33,7 +33,7 @@ class ProfileStatisticsBackupTest {
         val main = tree.getValue("profileStatistics").jsonObject.getValue(MAIN).jsonObject
         assertEquals(setOf("years", "lifetimeWatchedByTag", "lifetimeWatchedTagFloors"), main.keys)
         assertEquals(backup.profileStatistics, codec.decode(codec.encode(backup)).profileStatistics)
-        assertEquals(2L, codec.decode(codec.encode(backup)).profileStatistics!!.getValue(MAIN).lifetime.appOpenCount)
+        assertEquals(2L, codec.decode(codec.encode(backup)).profileStatistics!!.getValue(MAIN).lifetime.activity.appOpenCount)
     }
 
     @Test fun `version 6 statistics are refused in older versions, beside legacy statistics, or for unknown profiles (ADR 0024)`() {
@@ -69,10 +69,10 @@ class ProfileStatisticsBackupTest {
         val first = target.observeAllProfiles().first()
         service.restore(bytes)
 
-        assertEquals(4L, target.observeLifetime(MAIN).first().appOpenCount)
+        assertEquals(4L, target.observeLifetime(MAIN).first().activity.appOpenCount)
         assertEquals(listOf(2027, 2026), target.observeAvailableYears(MAIN).first())
         assertEquals(3L, target.observeLifetime(MAIN).first().watchedByTag[StatisticsTagKey(SourceKey.PIXIV, "cat")])
-        assertEquals(2L, target.observeLifetime(ALT).first().appOpenCount)
+        assertEquals(2L, target.observeLifetime(ALT).first().activity.appOpenCount)
         assertFalse(guard.isRetired(ALT))
         assertEquals(first, target.observeAllProfiles().first())
     }
@@ -80,7 +80,7 @@ class ProfileStatisticsBackupTest {
     @Test fun `a legacy backup restores into the legacy year with each codex under its profile (ADR 0030)`() = runTest {
         val target = InMemoryStatisticsRepository()
         val legacy = LifetimeStatistics(
-            appOpenCount = 5L,
+            activity = DailyActivity(appOpenCount = 5L),
             codexStatistics = mapOf("system_likes_codex_$ALT" to CodexStatistics(browsingMs = 7L), "system:saved" to CodexStatistics(browsingMs = 1L)),
         )
 
@@ -89,10 +89,10 @@ class ProfileStatisticsBackupTest {
 
         val profiles = target.observeAllProfiles().first()
         val year = { profile: String -> profiles.getValue(profile).years.getValue(LEGACY_STATISTICS_YEAR).statistics }
-        assertEquals(5L, year(MAIN).appOpenCount)
+        assertEquals(5L, year(MAIN).activity.appOpenCount)
         assertEquals(setOf("system:saved"), year(MAIN).codexStatistics.keys)
         assertEquals(7L, year(ALT).codexStatistics.getValue("system_likes_codex_$ALT").browsingMs)
-        assertEquals(5L, target.observeLifetime(MAIN).first().appOpenCount)
+        assertEquals(5L, target.observeLifetime(MAIN).first().activity.appOpenCount)
     }
 
     @Test fun `a legacy backup without Main does not merge global counters into destination Main`() = runTest {
@@ -109,16 +109,15 @@ class ProfileStatisticsBackupTest {
             ),
             library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
             statistics = LifetimeStatistics(
-                appOpenCount = 9L,
-                watchedPostCount = 20L,
+                activity = DailyActivity(appOpenCount = 9L, watchedPostCount = 20L),
                 codexStatistics = mapOf(ProfileLibraryIds.codex("work_alt", "1") to CodexStatistics(browsingMs = 77L)),
             ),
         )
 
         service.restore(codec.encode(altOnlyBackup))
 
-        assertEquals(0L, target.observeLifetime(MAIN).first().appOpenCount)
-        assertEquals(0L, target.observeLifetime(MAIN).first().watchedPostCount)
+        assertEquals(0L, target.observeLifetime(MAIN).first().activity.appOpenCount)
+        assertEquals(0L, target.observeLifetime(MAIN).first().activity.watchedPostCount)
         assertEquals(
             77L,
             target.observeYear("work_alt", LEGACY_STATISTICS_YEAR).first()
@@ -174,8 +173,7 @@ class ProfileStatisticsBackupTest {
             ),
             library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
             statistics = LifetimeStatistics(
-                appOpenCount = 12L,
-                totalForegroundMs = 5_000L,
+                activity = DailyActivity(appOpenCount = 12L, totalForegroundMs = 5_000L),
                 codexStatistics = mapOf(
                     ProfileLibraryIds.LIKES_PREFIX to CodexStatistics(browsingMs = 7L),
                     "legacy-orphan" to CodexStatistics(browsingMs = 3L),
@@ -187,8 +185,8 @@ class ProfileStatisticsBackupTest {
         direct.mergeRestoredLegacy(requireNotNull(backup.statistics), linkedSetOf(importedMain))
         val directSnapshot = direct.observeAllProfiles().first().getValue(importedMain)
 
-        assertEquals(12L, directSnapshot.lifetime.appOpenCount)
-        assertEquals(5_000L, directSnapshot.lifetime.totalForegroundMs)
+        assertEquals(12L, directSnapshot.lifetime.activity.appOpenCount)
+        assertEquals(5_000L, directSnapshot.lifetime.activity.totalForegroundMs)
         assertEquals(7L, directSnapshot.lifetime.codexStatistics.getValue(ProfileLibraryIds.likes(importedMain)).browsingMs)
         assertEquals(
             mapOf(importedMain to directSnapshot),
@@ -199,14 +197,14 @@ class ProfileStatisticsBackupTest {
     @Test fun `v5 legacy backup with profile-main listed second still attributes app-wide counters to profile-main`() = runTest {
         val target = InMemoryStatisticsRepository()
         target.mergeRestoredLegacy(
-            LifetimeStatistics(appOpenCount = 9L, totalForegroundMs = 4_000L),
+            LifetimeStatistics(activity = DailyActivity(appOpenCount = 9L, totalForegroundMs = 4_000L)),
             linkedSetOf(ALT, MAIN),
         )
         val restored = target.observeAllProfiles().first()
 
-        assertEquals(0L, restored[ALT]?.lifetime?.appOpenCount ?: 0L)
-        assertEquals(9L, restored.getValue(MAIN).lifetime.appOpenCount)
-        assertEquals(4_000L, restored.getValue(MAIN).lifetime.totalForegroundMs)
+        assertEquals(0L, restored[ALT]?.lifetime?.activity?.appOpenCount ?: 0L)
+        assertEquals(9L, restored.getValue(MAIN).lifetime.activity.appOpenCount)
+        assertEquals(4_000L, restored.getValue(MAIN).lifetime.activity.totalForegroundMs)
     }
     private fun agedYear(profile: String, year: Int) = LifetimeStatistics(
         history = (0L until 365L).associate { day ->
@@ -217,11 +215,9 @@ class ProfileStatisticsBackupTest {
                 "PIXIV:$codex$post" to CodexPostStatistics("Post $post in codex $codex", 30L, 400_000L, 500_000L)
             }, "Codex $codex")
         },
-        appOpenCount = 730L,
-        watchedPostCount = 43_800L,
+        activity = DailyActivity(appOpenCount = 730L, watchedPostCount = 43_800L, searchCount = 2_190L),
         watchedBySource = SOURCES.associateWith { 10_950L },
         watchedByTag = tags(YEARLY_WATCHED_TAGS_PER_SOURCE, "y$year"),
-        searchCount = 2_190L,
         searchesBySource = SOURCES.associateWith { 547L },
         searchesByTag = SOURCES.flatMap { source -> (0 until 100).map { SearchedTagKey(source, SearchTerm("search_term_$it")) to 5L } }.toMap(),
         forYouSaveCount = 300L,
@@ -235,7 +231,7 @@ class ProfileStatisticsBackupTest {
 
     private fun activity(profile: String, appOpens: Long, year: Int) = LifetimeStatistics(
         history = mapOf(LocalDate.of(year, 5, 1) to DailyActivity(appOpenCount = appOpens)),
-        appOpenCount = appOpens,
+        activity = DailyActivity(appOpenCount = appOpens),
         codexStatistics = mapOf(ProfileLibraryIds.likes(profile) to CodexStatistics(browsingMs = appOpens, name = "Likes")),
         watchedByTag = mapOf(StatisticsTagKey(SourceKey.PIXIV, "cat") to appOpens),
     )

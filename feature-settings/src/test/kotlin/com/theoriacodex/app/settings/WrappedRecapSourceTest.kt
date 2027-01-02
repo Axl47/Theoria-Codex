@@ -3,6 +3,7 @@ package com.theoriacodex.app.settings
 import com.theoriacodex.app.statistics.AppUsageTracker
 import com.theoriacodex.app.statistics.WrappedSlide
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.InMemoryLikesRepository
@@ -12,7 +13,6 @@ import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
-import com.theoriacodex.data.repository.UsageDurationDelta
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
@@ -58,9 +58,9 @@ class WrappedRecapSourceTest {
         val main2025 = source.loadRecapSnapshot(MAIN, isPrimaryProfile = true, year = 2025, zoneId = ZoneOffset.UTC)
         val alt2026 = source.loadRecapSnapshot(ALT, isPrimaryProfile = false, year = 2026, zoneId = ZoneOffset.UTC)
 
-        assertEquals(65_000L, main2026.time()?.totalForegroundMs)
-        assertEquals(7_000L, main2025.time()?.totalForegroundMs)
-        assertEquals(1_000L, alt2026.time()?.totalForegroundMs)
+        assertEquals(65_000L, main2026.time()?.activity?.totalForegroundMs)
+        assertEquals(7_000L, main2025.time()?.activity?.totalForegroundMs)
+        assertEquals(1_000L, alt2026.time()?.activity?.totalForegroundMs)
         assertEquals(1, main2026.slides.filterIsInstance<WrappedSlide.Summary>().single().savedPostCount)
         tracker.close()
     }
@@ -75,7 +75,7 @@ class WrappedRecapSourceTest {
         val main = bundle.profiles.single { it.profileId == MAIN.profileId }
         val alt = bundle.profiles.single { it.profileId == ALT.profileId }
         assertEquals(setOf(thisYear.id), main.overall.savedPostIds)
-        assertEquals(65_000L, main.overall.totalForegroundMs)
+        assertEquals(65_000L, main.overall.activity.totalForegroundMs)
         assertEquals(setOf(altPost.id), alt.overall.savedPostIds)
         assertTrue(main.codices.any { it.codexId == mainCodex })
         assertEquals(listOf(thisYear.id), bundle.recapInputs.getValue(MAIN.profileId).codexItems.map(CodexItem::postId))
@@ -174,7 +174,7 @@ class WrappedRecapSourceTest {
 
     private fun com.theoriacodex.app.statistics.WrappedRecap.time() = slides.filterIsInstance<WrappedSlide.Time>().singleOrNull()
 
-    private fun usage(year: Int, totalMs: Long) = DailyUsageDuration(LocalDate.of(year, 5, 1), UsageDurationDelta(totalMs = totalMs))
+    private fun usage(year: Int, totalMs: Long) = DailyUsageDuration(LocalDate.of(year, 5, 1), DailyActivity(totalForegroundMs = totalMs))
 
     private fun at(year: Int, month: Int) = LocalDate.of(year, month, 2).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
 

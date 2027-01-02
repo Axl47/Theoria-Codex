@@ -100,18 +100,18 @@ private fun coverSpan(first: LocalDate?, last: LocalDate?): String? = when {
 @Composable
 internal fun WrappedTimeSlide(slide: WrappedSlide.Time) {
     val segments = listOf(
-        TimeSegment("Watching", slide.watchingMs, StatsPalette.Watching),
-        TimeSegment("Browsing", slide.browsingMs, StatsPalette.Browsing),
-        TimeSegment("In Codices", slide.codexMs, StatsPalette.Codex),
-        TimeSegment("Reading", slide.readingMs, StatsPalette.Reading),
-        TimeSegment("Anime", slide.animeMs, StatsPalette.Anime),
+        TimeSegment("Watching", slide.activity.watchingMs, StatsPalette.Watching),
+        TimeSegment("Browsing", slide.activity.browsingMs, StatsPalette.Browsing),
+        TimeSegment("In Codices", slide.activity.codexMs, StatsPalette.Codex),
+        TimeSegment("Reading", slide.activity.readingMs, StatsPalette.Reading),
+        TimeSegment("Anime", slide.activity.animeMs, StatsPalette.Anime),
     ).filter { it.ms > 0L }
     val categorized = segments.sumOf(TimeSegment::ms)
     WrappedSlideColumn {
         WrappedSlideTitle("Time in Theoria")
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            WrappedHero(formatStatsDuration(slide.totalForegroundMs))
-            if (slide.appOpenCount > 0L) WrappedCaption("${formatCount(slide.appOpenCount)} ${plural(slide.appOpenCount, "open")}")
+            WrappedHero(formatStatsDuration(slide.activity.totalForegroundMs))
+            if (slide.activity.appOpenCount > 0L) WrappedCaption("${formatCount(slide.activity.appOpenCount)} ${plural(slide.activity.appOpenCount, "open")}")
             coverageLabel(slide.coverage)?.let { WrappedCaption(it) }
         }
         WrappedSegmentedBar(segments.map { it.color to it.ms })
@@ -121,8 +121,8 @@ internal fun WrappedTimeSlide(slide: WrappedSlide.Time) {
             }
         }
         Column {
-            WrappedHairlineRow("Posts watched", formatCount(slide.watchedPostCount))
-            WrappedHairlineRow("Searches run", formatCount(slide.searchCount))
+            WrappedHairlineRow("Posts watched", formatCount(slide.activity.watchedPostCount))
+            WrappedHairlineRow("Searches run", formatCount(slide.activity.searchCount))
         }
     }
 }

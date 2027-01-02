@@ -86,7 +86,7 @@ class SearchedOnStatisticsTest {
 
     private fun searched(vararg dates: Pair<SearchedTagKey, LocalDate>, day: LocalDate = dates.first().second) = LifetimeStatistics(
         history = mapOf(day to DailyActivity(searchCount = 1L)),
-        searchCount = 1L,
+        activity = DailyActivity(searchCount = 1L),
         searchesByTag = dates.associate { (key, _) -> key to 2L },
         searchedOn = dates.toMap(),
     )

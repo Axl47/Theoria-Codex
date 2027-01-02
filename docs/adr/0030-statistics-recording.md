@@ -15,6 +15,7 @@ Statistics are local and must survive DST changes, long gaps and restoring the s
 - `splitDailyUsage` allocates elapsed time with a wall-clock anchor in the local zone (midnight, DST) and only allocates dates inside the retention window, even after a long interval.
 - `mergeRestored` merges each profile's years by keeping the larger value of each counter and rebuilds the lifetime from them (`mergeRestoredProfiles`), so restoring a backup twice changes nothing; a legacy backup restores through the same migration (`mergeRestoredLegacy`).
 - Searched tags are no longer seeded from Recents, which is device-wide and cannot say which profile searched; the seed flags (`searchesByTagSeeded`, `searchesByTypedTagSeeded`) are only carried through older files and backups.
+- The nine usage counters are one `DailyActivity` value wherever they travel: days, years, lifetime, usage deltas and the Statistics and recap screens. Every rule that treats them alike goes through `DailyActivity.combine`, so a new counter is added there and not in each type. Only the stored and shared JSON (`StatisticsStoreRecord`, `StatsShare`) lists them as flat fields.
 - Daily counters added later (`readingMs`, `animeMs`) read as zero for older days.
 - Typed (non-general) searched terms live in `StatisticsTypedTagCountRecord`, apart from `StatisticsTagCountRecord`, so a build that predates typed counting skips them instead of reading an artist as a general tag.
 - A completed search counts only the terms it required and ran. Unified runs only portable general tags, so terms left in a draft or owned by a source are not counted.
@@ -34,7 +35,7 @@ Counters are monotonic; there is no way to subtract on restore. The watched-tag 
 
 ## Applies to
 
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/DailyStatistics.kt`: `splitDailyUsage`, `DailyActivity`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/DailyStatistics.kt`: `splitDailyUsage`, `DailyActivity`, `combine`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/Repositories.kt`: `StatisticsRepository.mergeRestored`, `StatisticsRepository.mergeRestoredLegacy`, `LifetimeStatistics`, `ProfileStatisticsSnapshot`, `YearlyStatistics`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/StatisticsRepositories.kt`: `StatisticsTypedTagCountRecord`, `StatisticsStoreRecord`, `parseHistoryDay`, `searchedTerms`, `STATISTICS_DATASTORE_SCHEMA_VERSION`, `OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION`, `recordWatched`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileStatistics.kt`: `record`, `addUsage`, `mergeRestoredProfiles`, `profileSnapshotFromYears`

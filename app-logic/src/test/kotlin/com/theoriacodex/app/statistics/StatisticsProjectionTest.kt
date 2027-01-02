@@ -83,16 +83,15 @@ class StatisticsProjectionTest {
 
         val summary = StatisticsProjection.build(
             lifetime = LifetimeStatistics(
-                totalForegroundMs = 1_000L,
-                browsingMs = 500L,
+                activity = DailyActivity(totalForegroundMs = 1_000L, browsingMs = 500L),
                 codexEntryCounts = mapOf("first" to 3L),
             ),
             savedContent = StatisticsProjection.prepareContent(listOf(first, second), listOf(shared, other, shared)),
-        ).withLiveUsage(UsageDurationDelta(totalMs = 2_000L, watchingMs = 2_000L))
+        ).withLiveUsage(UsageDurationDelta(DailyActivity(totalForegroundMs = 2_000L, watchingMs = 2_000L)))
 
-        assertEquals(3_000L, summary.totalForegroundMs)
-        assertEquals(500L, summary.browsingMs)
-        assertEquals(2_000L, summary.watchingMs)
+        assertEquals(3_000L, summary.activity.totalForegroundMs)
+        assertEquals(500L, summary.activity.browsingMs)
+        assertEquals(2_000L, summary.activity.watchingMs)
         assertEquals(2L, summary.savedPostCount)
         assertEquals(listOf(1L, 1L), summary.savedSources.map { row -> row.count })
         assertEquals(3L, summary.codices.single { row -> row.codexId == first.codexId }.entries)
@@ -103,30 +102,27 @@ class StatisticsProjectionTest {
         val today = LocalDate.now()
         val lifetime = LifetimeStatistics(
             history = mapOf(today to DailyActivity(totalForegroundMs = 300L, readingMs = 100L, animeMs = 200L)),
-            totalForegroundMs = 300L,
-            readingMs = 100L,
-            animeMs = 200L,
+            activity = DailyActivity(totalForegroundMs = 300L, readingMs = 100L, animeMs = 200L),
         )
-        val live = UsageDurationDelta(totalMs = 50L, animeMs = 50L)
-            .let { it.copy(dailyUsage = listOf(DailyUsageDuration(today, it))) }
+        val live = DailyActivity(totalForegroundMs = 50L, animeMs = 50L)
+            .let { UsageDurationDelta(it, listOf(DailyUsageDuration(today, it))) }
 
         val summary = StatisticsProjection.build(lifetime).withLiveUsage(live)
 
-        assertEquals(listOf(100L, 250L), listOf(summary.readingMs, summary.animeMs))
-        assertEquals(listOf(100L, 250L), summary.history.single().let { listOf(it.readingMs, it.animeMs) })
+        assertEquals(listOf(100L, 250L), listOf(summary.activity.readingMs, summary.activity.animeMs))
+        assertEquals(listOf(100L, 250L), summary.history.getValue(today).let { listOf(it.readingMs, it.animeMs) })
     }
 
     @Test
     fun `source and tag percentages use post or search denominators without forcing a partition`() {
         val summary = StatisticsProjection.build(
             lifetime = LifetimeStatistics(
-                watchedPostCount = 4L,
+                activity = DailyActivity(watchedPostCount = 4L, searchCount = 2L),
                 watchedBySource = mapOf(SourceKey.PIXIV to 3L, SourceKey.GELBOORU to 1L),
                 watchedByTag = mapOf(
                     StatisticsTagKey(SourceKey.PIXIV, "blue hair") to 3L,
                     StatisticsTagKey(SourceKey.PIXIV, "portrait") to 2L,
                 ),
-                searchCount = 2L,
                 searchesBySource = mapOf(SourceKey.PIXIV to 2L, SourceKey.GELBOORU to 2L),
             )
         )
@@ -146,7 +142,7 @@ class StatisticsProjectionTest {
         }
 
         val rows = StatisticsProjection.build(
-            lifetime = LifetimeStatistics(watchedPostCount = 10L, watchedByTag = counts)
+            lifetime = LifetimeStatistics(activity = DailyActivity(watchedPostCount = 10L), watchedByTag = counts)
         ).topWatchedTags
 
         assertEquals(5, rows.size)
@@ -157,13 +153,13 @@ class StatisticsProjectionTest {
     @Test
     fun `a past year keeps every recorded day and only that year's live usage (ADR 0086)`() {
         val days = (0L until 364L).associate { LocalDate.of(2026, 1, 1).plusDays(it) to DailyActivity(totalForegroundMs = 10L) }
-        val live = UsageDurationDelta(totalMs = 70L, readingMs = 70L, dailyUsage = listOf(
-            DailyUsageDuration(LocalDate.of(2026, 12, 31), UsageDurationDelta(totalMs = 30L, readingMs = 30L)),
-            DailyUsageDuration(LocalDate.of(2027, 1, 1), UsageDurationDelta(totalMs = 40L, readingMs = 40L)),
+        val live = UsageDurationDelta(DailyActivity(totalForegroundMs = 70L, readingMs = 70L), dailyUsage = listOf(
+            DailyUsageDuration(LocalDate.of(2026, 12, 31), DailyActivity(totalForegroundMs = 30L, readingMs = 30L)),
+            DailyUsageDuration(LocalDate.of(2027, 1, 1), DailyActivity(totalForegroundMs = 40L, readingMs = 40L)),
         ))
         val yearly = YearlyStatistics(
             "profile-alt", 2026,
-            LifetimeStatistics(history = days, totalForegroundMs = 3_640L),
+            LifetimeStatistics(history = days, activity = DailyActivity(totalForegroundMs = 3_640L)),
         )
 
         val summary = yearly.withLiveUsage(ScopedUsageDurationDelta("profile-alt", live))
@@ -172,10 +168,10 @@ class StatisticsProjectionTest {
         assertEquals(365, summary.statistics.history.size)
         assertEquals(LocalDate.of(2026, 1, 1), summary.coverage.firstDatedActivity)
         assertEquals(30L, summary.statistics.history.getValue(LocalDate.of(2026, 12, 31)).totalForegroundMs)
-        assertEquals(listOf(3_670L, 30L), listOf(summary.statistics.totalForegroundMs, summary.statistics.readingMs))
+        assertEquals(listOf(3_670L, 30L), listOf(summary.statistics.activity.totalForegroundMs, summary.statistics.activity.readingMs))
         assertEquals("profile-alt", summary.profileId)
         assertEquals(364, mismatched.statistics.history.size)
-        assertEquals(3_640L, mismatched.statistics.totalForegroundMs)
+        assertEquals(3_640L, mismatched.statistics.activity.totalForegroundMs)
     }
 
     @Test
@@ -197,11 +193,11 @@ class StatisticsProjectionTest {
 
     @Test
     fun `live usage reaches only the summary of its own profile (ADR 0086)`() {
-        val live = UsageDurationDelta(totalMs = 50L)
+        val live = UsageDurationDelta(DailyActivity(totalForegroundMs = 50L))
         val summary = StatisticsProjection.build(LifetimeStatistics(), profileId = "profile-main")
 
         assertEquals(summary, summary.withLiveUsage(ScopedUsageDurationDelta("profile-alt", live)))
-        assertEquals(50L, summary.withLiveUsage(ScopedUsageDurationDelta("profile-main", live)).totalForegroundMs)
+        assertEquals(50L, summary.withLiveUsage(ScopedUsageDurationDelta("profile-main", live)).activity.totalForegroundMs)
     }
 
     private fun codex(id: String, name: String): Codex {

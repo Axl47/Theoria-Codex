@@ -62,8 +62,8 @@ class SearchedTermHistoryTest {
         settings.setActiveProfile(alt)
         coordinator.recordAcceptedSearch(result)
 
-        assertEquals(1L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().searchCount)
-        assertEquals(0L, statistics.observeLifetime(alt).first().searchCount)
+        assertEquals(1L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().activity.searchCount)
+        assertEquals(0L, statistics.observeLifetime(alt).first().activity.searchCount)
     }
 
     @Test

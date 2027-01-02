@@ -1,6 +1,7 @@
 package com.theoriacodex.app.statistics
 
 import com.theoriacodex.app.media.PostFormat
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
@@ -27,15 +28,7 @@ sealed interface WrappedSlide {
     ) : WrappedSlide
 
     data class Time(
-        val totalForegroundMs: Long,
-        val appOpenCount: Long,
-        val browsingMs: Long,
-        val watchingMs: Long,
-        val codexMs: Long,
-        val readingMs: Long,
-        val animeMs: Long,
-        val watchedPostCount: Long,
-        val searchCount: Long,
+        val activity: DailyActivity,
         val coverage: WrappedCoverage,
     ) : WrappedSlide
 

@@ -47,7 +47,7 @@ class SearchExecutionBookkeepingTest {
         owner.recordAcceptedSearch(successEmpty)
         assertEquals(4, recents.observeSearches().first().size)
         val counters = statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
-        assertEquals(2L, counters.searchCount)
+        assertEquals(2L, counters.activity.searchCount)
         assertEquals(2L, counters.searchesBySource[SourceKey.PIXIV])
         assertEquals(1L, counters.searchesBySource[SourceKey.GELBOORU])
     }

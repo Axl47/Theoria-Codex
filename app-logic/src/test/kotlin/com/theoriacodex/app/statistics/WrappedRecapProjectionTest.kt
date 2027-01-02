@@ -31,7 +31,7 @@ class WrappedRecapProjectionTest {
 
     @Test
     fun `slides follow the editorial order and end with the summary`() {
-        val inputs = WrappedInputs(statistics = LifetimeStatistics(totalForegroundMs = 1_000L, watchedBySource = mapOf(SourceKey.GELBOORU to 3L)))
+        val inputs = WrappedInputs(statistics = LifetimeStatistics(activity = DailyActivity(totalForegroundMs = 1_000L), watchedBySource = mapOf(SourceKey.GELBOORU to 3L)))
         val a = still("a", tags = listOf("forest"))
         val b = still("b", tags = listOf("forest")).byArtist("Ink")
         val c = still("c", tags = listOf("forest")).byArtist("Ink")
@@ -152,7 +152,7 @@ class WrappedRecapProjectionTest {
         val inputs = WrappedInputs()
         assertNull(inputs.build().slide<WrappedSlide.Time>())
 
-        inputs.statistics = LifetimeStatistics(totalForegroundMs = 1_000L, appOpenCount = 4L)
+        inputs.statistics = LifetimeStatistics(activity = DailyActivity(totalForegroundMs = 1_000L, appOpenCount = 4L))
         inputs.undated = true
         inputs.firstDated = LocalDate.of(YEAR, 11, 2)
         assertEquals(WrappedCoverage.PartialYear, inputs.build().slide<WrappedSlide.Time>()!!.coverage)
@@ -163,7 +163,7 @@ class WrappedRecapProjectionTest {
         inputs.firstDated = LocalDate.of(YEAR, 1, 15)
         assertEquals(WrappedCoverage.FullYear, inputs.build().slide<WrappedSlide.Time>()!!.coverage)
 
-        inputs.statistics = LifetimeStatistics(watchedPostCount = 2L)
+        inputs.statistics = LifetimeStatistics(activity = DailyActivity(watchedPostCount = 2L))
         assertNull(inputs.build().slide<WrappedSlide.Time>())
     }
 
@@ -389,7 +389,7 @@ class WrappedRecapProjectionTest {
     fun `another profile sees shared series only for the kind it spent time on`() {
         val inputs = WrappedInputs(
             isPrimary = false,
-            statistics = LifetimeStatistics(animeMs = 5_000L),
+            statistics = LifetimeStatistics(activity = DailyActivity(animeMs = 5_000L)),
             series = listOf(
                 seriesActivity("custom_mihon_1", "/m/a", "Alpha", emptyList(), listOf(at(1, 1))),
                 seriesActivity("custom_aniyomi_2", "/a/x", "Xeno", emptyList(), listOf(at(3, 1))),

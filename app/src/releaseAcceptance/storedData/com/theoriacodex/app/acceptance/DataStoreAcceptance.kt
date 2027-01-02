@@ -85,14 +85,14 @@ internal suspend fun verifyDataStores(current: File, shipped: File) {
         }
         val repository = DataStoreStatisticsRepository(current, scope).apply { awaitReady() }
         val statistics = repository.observeLifetime(PROFILE).first()
-        check(statistics.appOpenCount == 1L && statistics.watchedPostCount == 1L) { "statistics open/watched counts were ${statistics.appOpenCount} / ${statistics.watchedPostCount}" }
+        check(statistics.activity.appOpenCount == 1L && statistics.activity.watchedPostCount == 1L) { "statistics open/watched counts were ${statistics.activity.appOpenCount} / ${statistics.activity.watchedPostCount}" }
         val codexPost = statistics.codexStatistics["codex"]?.posts?.get("PIXIV:1")
         check(codexPost?.label == "Label & <x>") { "codex stats PIXIV:1 was $codexPost in ${statistics.codexStatistics}" }
         check(statistics.searchedOn.keys.map { it.term }.toSet() == searchedTerms) { "search dates were ${statistics.searchedOn}" }
         val years = repository.observeAvailableYears(PROFILE).first()
         check(years.size == 1) { "statistics years were $years" }
         val year = repository.observeYear(PROFILE, years.single()).first()?.statistics
-        check(year?.appOpenCount == 1L && year.watchedPostCount == 1L) { "statistics year ${years.single()} was $year" }
+        check(year?.activity?.appOpenCount == 1L && year.activity.watchedPostCount == 1L) { "statistics year ${years.single()} was $year" }
     }
     verifyCurrentKeys(current)
     withDataStoreScope { scope -> verifyShipped(shipped, scope) }
@@ -166,7 +166,7 @@ private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
     val shippedStatistics = DataStoreStatisticsRepository(shipped, scope).apply { awaitReady() }
     val statistics = shippedStatistics.observeLifetime(PROFILE).first()
     val history = shippedStatistics.observeYear(PROFILE, 2026).first()?.statistics?.history.orEmpty()
-    check(statistics.appOpenCount == 3L && history[LocalDate.of(2026, 11, 2)]?.watchedPostCount == 2L) { "open count ${statistics.appOpenCount} history $history" }
+    check(statistics.activity.appOpenCount == 3L && history[LocalDate.of(2026, 11, 2)]?.watchedPostCount == 2L) { "open count ${statistics.activity.appOpenCount} history $history" }
     check(statistics.codexStatistics.getValue("c").posts.getValue("PIXIV:1").opens == 2L) { "codex stats c was ${statistics.codexStatistics["c"]}" }
     verifyShippedV3(shipped.resolve(SHIPPED_V3_DIRECTORY), scope)
     val sites = DataStoreSiteProfileRepository(shipped, scope).apply { awaitReady() }
@@ -181,13 +181,13 @@ private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
 private suspend fun verifyShippedV3(shipped: File, scope: CoroutineScope) {
     val repository = DataStoreStatisticsRepository(shipped, scope).apply { awaitReady() }
     val main = repository.observeLifetime(PROFILE).first()
-    check(main.appOpenCount == 4L && main.watchedPostCount == 40L) { "v3 main counters were ${main.appOpenCount} / ${main.watchedPostCount}" }
+    check(main.activity.appOpenCount == 4L && main.activity.watchedPostCount == 40L) { "v3 main counters were ${main.activity.appOpenCount} / ${main.activity.watchedPostCount}" }
     check(main.watchedTagFloors == mapOf(SourceKey.GELBOORU to 4L)) { "v3 main floors were ${main.watchedTagFloors}" }
     check(main.codexStatistics.keys == setOf("c") && main.codexEntryCounts.keys == setOf("c")) { "v3 main codices were ${main.codexStatistics.keys} / ${main.codexEntryCounts}" }
     val alt = repository.observeLifetime(ALT_PROFILE).first()
     check(alt.codexStatistics.getValue(ALT_CODEX).posts.getValue("PIXIV:2").opens == 3L) { "v3 alt codex stats were ${alt.codexStatistics}" }
     check(alt.codexEntryCounts == mapOf(ALT_CODEX to 5L)) { "v3 alt codex entries were ${alt.codexEntryCounts}" }
-    check(alt.appOpenCount == 0L && alt.watchedPostCount == 0L && alt.watchedTagFloors.isEmpty()) { "v3 alt counters were $alt" }
+    check(alt.activity.appOpenCount == 0L && alt.activity.watchedPostCount == 0L && alt.watchedTagFloors.isEmpty()) { "v3 alt counters were $alt" }
 }
 
 private fun File.json(name: String): JsonObject = Json.parseToJsonElement(resolve(name).readText()).jsonObject

@@ -52,22 +52,14 @@ internal fun migrateLegacyStatistics(
 
 private fun migrateMain(profileId: String, main: LifetimeStatistics): ProfileStatisticsSnapshot {
     val history = main.history.filterKeys { it.year in STATISTICS_YEAR_RANGE }
-    val dated = history.values.dailyTotals()
+    val dated = history.values.total()
     val undated = main.copy(
         history = emptyMap(),
-        appOpenCount = (main.appOpenCount - dated.appOpenCount).coerceAtLeast(0L),
-        totalForegroundMs = (main.totalForegroundMs - dated.totalForegroundMs).coerceAtLeast(0L),
-        browsingMs = (main.browsingMs - dated.browsingMs).coerceAtLeast(0L),
-        watchingMs = (main.watchingMs - dated.watchingMs).coerceAtLeast(0L),
-        codexMs = (main.codexMs - dated.codexMs).coerceAtLeast(0L),
-        readingMs = (main.readingMs - dated.readingMs).coerceAtLeast(0L),
-        animeMs = (main.animeMs - dated.animeMs).coerceAtLeast(0L),
-        watchedPostCount = (main.watchedPostCount - dated.watchedPostCount).coerceAtLeast(0L),
-        searchCount = (main.searchCount - dated.searchCount).coerceAtLeast(0L),
+        activity = main.activity.beyond(dated),
     )
     val years = (history.keys.map { it.year } + LEGACY_STATISTICS_YEAR).toSortedSet().associateWith { year ->
         val days = history.yearHistory(year)
-        val datedYear = days.values.dailyTotals().copy(history = days)
+        val datedYear = LifetimeStatistics(history = days, activity = days.values.total())
         if (year == LEGACY_STATISTICS_YEAR) {
             val combined = StatisticsPolicies.sum(datedYear, undated)
             combined.copy(hasUndatedLegacyActivity = computeCoverage(combined).hasUndatedLegacyActivity || undated.hasActivity())
@@ -80,15 +72,3 @@ private fun migrateMain(profileId: String, main: LifetimeStatistics): ProfileSta
         years = years.mapValues { (year, statistics) -> yearlyStatistics(profileId, year, statistics) },
     )
 }
-
-private fun Collection<DailyActivity>.dailyTotals() = LifetimeStatistics(
-    appOpenCount = saturatingSum(DailyActivity::appOpenCount),
-    totalForegroundMs = saturatingSum(DailyActivity::totalForegroundMs),
-    browsingMs = saturatingSum(DailyActivity::browsingMs),
-    watchingMs = saturatingSum(DailyActivity::watchingMs),
-    codexMs = saturatingSum(DailyActivity::codexMs),
-    readingMs = saturatingSum(DailyActivity::readingMs),
-    animeMs = saturatingSum(DailyActivity::animeMs),
-    watchedPostCount = saturatingSum(DailyActivity::watchedPostCount),
-    searchCount = saturatingSum(DailyActivity::searchCount),
-)

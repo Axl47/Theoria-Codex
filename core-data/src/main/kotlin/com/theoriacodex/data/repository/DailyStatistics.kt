@@ -20,13 +20,40 @@ data class DailyActivity(
     @SerialName("animeMs") val animeMs: Long = 0L,
     @SerialName("watchedPostCount") val watchedPostCount: Long = 0L,
     @SerialName("searchCount") val searchCount: Long = 0L,
-)
+) {
+    inline fun combine(other: DailyActivity, op: (Long, Long) -> Long): DailyActivity = DailyActivity(
+        appOpenCount = op(appOpenCount, other.appOpenCount),
+        totalForegroundMs = op(totalForegroundMs, other.totalForegroundMs),
+        browsingMs = op(browsingMs, other.browsingMs),
+        watchingMs = op(watchingMs, other.watchingMs),
+        codexMs = op(codexMs, other.codexMs),
+        readingMs = op(readingMs, other.readingMs),
+        animeMs = op(animeMs, other.animeMs),
+        watchedPostCount = op(watchedPostCount, other.watchedPostCount),
+        searchCount = op(searchCount, other.searchCount),
+    )
 
-data class DailyUsageDuration(val date: LocalDate, val usage: UsageDurationDelta)
+    operator fun plus(other: DailyActivity): DailyActivity = combine(other, Long::saturatingAdd)
+}
 
-fun splitDailyUsage(start: Instant, zone: ZoneId, usage: UsageDurationDelta): List<DailyUsageDuration> {
-    if (usage.totalMs <= 0L) return emptyList()
-    val end = start.plusMillis(usage.totalMs)
+internal inline fun DailyActivity.map(transform: (Long) -> Long): DailyActivity = combine(this) { value, _ -> transform(value) }
+
+internal fun DailyActivity.normalizeNonNegative(): DailyActivity = map { it.coerceAtLeast(0L) }
+
+internal fun DailyActivity.isNonNegative(): Boolean = this == normalizeNonNegative()
+
+internal fun DailyActivity.beyond(dated: DailyActivity): DailyActivity = combine(dated) { total, day -> (total - day).coerceAtLeast(0L) }
+
+fun Iterable<DailyActivity>.total(): DailyActivity = fold(DailyActivity(), DailyActivity::plus)
+
+data class DailyUsageDuration(val date: LocalDate, val usage: DailyActivity)
+
+@JvmName("usageTotal")
+fun Iterable<DailyUsageDuration>.total(): DailyActivity = map(DailyUsageDuration::usage).total()
+
+fun splitDailyUsage(start: Instant, zone: ZoneId, usage: DailyActivity): List<DailyUsageDuration> {
+    if (usage.totalForegroundMs <= 0L) return emptyList()
+    val end = start.plusMillis(usage.totalForegroundMs)
     var cursor = maxOf(start, end.atZone(zone).toLocalDate().minusDays(MAX_SPLIT_DAYS - 1)
         .atStartOfDay(zone).toInstant())
     val result = mutableListOf<DailyUsageDuration>()
@@ -35,16 +62,7 @@ fun splitDailyUsage(start: Instant, zone: ZoneId, usage: UsageDurationDelta): Li
         val boundary = minOf(end, date.plusDays(1).atStartOfDay(zone).toInstant())
         val offset = java.time.Duration.between(start, cursor).toMillis()
         val nextOffset = java.time.Duration.between(start, boundary).toMillis()
-        fun part(value: Long): Long = minOf(value.coerceAtLeast(0L), nextOffset) -
-            minOf(value.coerceAtLeast(0L), offset)
-        result += DailyUsageDuration(date, UsageDurationDelta(
-            totalMs = nextOffset - offset,
-            browsingMs = part(usage.browsingMs),
-            watchingMs = part(usage.watchingMs),
-            codexMs = part(usage.codexMs),
-            readingMs = part(usage.readingMs),
-            animeMs = part(usage.animeMs),
-        ))
+        result += DailyUsageDuration(date, usage.normalizeNonNegative().map { minOf(it, nextOffset) - minOf(it, offset) })
         cursor = boundary
     }
     return result
@@ -52,14 +70,7 @@ fun splitDailyUsage(start: Instant, zone: ZoneId, usage: UsageDurationDelta): Li
 
 fun Map<LocalDate, DailyActivity>.withDailyUsage(usage: List<DailyUsageDuration>): Map<LocalDate, DailyActivity> =
     usage.fold(this) { history, slice ->
-        history.updateDay(slice.date) { day -> day.copy(
-            totalForegroundMs = day.totalForegroundMs.saturatingAdd(slice.usage.totalMs),
-            browsingMs = day.browsingMs.saturatingAdd(slice.usage.browsingMs),
-            watchingMs = day.watchingMs.saturatingAdd(slice.usage.watchingMs),
-            codexMs = day.codexMs.saturatingAdd(slice.usage.codexMs),
-            readingMs = day.readingMs.saturatingAdd(slice.usage.readingMs),
-            animeMs = day.animeMs.saturatingAdd(slice.usage.animeMs),
-        ) }
+        history.updateDay(slice.date) { day -> day + slice.usage }
     }
 
 internal fun Map<LocalDate, DailyActivity>.updateDay(

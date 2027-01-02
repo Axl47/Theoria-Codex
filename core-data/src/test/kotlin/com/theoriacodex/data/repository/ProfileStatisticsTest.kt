@@ -34,18 +34,18 @@ class ProfileStatisticsTest {
 
             val main = profiles.getValue(MAIN)
             assertEquals(listOf(2025, 2026, 2027), main.years.keys.sorted())
-            assertEquals(listOf(2L, 7L, 1L), main.years.values.sortedBy { it.year }.map { it.statistics.appOpenCount })
-            assertEquals(listOf(100L, 50L, 25L), main.years.values.sortedBy { it.year }.map { it.statistics.totalForegroundMs })
-            assertEquals(10L, main.years.values.sumOf { it.statistics.appOpenCount })
+            assertEquals(listOf(2L, 7L, 1L), main.years.values.sortedBy { it.year }.map { it.statistics.activity.appOpenCount })
+            assertEquals(listOf(100L, 50L, 25L), main.years.values.sortedBy { it.year }.map { it.statistics.activity.totalForegroundMs })
+            assertEquals(10L, main.years.values.sumOf { it.statistics.activity.appOpenCount })
             val legacy = main.years.getValue(2026)
-            assertEquals(3L to 2L, legacy.statistics.watchedPostCount to legacy.statistics.forYouSaveCount)
+            assertEquals(3L to 2L, legacy.statistics.activity.watchedPostCount to legacy.statistics.forYouSaveCount)
             assertEquals(StatisticsCoverage(LocalDate.of(2026, 3, 1), true), legacy.coverage)
             assertFalse(main.years.getValue(2025).coverage.hasUndatedLegacyActivity)
             assertEquals(setOf("system_likes_codex", "profile_codex_main", "system:saved", "legacy-main"), legacy.statistics.codexStatistics.keys)
             assertEquals(mapOf("system:followed" to 4L), legacy.statistics.codexEntryCounts)
 
             val lifetime = repository.observeLifetime(MAIN).first()
-            assertEquals(10L to 150L, lifetime.appOpenCount to lifetime.totalForegroundMs)
+            assertEquals(10L to 150L, lifetime.activity.appOpenCount to lifetime.activity.totalForegroundMs)
             assertEquals(legacy.statistics.codexStatistics.keys, lifetime.codexStatistics.keys)
             assertEquals(3, lifetime.history.size)
 
@@ -67,7 +67,7 @@ class ProfileStatisticsTest {
 
     @Test fun `an invalid profile store is rejected so the store resets and keeps the original aside`() {
         val valid = """{"years":{"2026":{"history":{"2026-01-01":{"appOpenCount":1}},"appOpenCount":1}}}"""
-        assertEquals(1L, decode("""{"schemaVersion":4,"profiles":{"$MAIN":$valid}}""").getValue(MAIN).years.getValue(2026).statistics.appOpenCount)
+        assertEquals(1L, decode("""{"schemaVersion":4,"profiles":{"$MAIN":$valid}}""").getValue(MAIN).years.getValue(2026).statistics.activity.appOpenCount)
         listOf(
             """{" ":$valid}""",
             """{"$MAIN":{"years":{"26":{}}}}""",
@@ -94,14 +94,14 @@ class ProfileStatisticsTest {
         newYear.recordCodexEntry(ALT, "profile_codex_alt_x", "Alt codex")
 
         assertEquals(listOf(2027, 2026), newYear.observeAvailableYears(MAIN).first())
-        assertEquals(2L, newYear.observeLifetime(MAIN).first().appOpenCount)
+        assertEquals(2L, newYear.observeLifetime(MAIN).first().activity.appOpenCount)
         val year = newYear.observeYear(MAIN, 2027).first()!!
-        assertEquals(1L to 1L, year.statistics.appOpenCount to year.statistics.forYouSaveCount)
+        assertEquals(1L to 1L, year.statistics.activity.appOpenCount to year.statistics.forYouSaveCount)
         assertEquals(StatisticsCoverage(LocalDate.of(2027, 1, 1), false), year.coverage)
         val alt = newYear.observeYear(ALT, 2027).first()!!.statistics
         assertEquals("Alt codex", alt.codexStatistics.getValue("profile_codex_alt_x").name)
         assertEquals(setOf(LocalDate.of(2027, 1, 1)), alt.history.keys)
-        assertEquals(0L, newYear.observeLifetime(ALT).first().appOpenCount)
+        assertEquals(0L, newYear.observeLifetime(ALT).first().activity.appOpenCount)
         assertNull(newYear.observeYear(ALT, 2026).first())
     }
 
@@ -122,7 +122,7 @@ class ProfileStatisticsTest {
 
         repository.recordAppOpen(ALT)
         repository.recordAppOpen(" ")
-        repository.addUsage(ALT, listOf(DailyUsageDuration(LocalDate.of(2026, 5, 1), UsageDurationDelta(totalMs = 5L))))
+        repository.addUsage(ALT, listOf(DailyUsageDuration(LocalDate.of(2026, 5, 1), DailyActivity(totalForegroundMs = 5L))))
         repository.recordAppOpen(MAIN)
 
         assertEquals(setOf(MAIN), repository.observeAllProfiles().first().keys)
@@ -176,7 +176,7 @@ class ProfileStatisticsTest {
         withDataStoreScope { scope ->
             val reopened = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 6, 2)))
             val year = requireNotNull(reopened.observeYear(MAIN, 2026).first())
-            assertEquals(1L, year.statistics.appOpenCount)
+            assertEquals(1L, year.statistics.activity.appOpenCount)
             assertEquals(0L, year.statistics.history.getValue(LocalDate.of(2026, 6, 1)).browsingMs)
             assertEquals(0L, year.statistics.codexStatistics.getValue("c").browsingMs)
             assertEquals(0L, year.statistics.codexStatistics.getValue("c").posts.getValue("PIXIV:1").opens)
@@ -189,7 +189,7 @@ class ProfileStatisticsTest {
         withDataStoreScope { scope ->
             val repository = DataStoreStatisticsRepository(directory, scope, clock = oldClock)
             repository.recordAppOpen(MAIN)
-            assertEquals(1L, repository.observeLifetime(MAIN).first().appOpenCount)
+            assertEquals(1L, repository.observeLifetime(MAIN).first().activity.appOpenCount)
         }
         withDataStoreScope { scope ->
             val reopened = DataStoreStatisticsRepository(directory, scope, clock = oldClock)
@@ -199,16 +199,16 @@ class ProfileStatisticsTest {
 
     @Test fun `addUsage routes another profile's Codex target to that Codex owner instead of leaking it`() = runTest {
         val repository = InMemoryStatisticsRepository(clock = clockAt(LocalDate.of(2026, 6, 1)))
-        val day = DailyUsageDuration(LocalDate.of(2026, 6, 1), UsageDurationDelta(totalMs = 5_000L, watchingMs = 5_000L))
+        val day = DailyUsageDuration(LocalDate.of(2026, 6, 1), DailyActivity(totalForegroundMs = 5_000L, watchingMs = 5_000L))
         val altCodex = ProfileLibraryIds.codex(ALT, "secret")
 
         repository.addUsage(MAIN, listOf(day), CodexUsageTarget(altCodex, "PIXIV:9", video = true, codexName = "Private"))
 
         val mainYear = requireNotNull(repository.observeYear(MAIN, 2026).first()).statistics
         val altYear = requireNotNull(repository.observeYear(ALT, 2026).first()).statistics
-        assertEquals(5_000L, mainYear.totalForegroundMs)
+        assertEquals(5_000L, mainYear.activity.totalForegroundMs)
         assertTrue(mainYear.codexStatistics.isEmpty())
-        assertEquals(0L, altYear.totalForegroundMs)
+        assertEquals(0L, altYear.activity.totalForegroundMs)
         assertEquals("Private", altYear.codexStatistics.getValue(altCodex).name)
         assertEquals(5_000L, altYear.codexStatistics.getValue(altCodex).posts.getValue("PIXIV:9").videoMs)
     }
@@ -253,20 +253,20 @@ class ProfileStatisticsTest {
         val imported = "restored-op-0"
         withDataStoreScope { scope ->
             val repository = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 12, 5)))
-            repository.addUsage(imported, listOf(DailyUsageDuration(LocalDate.of(2026, 12, 5), UsageDurationDelta(totalMs = 40L, watchingMs = 20L))))
-            repository.addUsage(imported, listOf(DailyUsageDuration(LocalDate.of(2026, 3, 1), UsageDurationDelta(totalMs = 50L))))
+            repository.addUsage(imported, listOf(DailyUsageDuration(LocalDate.of(2026, 12, 5), DailyActivity(totalForegroundMs = 40L, watchingMs = 20L))))
+            repository.addUsage(imported, listOf(DailyUsageDuration(LocalDate.of(2026, 3, 1), DailyActivity(totalForegroundMs = 50L))))
             repository.claimOrphanedMainLegacyStatistics(imported, setOf(imported, ALT))
             repository.claimOrphanedMainLegacyStatistics(imported, setOf(imported, ALT))
 
             val all = repository.observeAllProfiles().first()
             val snapshot = all.getValue(imported)
             val lifetime = repository.observeLifetime(imported).first()
-            assertEquals(215L, lifetime.totalForegroundMs)
-            assertEquals(90L, snapshot.years.getValue(2026).statistics.totalForegroundMs)
-            assertEquals(10L, lifetime.appOpenCount)
-            assertEquals(3L, lifetime.watchedPostCount)
+            assertEquals(215L, lifetime.activity.totalForegroundMs)
+            assertEquals(90L, snapshot.years.getValue(2026).statistics.activity.totalForegroundMs)
+            assertEquals(10L, lifetime.activity.appOpenCount)
+            assertEquals(3L, lifetime.activity.watchedPostCount)
             assertEquals(5L, lifetime.codexStatistics.getValue(ProfileLibraryIds.likes(imported)).browsingMs)
-            assertEquals(0L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+            assertEquals(0L, repository.observeLifetime(MAIN).first().activity.totalForegroundMs)
             assertEquals(listOf(2027, 2026, 2025), repository.observeAvailableYears(imported).first())
             val allCodexKeys = snapshot.lifetime.codexStatistics.keys + snapshot.lifetime.codexEntryCounts.keys +
                 snapshot.years.values.flatMap { it.statistics.codexStatistics.keys + it.statistics.codexEntryCounts.keys }
@@ -288,7 +288,7 @@ class ProfileStatisticsTest {
         }
         withDataStoreScope { scope ->
             val reopened = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 12, 5)))
-            assertEquals(215L, reopened.observeLifetime(imported).first().totalForegroundMs)
+            assertEquals(215L, reopened.observeLifetime(imported).first().activity.totalForegroundMs)
             assertTrue(MAIN !in reopened.observeAllProfiles().first())
         }
     }
@@ -300,8 +300,8 @@ class ProfileStatisticsTest {
             val repository = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 12, 5)))
             repository.claimOrphanedMainLegacyStatistics(ALT, setOf(MAIN, ALT))
 
-            assertEquals(150L, repository.observeLifetime(MAIN).first().totalForegroundMs)
-            assertEquals(0L, repository.observeLifetime(ALT).first().totalForegroundMs)
+            assertEquals(150L, repository.observeLifetime(MAIN).first().activity.totalForegroundMs)
+            assertEquals(0L, repository.observeLifetime(ALT).first().activity.totalForegroundMs)
         }
     }
 

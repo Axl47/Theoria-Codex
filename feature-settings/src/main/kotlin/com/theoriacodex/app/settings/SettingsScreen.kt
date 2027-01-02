@@ -120,7 +120,7 @@ private fun SettingsHome(
                 SettingsRowDivider()
                 SettingsRow(
                     SettingDestinations.Stats.title, icon = Icons.Default.BarChart,
-                    value = statistics.totalForegroundMs.takeIf { it > 0 }?.let(::formatStatsDuration),
+                    value = statistics.activity.totalForegroundMs.takeIf { it > 0 }?.let(::formatStatsDuration),
                     onClick = { host.onOpen(SettingsLink(SettingsPage.STATS)) },
                 )
             }
