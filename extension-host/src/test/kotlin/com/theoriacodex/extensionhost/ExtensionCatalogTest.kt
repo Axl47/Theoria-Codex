@@ -127,6 +127,37 @@ class ExtensionCatalogTest {
     }
 
     @Test
+    fun `leaving while a repo's list is still arriving stops the download`() = runBlocking {
+        serve()
+        val reading = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Boolean>()
+        val slow = catalog(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                val body = object : ForwardingSource(Buffer()) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        reading.complete(Unit)
+                        repeat(STALLED_READS) {
+                            if (chain.call().isCanceled()) throw IOException("Canceled").also { stopped.complete(true) }
+                            Thread.sleep(10)
+                        }
+                        stopped.complete(false)
+                        return -1
+                    }
+                }
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                    .body(body.buffer().asResponseBody("application/json".toMediaType(), -1)).build()
+            }.build(),
+        )
+        val adding = launch(Dispatchers.IO) { slow.add(listOf(NewExtensionRepo(repoUrl))) }
+        reading.await()
+
+        adding.cancel()
+
+        assertTrue(stopped.await())
+        adding.join()
+    }
+
+    @Test
     fun `a repo is added with the key it names, once per address, and refused when a backup knew another key (ADR 0007, 0063)`() = runTest {
         serve()
         assertEquals(emptyMap<String, String>(), catalog.add(listOf(NewExtensionRepo("$repoUrl/index.min.json"))))
@@ -535,3 +566,5 @@ class ExtensionCatalogTest {
 }
 
 private const val OVERLAP_MS = 500L
+
+private const val STALLED_READS = 300
