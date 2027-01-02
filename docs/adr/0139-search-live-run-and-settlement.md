@@ -9,7 +9,7 @@ Search has no Search button: results follow the query as tags, sources and filte
 ## Decision
 
 - `LiveSearchScheduler` runs the draft after a pause following each committed edit (a tag added, removed or excluded, a source or filter changed). Typing alone never schedules a run. A newer edit restarts the wait, and the caller cancels the request in flight when it schedules. The wait is `singleSourceMs` (600 ms) for a single source and `multiSourceMs` (900 ms) when one search asks several sources. `cancel` returns true when a run was waiting so the caller can run it at once.
-- `SearchViewModel.scheduleLiveSearch` cancels a root request that no longer asks for exactly the draft, and schedules a run only when the draft has pending changes and is not already running. An empty draft is runnable like any other. Before any search has run the applied search is only a placeholder, so a draft equal to it still needs its own run once the first search it superseded is cancelled, including by an earlier edit whose replacement is still waiting (`firstSearchSuperseded`); otherwise nothing would answer.
+- `SearchViewModel.scheduleLiveSearch` cancels a root request that no longer asks for exactly the draft, and schedules a run only when the draft has pending changes and is not already running. An empty draft is runnable like any other. A search cancelled while the screen holds no complete answer (no continuation: nothing has run yet, early results, or a search that failed) leaves the draft pending whatever it becomes (`searchInterrupted`), until a search ends; otherwise a draft equal to the applied search would never be answered.
 - Picking a source (`selectMode`, `toggleTemporarySource`) reschedules only once a search is on screen, waiting or running (`hasCommittedSearch`); before that it only prepares the draft. A Source mix change (`scheduleMixedSearch`) restarts the same wait and drops the root request in flight, so a slider drag ends in one search; before any search has run it only prepares the next one.
 - `ApplyDraft` only settles the search when live search already runs or shows exactly the draft (`showsDraft`). `SettleSearch` runs the waiting draft at once when one was waiting, otherwise settles.
 - A draft edit made over Search is staged (`stageDraftEdit`): it cancels the waiting run and edits the draft without running it behind the other screen. `Resume` then schedules it, through `runAfterRestoration` when the edit was staged before Search first opened so it runs on the restored draft, not the blank one.
@@ -25,7 +25,7 @@ Search has no Search button: results follow the query as tags, sources and filte
 
 ## Consequences
 
-Edits are cheap and results stay current without a button, at the cost of a delay before every run and several flags (`draftStaged`, `firstSearchSuperseded`, the settlement state) that must be reasoned about together. Changing the pause or what counts as settling changes what Recents and history contain.
+Edits are cheap and results stay current without a button, at the cost of a delay before every run and several flags (`draftStaged`, `searchInterrupted`, the settlement state) that must be reasoned about together. Changing the pause or what counts as settling changes what Recents and history contain.
 
 ## Applies to
 
@@ -33,6 +33,7 @@ Edits are cheap and results stay current without a button, at the cost of a dela
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSettlement.kt`: `SearchSettlement`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `scheduleLiveSearch`, `scheduleMixedSearch`, `selectMode`, `stageDraftEdit`, `runAfterRestoration`, `holdUntilRestored`, `applyHeldEdits`, `applyDraft`, `commitTagInput`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchRequestRunner.kt`: `SearchAcceptance`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/search/state/SearchContract.kt`: `searchInterrupted`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchDirectGallery.kt`: `directNhentaiGalleryEffect`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSavedState.kt`: `SearchSavedQueryCodec`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchPersistence.kt`: `BranchSearchPersistence`, `HomeSearchPersistence`
@@ -42,5 +43,6 @@ Edits are cheap and results stay current without a button, at the cost of a dela
 
 ## Guarded by
 
+- `app-logic/src/test/kotlin/com/theoriacodex/app/search/state/SearchPlaceReducerTest.kt`: `a search cancelled with no answer on screen stays pending, whatever the draft becomes (ADR 0139)`
 - `feature-search/src/test/kotlin/com/theoriacodex/app/search/BranchSearchRestorationViewModelTest.kt`: `tags picked before Search is restored join the saved search and the draft not yet searched (ADR 0139)`, `a tag staged before Search is restored keeps the draft not yet searched and waits for Search (ADR 0139)`, `every tag picked while a cold start restores Search joins the saved search (ADR 0139)`, `Home brings back a search of several sources after process death, and a normal launch does not (ADR 0139)`, `Home keeps the newer one-source search that finished after its screen was last saved (ADR 0139)`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/EarlyTagEditJourneyTest.kt`: `aTagPickedInForYouAfterAColdStartLightsUpAndJoinsTheLastSearch_adr_0139`

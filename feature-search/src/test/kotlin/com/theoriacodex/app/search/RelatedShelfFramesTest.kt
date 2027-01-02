@@ -45,7 +45,7 @@ class RelatedShelfFramesTest {
     private val feedPosts = List(4) { testPost(SourceKey.RULE34VIDEO, "v$it", isVideo = true) }
     private val shelfPosts = List(6) { testPost(SourceKey.RULE34VIDEO, "s$it", isVideo = true) }
     private val state = SearchUiState(
-        content = SearchContentUiState(cards = FeedCards(feedPosts), hasExecutedSearch = true, canLoadMore = true),
+        content = SearchContentUiState(cards = FeedCards(feedPosts), hasExecutedSearch = true, continuation = searchContinuation(more = true)),
         restoration = SearchRestorationUiState.Restored(),
         relatedPosts = RelatedPostsUiState.Loaded(RelatedPostsRequest(feedPosts[0], 0, 1L), shelfPosts),
     )

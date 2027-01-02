@@ -88,8 +88,8 @@ A Triage deck:
   effects. [0139](../adr/0139-search-live-run-and-settlement.md)
 - A search is its query and source scope (`searchExecutionKey`); an answer is admitted only with the in-flight
   request's id and key. [0080](../adr/0080-search-execution-and-cache.md)
-- Results on screen stay until the next search's results replace them, any failure above them; a failed page keeps its
-  continuation for Retry. [0082](../adr/0082-search-request-lifecycle.md) [0140](../adr/0140-search-results-notices-and-recovery.md)
+- Results on screen stay until the next search's results replace them, any failure above them; their
+  continuation is stored with them, so a failed page, a failed refresh or a cancelled search leaves them paging on. [0082](../adr/0082-search-request-lifecycle.md) [0140](../adr/0140-search-results-notices-and-recovery.md)
 - History holds settled searches only; one replaced before it settles leaves no trace.
   [0081](../adr/0081-search-history-and-scroll-restoration.md) [0139](../adr/0139-search-live-run-and-settlement.md)
 - A search asked for or a tag picked outside Search waits for restoration, since restoration replaces the draft.

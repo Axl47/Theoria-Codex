@@ -57,7 +57,7 @@ class SearchAutoplayTest {
             override fun observeWatchedPosts() = flow<Nothing> { awaitCancellation() }
         }
         val pending = SearchUiState(
-            content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, canLoadMore = true),
+            content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, continuation = searchContinuation(more = true)),
             restoration = SearchRestorationUiState.Restored(SearchScrollState(120, 0), 1L),
         )
         val page = SearchRequest(1L, SearchRequestKind.PAGE, pending.query.applied)

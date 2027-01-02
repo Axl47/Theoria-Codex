@@ -1,7 +1,6 @@
 package com.theoriacodex.app.search.state
 
-import com.theoriacodex.app.feed.FeedCursor
-import com.theoriacodex.app.search.SearchContinuation
+import com.theoriacodex.app.search.searchContinuation
 import com.theoriacodex.app.search.SearchExecutionResult
 import com.theoriacodex.app.search.SearchPageResult
 import com.theoriacodex.app.search.admits
@@ -47,19 +46,22 @@ class SearchRequestReducerTest {
     }
 
     @Test
-    fun `a new search drops what the old results continued from and a page request keeps it (ADR 0082)`() {
+    fun `the results on screen keep their place until an answer replaces them (ADR 0082)`() {
         val shown = root(1L, query("shown"))
         val state = showing(shown.query, listOf(post("one"))).let {
-            it.copy(execution = it.execution.copy(continuation = continuation(shown, more = true), pageRetrySource = SourceKey.PIXIV))
+            it.copy(execution = it.execution.copy(pageRetrySource = SourceKey.PIXIV))
         }
 
         val paging = state.reduce(SearchStateChange.BeginRequest(page(2L, state), retrySource = SourceKey.GELBOORU))
-        val replacing = state.reduce(SearchStateChange.BeginRequest(root(2L, query("other"))))
+        val other = root(2L, query("other"))
+        val replacing = state.reduce(SearchStateChange.BeginRequest(other))
+        val early = replacing.reduce(SearchStateChange.PartialResult(2L, success(other, listOf(post("two")), more = true)))
 
-        assertEquals(state.execution.continuation, paging.execution.continuation)
+        assertEquals(state.content.continuation, paging.content.continuation)
         assertEquals(SourceKey.GELBOORU, paging.execution.pageRetrySource)
-        assertNull(replacing.execution.continuation)
+        assertEquals(state.content.continuation, replacing.content.continuation)
         assertNull(replacing.execution.pageRetrySource)
+        assertNull(early.content.continuation)
     }
 
     @Test
@@ -79,7 +81,7 @@ class SearchRequestReducerTest {
         assertEquals(replacement, completed.content.results)
         assertEquals(listOf(status), completed.content.statuses)
         assertTrue(completed.content.canLoadMore)
-        assertEquals(answer.continuation, completed.execution.continuation)
+        assertEquals(answer.continuation, completed.content.continuation)
         assertTrue(completed.content.hasExecutedSearch)
         assertEquals(1, completed.content.displayVersion)
         assertEquals(11L, completed.execution.lastCompletedRequestId)
@@ -143,7 +145,7 @@ class SearchRequestReducerTest {
         val loading = showing(query("shown"), listOf(post("old"))).reduce(SearchStateChange.BeginRequest(request))
         val status = SourceRunStatus(SourceKey.PIXIV, SourceRunState.FAILED, errorMessage = "offline")
         val answer = SearchExecutionResult.Failure(
-            request.executionKey, request.query, request.sourceScope, listOf(status), "offline", continuation(request, more = true),
+            request.executionKey, request.query, request.sourceScope, listOf(status), "offline", continuation(request, more = false),
         )
 
         val failed = loading.reduce(SearchStateChange.RootResult(4L, answer))
@@ -155,7 +157,7 @@ class SearchRequestReducerTest {
         assertEquals(listOf(status), failed.content.statuses)
         assertFalse(failed.content.canLoadMore)
         assertEquals(SearchErrorUiState("offline", SearchRequestKind.REPLACE), failed.content.error)
-        assertEquals(answer.continuation, failed.execution.continuation)
+        assertEquals(answer.continuation, failed.content.continuation)
         assertNull(failed.execution.activeRequestId)
     }
 
@@ -215,6 +217,7 @@ class SearchRequestReducerTest {
         val failed = retrying.reduce(SearchStateChange.RequestFailed(13L, "network unavailable"))
 
         assertEquals(listOf(existing), failed.content.results)
+        assertEquals(initial.content.continuation, failed.content.continuation)
         assertEquals("network unavailable", failed.content.error?.message)
         assertEquals(SearchRequestKind.RETRY, failed.content.error?.requestKind)
         assertNull(failed.execution.activeRequestId)
@@ -246,7 +249,7 @@ class SearchRequestReducerTest {
         assertEquals(6L, partial.execution.activeRequestId)
         assertTrue(partial.execution.showingPartialResults)
         assertFalse(partial.content.canLoadMore)
-        assertNull(partial.execution.continuation)
+        assertNull(partial.content.continuation)
         assertEquals(request.query, partial.query.applied)
         assertSame(partial, stale)
     }
@@ -567,7 +570,7 @@ class SearchRequestReducerTest {
         val completed = initial.reduce(SearchStateChange.BeginRequest(request, retrySource = SourceKey.PIXIV))
             .reduce(SearchStateChange.PageResult(24L, answer))
 
-        assertEquals(answer.continuation, completed.execution.continuation)
+        assertEquals(answer.continuation, completed.content.continuation)
         assertNull(completed.execution.pageRetrySource)
     }
 
@@ -576,9 +579,7 @@ class SearchRequestReducerTest {
         val pixiv = SourceRunStatus(SourceKey.PIXIV, SourceRunState.SUCCESS)
         val exhausted = SourceRunStatus(SourceKey.GELBOORU, SourceRunState.EXCLUDED, errorMessage = "exhausted")
         val shown = root(1L, query("paged"))
-        val initial = showing(shown.query, emptyList(), listOf(pixiv, exhausted)).let {
-            it.copy(execution = it.execution.copy(continuation = continuation(shown, more = true)))
-        }
+        val initial = showing(shown.query, emptyList(), listOf(pixiv, exhausted))
         val request = page(23L, initial)
         val loading = initial.reduce(SearchStateChange.BeginRequest(request, retrySource = SourceKey.PIXIV))
         val failedPixiv = SourceRunStatus(SourceKey.PIXIV, SourceRunState.FAILED, errorMessage = "offline")
@@ -594,7 +595,7 @@ class SearchRequestReducerTest {
         for (ended in listOf(failed, threw)) {
             assertTrue(ended.content.canLoadMore)
             assertEquals(initial.query, ended.query)
-            assertEquals(initial.execution.continuation, ended.execution.continuation)
+            assertEquals(initial.content.continuation, ended.content.continuation)
             assertEquals(SourceKey.PIXIV, ended.execution.pageRetrySource)
         }
         assertEquals(listOf(pixiv, exhausted).sortedBy { it.source.id }, threw.content.statuses.sortedBy { it.source.id })
@@ -649,16 +650,11 @@ class SearchRequestReducerTest {
 
     private fun showing(query: Query, posts: List<Post>, statuses: List<SourceRunStatus> = emptyList()) = SearchUiState(
         query = SearchQueryUiState(draft = query, applied = query, appliedQueryHash = QueryHash.from(query)),
-        content = SearchContentUiState(cards = FeedCards(posts), statuses = statuses, hasExecutedSearch = true, canLoadMore = true),
+        content = SearchContentUiState(cards = FeedCards(posts), statuses = statuses, hasExecutedSearch = true, continuation = searchContinuation(more = true, query)),
     )
 
-    private fun continuation(request: SearchRequest, more: Boolean) = SearchContinuation(
-        executionKey = request.executionKey,
-        sourceScope = request.sourceScope,
-        enabledSources = emptySet(),
-        availableSources = emptyList(),
-        cursor = FeedCursor(request.query, pageTokens = mapOf(SourceKey.PIXIV to "next".takeIf { more })),
-    )
+    private fun continuation(request: SearchRequest, more: Boolean) =
+        searchContinuation(more, request.query, request.sourceScope)
 
     private fun success(
         request: SearchRequest,

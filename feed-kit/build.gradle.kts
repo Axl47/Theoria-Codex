@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testFixturesImplementation(project(":app-logic"))
+    testFixturesApi(testFixtures(project(":app-logic")))
     testFixturesImplementation(project(":core-domain"))
     testFixturesApi(testFixtures(project(":core-domain")))
     testFixturesImplementation(project(":core-data"))

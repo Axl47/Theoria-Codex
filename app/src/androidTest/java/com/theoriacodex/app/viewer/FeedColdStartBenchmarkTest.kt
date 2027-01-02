@@ -2,6 +2,7 @@
 
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.app.search.searchContinuation
 import android.os.Process
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -387,7 +388,7 @@ class FeedColdStartBenchmarkTest {
                 else -> null
             }
             SearchUiState(
-                content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, canLoadMore = beyondCache && !refreshing),
+                content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true, continuation = searchContinuation(more = beyondCache && !refreshing)),
                 execution = SearchExecutionUiState(request = request),
                 restoration = SearchRestorationUiState.Restored(scrollState = pending, scrollRequestId = 1),
             )
