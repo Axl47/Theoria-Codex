@@ -35,7 +35,7 @@ class SettingsNavigationJourneyTest : AppJourneyFixture() {
     fun searchAndControlsShareTheSamePreferenceAcrossRelaunch() {
         launch()
         openSettings()
-        activate(compose.onNodeWithText("Recommendation profile"))
+        activate(compose.onNodeWithText("Profile"))
         compose.onNodeWithText("New profile").assertIsDisplayed()
         pressSystemBack()
         activate(compose.onNodeWithContentDescription("Search settings"))

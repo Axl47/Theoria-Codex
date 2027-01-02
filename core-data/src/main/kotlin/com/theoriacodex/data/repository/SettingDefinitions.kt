@@ -106,7 +106,7 @@ object SettingChoices {
 
 object SettingDestinations {
     val Home = SettingDestination("settings", "Settings", listOf("preferences", "options"))
-    val Profile = SettingDestination("profile", "Recommendation profile", listOf("switch profile", "rename profile", "new profile"))
+    val Profile = SettingDestination("profile", "Profile", listOf("recommendation profile", "switch profile", "rename profile", "new profile"))
     val OpenLinks = SettingDestination("open-links", "Open links in Theoria", listOf("default browser", "supported links", "app links"))
     val AppLock = SettingDestination("app-lock", "App lock", listOf("fingerprint", "face", "screen lock", "biometrics"))
     val Stats = SettingDestination("stats", "Your stats", listOf("stats", "statistics", "usage"))

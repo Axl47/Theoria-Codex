@@ -349,7 +349,7 @@ private fun ProfileDeleteDialog(state: SettingsUiState, onAction: (SettingsActio
     } ?: return
     ConfirmDialog(
         title = "Delete profile?",
-        text = "Delete profile \"${profile.name}\" with its likes and Codices? This cannot be undone.",
+        text = "Delete profile \"${profile.name}\" with its likes, Codices and stats? This cannot be undone.",
         confirmLabel = "Delete",
         onConfirm = { onAction(SettingsAction.ConfirmRemoveProfile) },
         onDismiss = { onAction(SettingsAction.DismissRemoveProfile) },
@@ -370,13 +370,17 @@ internal fun recoveredStoreSummary(
     append(").")
 }
 
-internal fun sourceAccountsSummary(accounts: SettingsAccountUiState): String {
+internal fun sourceAccountsSummary(accounts: SettingsAccountUiState): String? {
     val configuredCount = listOf(
         accounts.pixivConnected,
         accounts.gelbooruConfigured,
         accounts.rule34XxxConfigured,
     ).count { it }
-    return "$configuredCount connected"
+    return when (configuredCount) {
+        0 -> null
+        1 -> "1 account"
+        else -> "$configuredCount accounts"
+    }
 }
 
 internal fun cacheSummary(thumbnailCount: Int, fullImageCount: Int): String {

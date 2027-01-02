@@ -137,7 +137,7 @@ private fun UpdateOperationCard(onContinue: () -> Unit, content: @Composable Col
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             content()
-            TextButton(onClick = onContinue) { Text("Continue current version") }
+            TextButton(onClick = onContinue) { Text("Cancel update") }
         }
     }
 }

@@ -16,9 +16,11 @@ class SettingsSummaryPresentationTest {
             gelbooruApiKeyInput = "secret",
         )
 
-        val summary = sourceAccountsSummary(accounts)
+        val summary = checkNotNull(sourceAccountsSummary(accounts))
 
-        assertEquals("2 connected", summary)
+        assertEquals("2 accounts", summary)
+        assertEquals("1 account", sourceAccountsSummary(accounts.copy(pixivConnected = false)))
+        assertEquals(null, sourceAccountsSummary(SettingsAccountUiState()))
         assertFalse(summary.contains("secret"))
     }
 
