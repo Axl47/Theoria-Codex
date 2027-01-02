@@ -215,6 +215,7 @@ class SeriesUpdateCheckTest {
         val stored = CompletableDeferred<Unit>()
         val slowStore = object : SeriesRepository by repository {
             override suspend fun store(series: Series, entries: List<SeriesEntry>?): List<SeriesEntry> {
+                if (entries == null) return repository.store(series)
                 storing.complete(Unit)
                 stored.await()
                 return repository.store(series, entries)

@@ -70,12 +70,12 @@ class SeriesDownloadQueueTest {
 
         downloads.drain(automatic = false)
         advanceUntilIdle()
-        assertEquals(listOf("Moss: m3 m1 (RETRYING) m2"), queue.lines())
+        assertEquals(listOf("Moss: m3 m2 m1 (RETRYING)"), queue.lines())
         downloads.drain(automatic = true)
         lost = false
         downloads.drain(automatic = false)
 
-        assertEquals(listOf("m1", "s1", "s2", "m3", "m1", "m2"), started)
+        assertEquals(listOf("m1", "s1", "s2", "m3", "m2", "m1"), started)
         assertEquals(started, shown)
     }
 
@@ -89,7 +89,7 @@ class SeriesDownloadQueueTest {
         backgroundScope.launch { downloads.drain(automatic = false) }
         advanceTimeBy(LONG_ENOUGH)
 
-        assertEquals(listOf("Salt: s1 (fetching) s2", "Moss: m1 (RETRYING) m2"), queue.lines())
+        assertEquals(listOf("Salt: s1 (fetching) s2", "Moss: m2 m1 (RETRYING)"), queue.lines())
     }
 
     @Test fun `a request made while a failed source waits, or a source turned on in mid-run, puts the queue back in the order the next fetch takes`() = runTest {

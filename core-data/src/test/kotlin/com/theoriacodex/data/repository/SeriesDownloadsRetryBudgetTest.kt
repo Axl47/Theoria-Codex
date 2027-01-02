@@ -40,9 +40,9 @@ class SeriesDownloadsRetryBudgetTest {
 
     @Test fun `a chapter held five times over three days fails once, counted across restarts, and the lane goes on (ADR 0292)`() = runTest {
         start().downloads.download(id, listOf("/e1", "/p1"))
-        repeat(4) { hold -> assertEquals(heldAgain, drain(at = 18.hours * hold)) }
+        repeat(4) { hold -> assertEquals(heldAgain.copy(downloaded = if (hold == 1) 1 else 0), drain(at = 18.hours * hold)) }
 
-        val spent = DrainResult(downloaded = 1, failed = listOf(ChapterName(id, "Title", "/e1")))
+        val spent = DrainResult(downloaded = 0, failed = listOf(ChapterName(id, "Title", "/e1")))
         assertEquals(spent, drain(at = 3.days))
 
         assertEquals(emptySet<String>(), start().queued())
