@@ -3,6 +3,7 @@ package com.theoriacodex.app.vision
 import com.theoriacodex.data.repository.DescriptionVectorRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.vision.DescriptionSearch
 import com.theoriacodex.domain.vision.LibraryScope
@@ -15,6 +16,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class LibraryDescriptionSearch(
@@ -24,6 +29,7 @@ class LibraryDescriptionSearch(
     scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val pageSize: Int = PAGE_SIZE,
+    private val look: suspend (Post) -> PictureResult = { PictureResult.Unavailable },
     openModel: (model: File, merges: File) -> ClipTextModel = ::ClipTextEncoder,
 ) : DescriptionSearch {
     override val ready: StateFlow<Boolean> = store.ready
@@ -45,6 +51,26 @@ class LibraryDescriptionSearch(
             return@withContext PhraseRank.Failed
         }
         if (store.installation.value != installation) PhraseRank.Unavailable else ranked
+    }
+
+    private val reading = Mutex()
+    private val looking = Semaphore(LOOKS_AT_ONCE)
+    private var phraseRead: Pair<String, PictureVector?>? = null
+
+    override suspend fun fit(phrase: String, post: Post): Float? = withContext(dispatcher) {
+        val wanted = reading.withLock { phraseRead?.takeIf { it.first == phrase } ?: (phrase to read(phrase)).also { phraseRead = it } }.second
+        val picture = wanted?.let { looking.withPermit { look(post) } } as? PictureResult.Analysed
+        picture?.let { PictureVector.of(it.embedding) }?.let(wanted::likeness)
+    }
+
+    private suspend fun read(phrase: String): PictureVector? {
+        val installation = store.installation.value ?: return null
+        val embedding = runCatchingPreservingCancellation { holder.use { it.embed(phrase) } }.getOrElse { error ->
+            unreadable(error, installation)
+            return null
+        }
+        holder.release()
+        return PictureVector.of(PictureEmbedding.encode(embedding))
     }
 
     suspend fun release() = holder.release()
@@ -69,5 +95,6 @@ class LibraryDescriptionSearch(
 
     private companion object {
         const val PAGE_SIZE = 2_000
+        const val LOOKS_AT_ONCE = 6
     }
 }

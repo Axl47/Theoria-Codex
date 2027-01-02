@@ -75,6 +75,10 @@ interface ForYouRouteEngine {
 
     fun takeCodexSeed(profileId: String): CodexLaneSeed? = null
 
+    fun readsMoods(source: SourceKey): Boolean = false
+
+    suspend fun mood(request: ForYouFeedRequest, sentence: String, without: Set<String>): MoodLookup = MoodLookup.Unreachable
+
     suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = emptyList()
 
     suspend fun rememberDeck(request: ForYouFeedRequest, posts: List<Post>) = Unit

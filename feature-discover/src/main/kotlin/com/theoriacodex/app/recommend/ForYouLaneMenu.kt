@@ -21,8 +21,11 @@ internal fun forYouLaneActions(lane: ForYouLaneChoice, owner: ForYouDeckViewMode
     TagChipAction("Play") { owner.playLane(lane.laneId) },
     if (lane.softened) TagChipAction("Show more of this") { owner.showMore(lane.laneId) }
     else TagChipAction("Show less of this") { owner.showLess(lane.laneId) },
-    TagChipAction("Snooze for today") { owner.snooze(lane.laneId) },
-)
+) + if (lane.mood) {
+    listOf(TagChipAction("Edit mood") { owner.moods.edit(true) }, TagChipAction("Remove", owner.moods::drop))
+} else {
+    listOf(TagChipAction("Snooze for today") { owner.snooze(lane.laneId) })
+}
 
 @Composable
 internal fun ForYouLaneChip(

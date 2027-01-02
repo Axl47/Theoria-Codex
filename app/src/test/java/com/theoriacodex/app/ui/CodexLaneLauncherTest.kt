@@ -117,7 +117,7 @@ class CodexLaneLauncherTest {
         launcher.launch(request("codex", displayed = listOf(post("shown", "shown-tag"))))
         scope.runCurrent()
 
-        assertEquals(listOf("shown-tag"), published.single().lanes.map { it.tag })
+        assertEquals(listOf("shown-tag"), published.single().lanes.flatMap { it.tags })
         assertEquals(1, showed)
     }
 }

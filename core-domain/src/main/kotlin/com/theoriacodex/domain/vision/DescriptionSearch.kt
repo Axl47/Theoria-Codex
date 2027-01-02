@@ -1,5 +1,6 @@
 package com.theoriacodex.domain.vision
 
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,8 @@ interface DescriptionSearch {
     val ready: StateFlow<Boolean>
 
     suspend fun rank(phrase: String, scope: LibraryScope): PhraseRank
+
+    suspend fun fit(phrase: String, post: Post): Float? = null
 
     object None : DescriptionSearch {
         override val ready: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()

@@ -117,7 +117,7 @@ fun <S> appPictures(
         descriptions.forget()
     }
     descriptions = DescriptionIndex(descriptionModel, vectors, pictures, scope, signatures::failPreviews)
-    descriptionSearch = LibraryDescriptionSearch(descriptionModel, vectors, tagger::loadedLibrary, scope)
+    descriptionSearch = LibraryDescriptionSearch(descriptionModel, vectors, tagger::loadedLibrary, scope, look = descriptions::analyzeStill)
     scope.launch {
         runCatchingPreservingCancellation { tagger.reconcile() }.onFailure { Diagnostics.report("vision", "Old picture tags could not be removed", it) }
         runCatchingPreservingCancellation { descriptions.reconcile() }

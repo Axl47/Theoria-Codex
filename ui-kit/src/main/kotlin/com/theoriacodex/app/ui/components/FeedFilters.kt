@@ -185,9 +185,11 @@ fun FeedFilterSheet(
     modifier: Modifier = Modifier,
     title: String = "Filters",
     onTriage: (() -> Unit)? = null,
+    instead: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ExpandedBottomSheet(onDismiss) {
+        if (instead != null) return@ExpandedBottomSheet instead()
         Column(
             modifier = modifier
                 .fillMaxWidth()

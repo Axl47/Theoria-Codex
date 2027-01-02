@@ -45,14 +45,14 @@ class CodexLaneSeedTest {
     fun `a tag on a single post and a tag every post shares both count`() {
         val posts = listOf(post(SourceKey.GELBOORU, "a", "fox", "solo"))
 
-        assertEquals(listOf("fox", "solo"), seed(posts)?.lanes?.map(CodexLaneTag::tag))
+        assertEquals(listOf("fox", "solo"), seed(posts)?.lanes?.flatMap(CodexLaneTag::tags))
     }
 
     @Test
     fun `file tags and image text tags are never seeds, but a Codex's one defining tag still launches (ADR 0249)`() {
         val posts = listOf(post(SourceKey.GELBOORU, "a", "highres", "watermark", "fox"), post(SourceKey.GELBOORU, "b", "highres", "fox"))
 
-        assertEquals(listOf("fox"), seed(posts)?.lanes?.map(CodexLaneTag::tag))
+        assertEquals(listOf("fox"), seed(posts)?.lanes?.flatMap(CodexLaneTag::tags))
     }
 
     @Test

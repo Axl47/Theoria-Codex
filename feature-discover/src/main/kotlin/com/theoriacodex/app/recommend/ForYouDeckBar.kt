@@ -139,14 +139,19 @@ internal fun ForYouFilterSheet(
     laneActions: (ForYouLaneChoice) -> List<TagChipAction>,
     onFocusLane: (laneId: String) -> Unit,
     onWakeLane: (ForYouLaneDialKey) -> Unit,
+    moodCallbacks: MoodCallbacks,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val hiddenTags = LocalHiddenTagsOpener.current
-    FeedFilterSheet(onDismiss = onDismiss, onReset = onReset) {
-        if (mix != null && (mix.lanes.isNotEmpty() || mix.snoozed.isNotEmpty())) {
+    val editing = mix?.mood?.takeIf(ForYouMood::editing)
+    val field: (@Composable () -> Unit)? = editing?.let { mood -> { MoodField(mood, moodCallbacks.onDeal, onDismiss) } }
+    FeedFilterSheet(onDismiss = onDismiss, onReset = onReset, instead = field) {
+        val mood = mix?.mood?.takeIf { it.offered || it.sentence != null }
+        if (mix != null && (mood != null || mix.lanes.isNotEmpty() || mix.snoozed.isNotEmpty())) {
             FilterSection("Mix") {
-                mix.lanes.forEach { lane ->
+                if (mood != null) MoodChip(mood.sentence, moodCallbacks)
+                mix.lanes.filterNot(ForYouLaneChoice::mood).forEach { lane ->
                     MixLaneChip(lane, laneActions(lane)) {
                         onDismiss()
                         onFocusLane(lane.laneId)

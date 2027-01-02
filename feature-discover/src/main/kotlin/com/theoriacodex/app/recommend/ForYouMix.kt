@@ -127,7 +127,7 @@ internal class ForYouMix(
 
     private var holds = true
 
-    private val holding: Boolean get() = holds && released.isEmpty() && lanes.any(::holdsBack)
+    private val holding: Boolean get() = holds && released.isEmpty() && lanes.any(::holdsBack) && lanes.none { it.lane.mood && it.buffer.isNotEmpty() }
 
     private fun holdsBack(lane: MixLane) = lane.lane.codexId != null && !lane.settled
 
@@ -136,6 +136,7 @@ internal class ForYouMix(
     suspend fun awaitSortLimit() {
         val opening = openingSorts?.takeIf { released.isEmpty() } ?: return delay(TASTE_BOUND_MS)
         opening.join()
+        if (!holding) delay(TASTE_BOUND_MS - CODEX_SORT_MS)
     }
 
     fun stopHolding(): Boolean = holding.also { holds = false }
@@ -226,6 +227,7 @@ internal class ForYouMix(
 internal enum class Replan { Idle, Planning, Failed }
 
 private fun ForYouLane.labelAmong(lanes: List<ForYouLane>): String {
+    if (mood) return label
     val twins = lanes.filter { it.label == label }
     if (twins.size < 2) return label
     val named = if (twins.any { it.source != source }) "$label · ${source.displayName()}" else label

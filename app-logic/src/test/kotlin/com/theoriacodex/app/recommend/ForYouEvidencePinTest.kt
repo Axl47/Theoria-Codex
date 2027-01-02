@@ -146,7 +146,7 @@ class ForYouEvidencePinTest {
             |rarity=[0.510826, 0.916291, 1.609438, 0.916291, 0.916291]
             |saveRelevance={a=0.000000, b=0.072557}
             |taxonomy=[[TAG/null/猫/cat, TAG/null/青空/blue sky], [TAG/null/fox_ears/null, TAG/null/1girl/null, TAG/null/watermark/null], [TAG/null/full color/null], [TAG/null/-sketch/null, TAG/null/cat/null]]
-            |seed=[CodexLaneTag(source=PIXIV, tag=猫), CodexLaneTag(source=PIXIV, tag=青空), CodexLaneTag(source=GELBOORU, tag=fox_ears), CodexLaneTag(source=GELBOORU, tag=1girl)]
+            |seed=[CodexLaneTag(source=PIXIV, tags=[猫]), CodexLaneTag(source=PIXIV, tags=[青空]), CodexLaneTag(source=GELBOORU, tags=[fox_ears]), CodexLaneTag(source=GELBOORU, tags=[1girl])]
             |""".trimMargin()
     }
 }

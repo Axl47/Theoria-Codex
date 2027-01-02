@@ -21,6 +21,7 @@ internal class ForYouLaneControls(
     private var dials = ForYouLaneDials()
     private var loaded = CompletableDeferred<Unit>()
     private var observing: Job? = null
+    private var lessMood = false
 
     fun watch(profileId: String) {
         observing?.cancel()
@@ -38,7 +39,8 @@ internal class ForYouLaneControls(
     suspend fun ready() = loaded.await()
 
     fun weigh(mix: ForYouMix) {
-        mix.baseWeights = mix.every.associate { it.origin.laneId to baseWeight(it.lane) }.filterValues { it != 1.0 }
+        val moodLanes = mix.every.count { it.lane.mood }
+        mix.baseWeights = mix.every.associate { it.origin.laneId to if (it.lane.mood) moodWeight(moodLanes) else baseWeight(it.lane) }.filterValues { it != 1.0 }
     }
 
     fun snoozed(): Set<ForYouLaneDialKey> = dials.snoozedOn(today())
@@ -47,9 +49,14 @@ internal class ForYouLaneControls(
 
     fun wake(profileId: String, lane: ForYouLaneDialKey) = write(profileId) { dials, _ -> dials.copy(snoozed = dials.snoozed - lane) }
 
-    fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { dials, _ -> dials.copy(showLess = dials.showLess + lane.anchor()) }
+    fun softenMood(less: Boolean) {
+        lessMood = less
+        onChanged()
+    }
 
-    fun showMore(profileId: String, lane: ForYouLane) = write(profileId) { dials, _ ->
+    fun showLess(profileId: String, lane: ForYouLane) = if (lane.mood) softenMood(true) else write(profileId) { dials, _ -> dials.copy(showLess = dials.showLess + lane.anchor()) }
+
+    fun showMore(profileId: String, lane: ForYouLane) = if (lane.mood) softenMood(false) else write(profileId) { dials, _ ->
         dials.copy(showLess = dials.showLess - lane.tags.mapTo(mutableSetOf()) { ForYouLaneDialKey.of(lane.source, it) })
     }
 
@@ -64,6 +71,9 @@ internal class ForYouLaneControls(
 
     private fun today(): Long = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
+    private fun moodWeight(lanes: Int): Double =
+        CODEX_LANE_WEIGHT * (CODEX_LANES.toDouble() / lanes).coerceAtMost(1.0) * (if (lessMood) SHOW_LESS_WEIGHT else 1.0)
+
     private fun baseWeight(lane: ForYouLane): Double =
         (if (lane.codexId != null) CODEX_LANE_WEIGHT else 1.0) *
             (if (lane.tags.matchesDial(lane.source, dials.showLess)) SHOW_LESS_WEIGHT else 1.0)
@@ -71,6 +81,7 @@ internal class ForYouLaneControls(
     private companion object {
         const val SHOW_LESS_WEIGHT = 0.25
         const val CODEX_LANE_WEIGHT = 3.0
+        const val CODEX_LANES = 4
     }
 }
 

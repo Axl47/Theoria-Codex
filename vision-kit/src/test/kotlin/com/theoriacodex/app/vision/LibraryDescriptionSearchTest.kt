@@ -6,6 +6,7 @@ import com.theoriacodex.data.repository.DescriptionVector
 import com.theoriacodex.data.repository.DescriptionVectorRepository
 import com.theoriacodex.data.repository.SignaturePage
 import com.theoriacodex.data.repository.VisionCommit
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -72,6 +73,11 @@ class LibraryDescriptionSearchTest {
         override suspend fun clearDescriptions(keepModelId: String?) = error("search never clears")
     }
 
+    private fun post(id: PostId) = Post(
+        id = id, preview = ImageRef(null, null, null), full = null, pageUrl = null, width = null, height = null,
+        canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    )
+
     private class Phrases(private val vector: FloatArray) : ClipTextModel {
         var opened = 0
 
@@ -113,5 +119,23 @@ class LibraryDescriptionSearchTest {
         assertEquals(PhraseRank.Unavailable, search.rank("anything", library))
         assertEquals(0, phrases.opened)
         assertTrue(vectors.reads.isEmpty())
+    }
+
+    @Test
+    fun `a post fits a phrase by its picture, and the phrase is read once`() = runBlocking {
+        val phrases = Phrases(floatArrayOf(1f, 0f))
+        val looks = mapOf(id(1) to floatArrayOf(0.8f, 0.6f), id(2) to floatArrayOf(0f, 1f))
+        val search = LibraryDescriptionSearch(
+            store(installed = true), Vectors(emptyList(), undescribed = 0), { PredictedTagIndex.Empty }, scope,
+            look = { post -> looks[post.id]?.let { PictureResult.Analysed(emptyList(), PictureEmbedding.encode(it)) } ?: PictureResult.Unreachable },
+            openModel = { _, _ -> phrases.also { it.opened++ } },
+        )
+
+        val fits = (1..3).map { search.fit("rain", post(id(it))) }
+
+        assertEquals(0.8f, fits[0]!!, 0.01f)
+        assertEquals(0f, fits[1]!!, 0.01f)
+        assertEquals(null, fits[2])
+        assertEquals(1, phrases.opened)
     }
 }
