@@ -204,6 +204,17 @@ class Rule34PahealSourceAdapterTest {
     }
 
     @Test
+    fun `a refused trending listing is a failure, and one without posts is empty`() = runTest {
+        suspend fun trending(status: Int) = Rule34PahealSourceAdapter(
+            httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = status, body = "<html></html>") },
+        ).trendingTags(limit = 2)
+
+        assertEquals(SourceFailureReason.NETWORK, sourceFailureReason { trending(503) })
+        assertEquals(SourceFailureReason.RATE_LIMITED, sourceFailureReason { trending(429) })
+        assertTrue(trending(200).isEmpty())
+    }
+
+    @Test
     fun `trending cancellation is not degraded to an empty list`() = runTest {
         val expected = CancellationException("source changed")
         val adapter = Rule34PahealSourceAdapter(
