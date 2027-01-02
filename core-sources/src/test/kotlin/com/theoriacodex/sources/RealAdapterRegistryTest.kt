@@ -92,7 +92,6 @@ class RealAdapterRegistryTest {
     fun `browsing fails typed on an oversized body, and json sources refuse a malformed answer`() = runTest {
         val oversized = browseOutcomes(FailingTransport { throw SourceHttpBodyTooLargeException(maxBodyBytes = 1) })
         val malformed = browseOutcomes(FailingTransport { SourceByteResponse(200, "<html><body>Something went wrong</body></html>".toByteArray()) })
-        val suggestionsFallBackToNone = setOf("RULE34VIDEO.autocompleteTags", "RULE34GEN.autocompleteTags")
         val markupReads = setOf(
             "RULE34PAHEAL.search",
             "RULE34VIDEO.search",
@@ -107,7 +106,7 @@ class RealAdapterRegistryTest {
         assertEquals(oversized.keys, malformed.keys)
         assertEquals(
             emptyMap<String, String>(),
-            oversized.filter { (call, outcome) -> outcome != if (call in suggestionsFallBackToNone) "answered" else "PARSE" },
+            oversized.filterValues { outcome -> outcome != "PARSE" },
         )
         assertEquals(
             emptyMap<String, String>(),

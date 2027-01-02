@@ -28,6 +28,7 @@ data class ViewerFeedSnapshot(
     val canLoadMore: Boolean = false,
     val loadingMore: Boolean = false,
     val pageFailed: Boolean = false,
+    val loadGeneration: Long = 0L,
     val retainedLikedPostIds: Set<PostId> = emptySet(),
     val relatedPosts: RelatedPostsUiState = RelatedPostsUiState.Idle,
     val folded: List<Post> = emptyList(),

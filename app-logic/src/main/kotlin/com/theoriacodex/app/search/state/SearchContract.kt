@@ -63,7 +63,8 @@ data class SearchUiState(
 
     val hasPendingChanges: Boolean
         get() = query.draft != query.applied ||
-            query.draftSourceScope != query.appliedSourceScope
+            query.draftSourceScope != query.appliedSourceScope ||
+            execution.showsInterruptedSearch
 
     val validationMessage: String?
         get() = suggestions.inputError ?: query.validationMessage
@@ -199,6 +200,7 @@ data class SearchExecutionUiState(
     val pageRetrySource: SourceKey? = null,
     val lastCompletedRequestId: Long? = null,
     val liveSearchWaiting: Boolean = false,
+    val showsInterruptedSearch: Boolean = false,
 ) {
     val activeRequestId: Long? get() = request?.id
     val activeKind: SearchRequestKind? get() = request?.kind
@@ -216,6 +218,7 @@ data class SearchRequest(
     val executionKey: String = QueryHash.from(query),
     val shownQuery: Query? = null,
     val cachedFirstPage: CachedFirstPage = CachedFirstPage.NONE,
+    val replaces: SearchContinuation? = null,
 ) {
     val isPage: Boolean get() = kind == SearchRequestKind.PAGE
 }

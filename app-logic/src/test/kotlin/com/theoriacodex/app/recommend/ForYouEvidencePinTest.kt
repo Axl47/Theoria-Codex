@@ -137,7 +137,7 @@ class ForYouEvidencePinTest {
             |interest={-sketch=0.999999, 1girl=0.999999, cat=0.999999, fox ears=3.999999, full color=0.999999, watermark=0.999999, 夕焼け=0.999999, 猫=0.999999, 青空=0.999999}
             |pictures={cat=1.350000, fox ears=0.600000, hatsune miku=0.800000} posts={cat=2, fox ears=1, hatsune miku=1} kept=3
             |feedShare={1girl=0.909091, blue sky=0.090909, cat=0.090909, fox ears=0.909091, hatsune miku=0.909091, watermark=0.909091}
-            |affinities p1=cat:0.999999/1.499999/false/true/false, blue sky:0.000000/0.500000/false/true/false
+            |affinities p1=blue sky:0.999999/1.499999/false/true/false, cat:0.999999/1.199999/false/true/false
             |affinities b1=fox_ears:3.999999/3.824999/true/false/false, watermark:0.999999/1.499999/true/false/false, hatsune_miku:0.000000/0.500000/true/false/false, 1girl:0.999999/0.375000/true/false/false
             |affinities n1=full color:0.999999/1.499999/false/true/false, artist x:0.000000/0.500000/false/true/false, english:0.000000/0.500000/false/true/false
             |affinities d1=-sketch:0.999999/1.499999/false/true/false, cat:0.999999/1.499999/false/true/false

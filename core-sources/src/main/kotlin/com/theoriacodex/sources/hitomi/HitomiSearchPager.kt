@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.hitomi
 
+import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.query.QueryHash
@@ -46,11 +47,12 @@ internal class HitomiSearchPager(
         }
 
         val startsSearch = decodedToken == null
-        val secondaryIncludes = compiled.secondaryIncludes(primary.key)
-            .map { index -> nozomiReader.membershipFor(index, startsSearch) }
+        val includeIndexes = compiled.secondaryIncludes(primary.key)
+        val memberships = (includeIndexes + compiled.exclusions)
+            .mapConcurrent { index -> nozomiReader.membershipFor(index, startsSearch) }
+        val secondaryIncludes = memberships.take(includeIndexes.size)
         if (secondaryIncludes.any(IntArray::isEmpty)) return EMPTY_PAGE
-        val exclusions = compiled.exclusions
-            .map { index -> nozomiReader.membershipFor(index, startsSearch) }
+        val exclusions = memberships.drop(includeIndexes.size)
 
         return if (query.sort == SortMode.RANDOM) {
             randomPage(walk, decodedToken?.randomSnapshotFingerprint, secondaryIncludes, exclusions)
@@ -125,14 +127,14 @@ internal class HitomiSearchPager(
     private suspend fun choosePrimary(options: List<CompiledIndex>): CompiledIndex {
         require(options.isNotEmpty()) { "Hitomi search requires a primary index" }
         if (options.size == 1) return options.single()
-        val estimates = options.associateWith { option ->
-            option.inlineIds?.size?.toLong()
+        val estimates = options.mapConcurrent { option ->
+            option to (option.inlineIds?.size?.toLong()
                 ?: option.term
                     ?.termCacheKey()
                     ?.let(suggestionCounts::get)
                     ?.toLong()
-                ?: nozomiReader.nozomiSize(option.url)
-        }
+                ?: nozomiReader.nozomiSize(option.url))
+        }.toMap()
         return options.minWithOrNull(
             compareBy<CompiledIndex> { option -> estimates.getValue(option) }
                 .thenBy(CompiledIndex::key),

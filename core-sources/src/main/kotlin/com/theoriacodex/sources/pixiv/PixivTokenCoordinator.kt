@@ -57,9 +57,7 @@ class PixivTokenCoordinator(
         val refreshed = try {
             refresh(requireTokens(session.tokens).refreshToken)
         } catch (failure: SourceAdapterException) {
-            if (failure.reason == SourceFailureReason.AUTH_EXPIRED || failure.reason == SourceFailureReason.AUTH_REQUIRED) {
-                credentialsProvider.commitPixivRefresh(session, null)
-            }
+            if (failure.cause is PixivGrantRefusedException) credentialsProvider.commitPixivRefresh(session, null)
             throw failure
         }
         if (!credentialsProvider.commitPixivRefresh(session, refreshed)) {

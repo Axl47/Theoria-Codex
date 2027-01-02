@@ -1,6 +1,7 @@
 package com.theoriacodex.app.triage
 
 import com.theoriacodex.app.recommend.TagAffinityInputs
+import com.theoriacodex.app.recommend.tagAffinities
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -82,6 +83,27 @@ class TriageRulesTest {
     @Test fun `hide candidates skip query tags and hidden tags in any spelling`() {
         val candidates = hideCandidates(post("cat", "Blue_Sky", "tree", "dog"), counts, listOf("blue sky", "DOG"))
         assertEquals(listOf("tree", "cat"), candidates)
+    }
+
+    @Test fun `a translation hides and counts as the native tag it names`() {
+        val pixiv = post("青空", "blue sky", "猫", "cat", "木", "tree").let { post ->
+            post.copy(
+                id = PostId(SourceKey.PIXIV, post.id.sourcePostId),
+                taxonomy = listOf(
+                    PostTaxonomyTerm("青空", translation = "blue sky"), PostTaxonomyTerm("猫", translation = "cat"),
+                    PostTaxonomyTerm("木", translation = "tree"),
+                ),
+            )
+        }
+        val liked = TagAffinityInputs(likedCounts = mapOf("青空" to 6), likes = 20, keptInterest = mapOf("青空" to 6.0))
+        assertEquals(listOf("猫", "木", "青空"), hideCandidates(pixiv, liked, emptyList()))
+        assertEquals(listOf("木", "青空"), hideCandidates(pixiv, liked, listOf("Cat")))
+        val watched = liked.copy(
+            watchedBySource = mapOf(SourceKey.PIXIV to 40L),
+            watchedByTag = mapOf(SourceKey.PIXIV to mapOf("木" to 38L)),
+        )
+        assertEquals(listOf("猫", "青空"), hideCandidates(pixiv, watched, emptyList()))
+        assertTrue(tagAffinities(pixiv, watched).single { it.tag == "tree" }.universal)
     }
 
     @Test fun `a universal tag is never offered, however little it is liked (ADR 0089)`() {

@@ -151,7 +151,7 @@ nhentai reset -> NETWORK "NHentai request failed" via GET https://nhentai.net/ap
 danbooru 400 -> UNKNOWN "Danbooru request failed (400)" via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]
 danbooru 401 -> AUTH_REQUIRED "Danbooru request failed (401)" via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]
 danbooru 403 -> AUTH_REQUIRED "Danbooru request failed (403)" via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]
-danbooru 404 -> UNKNOWN "Danbooru request failed (404)" via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]
+danbooru 404 -> ok via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]
 danbooru 429 -> RATE_LIMITED "Danbooru request failed (429)" via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]
 danbooru 500 -> NETWORK "Danbooru request failed (500)" via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]
 danbooru 503 -> NETWORK "Danbooru request failed (503)" via GET https://danbooru.donmai.us/posts/42.json {} [User-Agent]

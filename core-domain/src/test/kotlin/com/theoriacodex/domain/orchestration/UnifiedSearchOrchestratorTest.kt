@@ -392,6 +392,22 @@ class UnifiedSearchOrchestratorTest {
     }
 
     @Test
+    fun `an excluded tag matches however the source spells it`() = runTest {
+        for ((source, spelling) in listOf(SourceKey.PIXIV to "Long Hair", SourceKey.IWARA to "long_hair", SourceKey.RULE34PAHEAL to "Long_Hair")) {
+            val adapter = FakeAdapter(source, supportedCapabilities().copy(supportsExcludeTagsServerSide = false),
+                listOf(post(source, "kept", listOf("longhair")), post(source, "left out", listOf(spelling))))
+            val query = sampleQuery().copy(excludeTerms = listOf(SearchTerm("long hair")))
+            val orchestrator = testOrchestrator(mapOf(source to adapter))
+
+            val unified = orchestrator.search(query, setOf(source), emptyMap(), emptyMap()).items
+            val single = orchestrator.searchSource(adapter, query.copy(mode = QueryMode.Source(source)), null).items
+
+            assertEquals(source.id, listOf("kept"), unified.map { it.id.sourcePostId })
+            assertEquals(source.id, listOf("kept"), single.map { it.id.sourcePostId })
+        }
+    }
+
+    @Test
     fun `propagates typed source failure reason`() = runTest {
         val orchestrator = testOrchestrator(
             adaptersBySource = mapOf(

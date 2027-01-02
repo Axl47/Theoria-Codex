@@ -2,10 +2,12 @@ package com.theoriacodex.app.search
 
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.data.repository.InMemoryQueryRepository
 import com.theoriacodex.data.repository.InMemoryRecentsRepository
 import com.theoriacodex.data.repository.QueryRepository
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
@@ -76,6 +78,51 @@ internal class LiveSearchViewModelTest : SearchViewModelTestFixture() {
         advanceUntilIdle()
         assertEquals(listOf("fast-result"), resultIds(owner))
         assertEquals(listOf("fast"), owner.state.value.query.applied.includeTags)
+    }
+
+    @Test fun `undoing an edit while its search runs keeps the results paging`() = runTest(mainDispatcherRule.dispatcher) {
+        val adapter = ViewModelSearchAdapter()
+        val owner = searched(adapter, "paged")
+        owner.onAction(SearchAction.RestoreDraftTerms(listOf(SearchTermGroup.single(SearchTerm("slow"))), emptyList()))
+        advanceTimeBy(601); runCurrent()
+        adapter.slowSearchStarted.await()
+        owner.onAction(SearchAction.RestoreDraftTerms(listOf(SearchTermGroup.single(SearchTerm("paged"))), emptyList()))
+        adapter.releaseSlowSearch.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("paged-result"), resultIds(owner))
+
+        owner.onAction(SearchAction.LoadNextPage)
+        advanceUntilIdle()
+        assertEquals(listOf("paged-result", "paged-page"), resultIds(owner))
+    }
+
+    @Test fun `each finished page moves the viewer feed's load generation, also one that adds no posts`() = runTest(mainDispatcherRule.dispatcher) {
+        val adapter = ViewModelSearchAdapter()
+        val repeated = adapter.onSearch(emptySearchQuery(), null).items
+        adapter.onSearch = { _, _ -> Page(repeated, "next") }
+        val owner = searched(adapter, "a")
+        val before = owner.viewerFeed
+        owner.onAction(SearchAction.LoadNextPage)
+        advanceUntilIdle()
+        assertEquals(before.results, owner.viewerFeed.results)
+        assertTrue(owner.viewerFeed.loadGeneration > before.loadGeneration)
+    }
+
+    @Test fun `returning to a search cancelled on its early results runs it again`() = runTest(mainDispatcherRule.dispatcher) {
+        val pixiv = ViewModelSearchAdapter()
+        val aibooru = ViewModelSearchAdapter(SourceKey.AIBOORU)
+        val owner = viewModel(pixiv, recentsRepository = recents, additionalAdapters = listOf(aibooru))
+        restore(owner)
+        owner.onAction(SearchAction.ApplyTagSearch(listOf(SearchTermGroup.single(SearchTerm("slow")))))
+        aibooru.releaseSlowSearch.complete(Unit)
+        advanceTimeBy(5_000); runCurrent()
+        assertEquals(1, resultIds(owner).size)
+
+        owner.onAction(SearchAction.RestoreDraftTerms(listOf(SearchTermGroup.single(SearchTerm("b"))), emptyList()))
+        owner.onAction(SearchAction.RestoreDraftTerms(listOf(SearchTermGroup.single(SearchTerm("slow"))), emptyList()))
+        pixiv.releaseSlowSearch.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, resultIds(owner).size)
     }
 
     @Test fun `live searches leave no trace until one settles when the composer closes`() = runTest(mainDispatcherRule.dispatcher) {

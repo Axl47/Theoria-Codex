@@ -18,7 +18,9 @@ import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -44,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import coil.request.Disposable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.codex.SaveTarget
@@ -53,10 +57,15 @@ import com.theoriacodex.app.codex.saveMenuTargets
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import com.theoriacodex.app.search.CardMediaFrame
+import com.theoriacodex.app.search.LocalFeedCardWidthPx
+import com.theoriacodex.app.search.feedPreviewDecodeSize
+import com.theoriacodex.app.search.preloadPostPreviews
 import com.theoriacodex.app.search.previewAspectRatio
 import com.theoriacodex.app.ui.components.CollectTarget
 import com.theoriacodex.app.ui.components.CollectTargetVisual
 import com.theoriacodex.app.ui.components.CollectTargets
+import com.theoriacodex.app.tags.postTagChipLabel
+import com.theoriacodex.app.tags.tagTranslations
 import com.theoriacodex.app.ui.components.CollectTargetsLayout
 import com.theoriacodex.app.ui.components.CollectTargetsState
 import com.theoriacodex.app.ui.components.FeedPostCard
@@ -97,6 +106,7 @@ internal fun TriageDeckArea(
         val thresholds = with(density) { SwipeThresholds(minOf(maxWidth, maxHeight).toPx() * COMMIT_FRACTION, FLING_SPEED.toPx(), CUE_DISTANCE.toPx()) }
         val captions = CAPTION_ALLOWANCE + if (cardFooter != null) TRIAGE_CARD_FOOTER_HEIGHT else 0.dp
         val ratioFloor = if (wholePicture) null else maxWidth / (maxHeight - captions)
+        val cardWidthPx = constraints.maxWidth
         val windowWidth = LocalWindowInfo.current.containerSize.width.toFloat()
         val area = with(density) { Size(if (wholePicture) windowWidth else maxWidth.toPx(), maxHeight.toPx()) }
         val release by rememberUpdatedState { velocity: Velocity? ->
@@ -119,7 +129,7 @@ internal fun TriageDeckArea(
                     customActions = triageActions(targets, deck.removes, saveElsewhere) { choice -> onDecide(choice, post.id) }
                 },
         ) {
-            TriageCards(state, drag, support, thresholds, ratioFloor, cardFooter) {
+            TriageCards(state, drag, support, thresholds, ratioFloor, cardFooter, cardWidthPx) {
                 val (posts, index) = state.viewerLaunch()
                 callbacks.onOpenPost(posts, index)
             }
@@ -158,13 +168,15 @@ private fun rememberTriageTargets(
     return remember(suggestions, candidates) {
         TriageTargets(
             save = suggestions?.let { loaded -> saveMenuTargets(loaded.targets) { it } }.orEmpty(),
-            hide = candidates.map(::hideMenuTarget),
+            hide = post.tagTranslations().let { translations -> candidates.map { hideMenuTarget(it, translations) } },
         )
     }
 }
 
-private fun hideMenuTarget(target: HideTarget): CollectTarget<HideTarget> = when (target) {
-    is HideTarget.Tag -> CollectTarget(target.tag, target.label, CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), target)
+internal fun hideMenuTarget(target: HideTarget, translations: Map<String, String>): CollectTarget<HideTarget> = when (target) {
+    is HideTarget.Tag -> CollectTarget(
+        target.tag, postTagChipLabel(target.label, translations[target.tag]), CollectTargetVisual.Icon(Icons.Outlined.VisibilityOff), target,
+    )
     is HideTarget.Creator ->
         CollectTarget("creator:${target.creator.identityKey()}", target.label, CollectTargetVisual.Icon(Icons.Outlined.PersonOff), target)
 }
@@ -177,10 +189,32 @@ internal fun TriageCards(
     thresholds: SwipeThresholds,
     ratioFloor: Float?,
     footer: (@Composable (Post) -> Unit)? = null,
+    cardWidthPx: Int = LocalWindowInfo.current.containerSize.width,
     onOpen: () -> Unit,
 ) {
-    ProvideFeedMotion(drag, { drag.moving }) { TriageCardStack(deck, drag, support, thresholds, ratioFloor, footer, onOpen) }
+    TriagePreloadEffect(deck.upcoming(CARDS_PRELOADED), cardWidthPx, ratioFloor)
+    CompositionLocalProvider(LocalFeedCardWidthPx provides cardWidthPx) {
+        ProvideFeedMotion(drag, { drag.moving }) { TriageCardStack(deck, drag, support, thresholds, ratioFloor, footer, onOpen) }
+    }
 }
+
+@Composable
+private fun TriagePreloadEffect(upcoming: List<Post>, cardWidthPx: Int, ratioFloor: Float?) {
+    val context = LocalContext.current
+    val started = remember(cardWidthPx, ratioFloor) { mutableMapOf<PostId, List<Disposable>>() }
+    DisposableEffect(started) { onDispose { started.values.flatten().forEach(Disposable::dispose) } }
+    LaunchedEffect(started, upcoming.map(Post::id)) {
+        started.keys.retainAll(upcoming.mapTo(HashSet(), Post::id))
+        upcoming.filterNot { it.id in started }.forEach { post ->
+            started[post.id] = preloadPostPreviews(context, listOf(post)) {
+                feedPreviewDecodeSize(cardWidthPx, triageMediaRatio(post, ratioFloor), cardWidthPx)
+            }
+        }
+    }
+}
+
+private fun triageMediaRatio(post: Post, ratioFloor: Float?): Float =
+    previewAspectRatio(post).let { ratio -> if (ratioFloor == null) ratio else max(ratio, ratioFloor) }
 
 @Composable
 private fun TriageCardStack(
@@ -236,7 +270,7 @@ private fun TriageCard(
             onClick = onClick,
             onLongPress = null,
             likeEnabled = likeEnabled,
-            mediaAspectRatio = previewAspectRatio(post).let { ratio -> if (ratioFloor == null) ratio else max(ratio, ratioFloor) },
+            mediaAspectRatio = triageMediaRatio(post, ratioFloor),
             mediaFrame = if (ratioFloor == null) CardMediaFrame.Whole else CardMediaFrame.Filled,
             resolvePostById = support.resolvePostById,
             recoverPostMedia = support.recoverPostMedia,
@@ -365,5 +399,6 @@ private val FLING_SPEED: Dp = 700.dp
 private val CUE_DISTANCE: Dp = 48.dp
 
 private val CAPTION_ALLOWANCE: Dp = 72.dp
+private const val CARDS_PRELOADED = 3
 private const val PEEK_SCALE = 0.94f
 private const val MAX_TILT_DEGREES = 10f

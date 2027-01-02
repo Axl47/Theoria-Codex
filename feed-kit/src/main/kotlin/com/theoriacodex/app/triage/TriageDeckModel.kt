@@ -101,6 +101,9 @@ data class TriageDeckState(
     val current: Post? get() = posts.getOrNull(index)
     val next: Post? get() = posts.getOrNull(shownFrom(index + 1))
 
+    fun upcoming(count: Int): List<Post> =
+        generateSequence(shownFrom(index + 1)) { at -> shownFrom(at + 1) }.takeWhile { it < posts.size }.take(count).map(posts::get).toList()
+
     val finished: Boolean get() = loaded && index >= posts.size && !canLoadMore && !pageFailed
 
     val needsRetry: Boolean get() = loaded && index >= posts.size && pageFailed

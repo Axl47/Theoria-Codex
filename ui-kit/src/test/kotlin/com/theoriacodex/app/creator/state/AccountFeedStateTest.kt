@@ -55,6 +55,16 @@ class AccountFeedStateTest {
     }
 
     @Test
+    fun `leaving a tab during its refresh keeps its place for the return`() {
+        val uploads = listOf(testPost(sourcePostId = "u1"))
+        val back = loaded(uploads, "uploads-2").reduce(CreatorAction.Refresh).state
+            .reduce(CreatorAction.SelectFeed(AccountFeed.FAVORITES)).state
+            .reduce(CreatorAction.SelectFeed(AccountFeed.UPLOADS)).state
+        assertEquals(uploads, back.results)
+        assertTrue(back.canLoadMore)
+    }
+
+    @Test
     fun `follow waits for the uploads list even after switching tabs mid-load (ADR 0066)`() {
         val opened = CreatorUiState().reduce(CreatorAction.OpenCreator(account, bothFeeds)).state
         assertTrue(opened.uploadsRefreshing)

@@ -32,6 +32,14 @@ fun libraryPictureEvidence(tags: List<PredictedTag>): List<Pair<String, String>>
 
 fun providedTags(post: Post): List<String> = post.canonicalTags.ifEmpty { post.rawTags }
 
+fun nativeTagsByTranslation(post: Post): Map<String, String> {
+    val native = post.taxonomy.mapTo(HashSet()) { term -> normalizeMatchToken(term.value) }
+    return post.taxonomy.mapNotNull { term -> term.translation?.let { normalizeMatchToken(it) to term.value } }
+        .filter { (translation, _) -> translation.isNotBlank() && translation !in native }
+        .distinctBy { it.first }
+        .toMap()
+}
+
 fun tasteTags(post: Post): List<String> =
     tasteTaxonomy(post)
         .asSequence()

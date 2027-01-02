@@ -21,6 +21,7 @@ import com.theoriacodex.domain.query.SourceCapabilityGate
 import com.theoriacodex.domain.query.withMediaTerms
 import com.theoriacodex.domain.query.withinTermLimit
 import com.theoriacodex.domain.coroutines.mapConcurrent
+import com.theoriacodex.domain.tags.sourceTagKey
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -211,11 +212,7 @@ class UnifiedSearchOrchestrator(
             preparedQueries[source] = if (clientSideExclude) {
                 prepared.copy(excludeTerms = sourceBaseQuery.excludeTerms)
             } else prepared
-            val page = fetchSource(adapter, prepared, pageToken)
-            if (clientSideExclude) {
-                val hydrated = listOf(page).withSearchMetadata(adapter).single()
-                hydrated.copy(items = applyClientSideExcludeFilter(hydrated.items, sourceBaseQuery.excludeTags))
-            } else page
+            fetchSource(adapter, prepared, pageToken).withoutExcluded(adapter, sourceBaseQuery.excludeTags)
         } ?: throw SourceAdapterException(SourceFailureReason.NETWORK, "Source timed out")
         return page.listed(sourceBaseQuery)
     }
@@ -226,8 +223,9 @@ class UnifiedSearchOrchestrator(
         pageToken: String?,
         timeoutMs: Long? = null,
     ): Page<Post> {
-        val page = if (timeoutMs == null) fetchSource(adapter, query, pageToken) else {
-            withTimeoutOrNull(timeoutMs) { fetchSource(adapter, query, pageToken) }
+        suspend fun fetch() = fetchSource(adapter, query, pageToken).withoutExcluded(adapter, query.excludeTags)
+        val page = if (timeoutMs == null) fetch() else {
+            withTimeoutOrNull(timeoutMs) { fetch() }
                 ?: throw SourceAdapterException(SourceFailureReason.NETWORK, "Source timed out")
         }
         return page.listed(query)
@@ -380,23 +378,14 @@ class UnifiedSearchOrchestrator(
             copy(items = items.filter { post -> post.createdAtEpochMs in bounds })
         }
 
-    private fun applyClientSideExcludeFilter(
-        posts: List<Post>,
-        excludeTags: List<String>,
-    ): List<Post> {
-        val normalizedExcluded = excludeTags
-            .asSequence()
-            .map { it.trim().lowercase() }
-            .filter { it.isNotBlank() }
-            .toSet()
-        if (normalizedExcluded.isEmpty()) return posts
-        return posts.filterNot { post ->
-            val postTags = (post.canonicalTags + post.rawTags)
-                .asSequence()
-                .map { it.trim().lowercase().removePrefix("-") }
-                .filter { it.isNotBlank() }
-            postTags.any { it in normalizedExcluded }
-        }
+    private suspend fun Page<Post>.withoutExcluded(adapter: SourceAdapter, excludeTags: List<String>): Page<Post> {
+        if (adapter.capabilities.supportsExcludeTagsServerSide) return this
+        val excluded = excludeTags.map { tag -> sourceTagKey(adapter.sourceKey, tag) }.filterTo(HashSet(), String::isNotBlank)
+        if (excluded.isEmpty()) return this
+        val verified = listOf(this).withSearchMetadata(adapter).single()
+        return verified.copy(items = verified.items.filterNot { post ->
+            (post.canonicalTags + post.rawTags).any { tag -> sourceTagKey(adapter.sourceKey, tag) in excluded }
+        })
     }
 
     private companion object {
