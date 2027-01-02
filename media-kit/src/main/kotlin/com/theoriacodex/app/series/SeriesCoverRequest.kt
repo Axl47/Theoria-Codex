@@ -26,6 +26,7 @@ fun rememberSeriesCoverRequest(
                 url,
                 series.id.source,
                 crossfade = true,
+                allowHardware = true,
                 targetWidthPx = targetWidthPx,
                 targetHeightPx = targetHeightPx,
             )

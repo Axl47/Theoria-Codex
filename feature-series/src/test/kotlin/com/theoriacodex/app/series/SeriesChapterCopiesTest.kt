@@ -63,7 +63,7 @@ class SeriesChapterCopiesTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val stored = StoredSeries(Series(ID, "Title"), preferredGroup = preferred, lastOpenedEntry = lastOpened)
         val viewModel = SeriesPageViewModel(
-            ID, Restored(stored, entries), loadSources = { emptyList() },
+            ID, Restored(stored, entries), loadSource = { null },
             downloadStates = flowOf(downloads), ioDispatcher = StandardTestDispatcher(testScheduler),
         )
         backgroundScope.launch { viewModel.state.collect {} }

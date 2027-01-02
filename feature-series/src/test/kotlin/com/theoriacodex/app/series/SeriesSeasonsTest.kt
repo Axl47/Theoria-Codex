@@ -82,7 +82,7 @@ class SeriesSeasonsTest {
         advanceUntilIdle()
         page.selectSeason("Season 1")
         advanceUntilIdle()
-        page.deleteDownloads(page.state.value.seasons.addresses)
+        deleteNow(page, page.state.value.seasons.addresses)
         advanceUntilIdle()
         assertEquals(setOf(laterFirst.entry.address), downloads.states(id).first().keys)
         collecting.cancel()
@@ -101,7 +101,7 @@ class SeriesSeasonsTest {
         advanceUntilIdle()
 
         assertEquals(listOf("Season 2"), page.state.value.seasons.titles)
-        page.deleteDownloads(page.state.value.seasons.addresses)
+        deleteNow(page, page.state.value.seasons.addresses)
         advanceUntilIdle()
         assertEquals(setOf(gone.entry.address), downloads.states(id).first().keys)
         collecting.cancel()
@@ -157,14 +157,17 @@ class SeriesSeasonsTest {
         val shown = page.state.value.seasons.addresses
         page.selectSeason("Season 2")
         advanceUntilIdle()
-        page.deleteDownloads(shown)
+        deleteNow(page, shown)
         advanceUntilIdle()
         assertEquals(setOf(laterFirst.entry.address), downloads.states(id).first().keys)
         collecting.cancel()
     }
 
+    private fun TestScope.deleteNow(page: SeriesPageViewModel, season: Set<String>?) =
+        page.deleteDownloads(season) { removal -> launch { page.commitRemoval(removal) } }
+
     private fun TestScope.page(saved: SavedStateHandle, downloads: SeriesDownloads? = null, repository: Restored = this@SeriesSeasonsTest.repository) =
-        SeriesPageViewModel(id, repository, loadSources = { emptyList() }, downloads = downloads, ioDispatcher = StandardTestDispatcher(testScheduler), savedState = saved)
+        SeriesPageViewModel(id, repository, loadSource = { null }, downloads = downloads, ioDispatcher = StandardTestDispatcher(testScheduler), savedState = saved)
 
     private fun TestScope.selectedIn(page: SeriesPageViewModel): String? {
         val collecting = backgroundScope.launch { page.state.collect {} }

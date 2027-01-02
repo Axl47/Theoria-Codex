@@ -196,7 +196,7 @@ private fun SourceLine(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-private const val SWITCH_CONSEQUENCE = "The current series leaves the shelf and its downloads are deleted."
+private const val SWITCH_CONSEQUENCE = "Downloads from the current source will be deleted."
 
 internal const val SWITCH_SOURCE = "Switch source"
 

@@ -127,7 +127,9 @@ internal suspend fun SeriesRepository.markAllRead(id: SeriesId, read: Boolean): 
     return BulkReadUndo("Marked all as ${if (read) words.done else words.notDone}", restore)
 }
 
-internal fun CoroutineScope.changeDownloads(change: suspend () -> Unit) = launch {
+internal fun CoroutineScope.changeDownloads(change: suspend () -> Unit) = launch { reportingFailure(change) }
+
+internal suspend fun reportingFailure(change: suspend () -> Unit) {
     try {
         change()
     } catch (error: IOException) {

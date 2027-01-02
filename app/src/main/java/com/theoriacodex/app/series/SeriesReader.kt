@@ -53,10 +53,12 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal class SeriesReader(private val series: SeriesDependencies) {
     private val open = AtomicInteger()
@@ -70,12 +72,12 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         startPositionMs: Long? = null,
         peekIfStarted: Boolean = false,
         forcePeek: Boolean = false,
-    ): ViewerSession? {
-        val stored = series.repository.series(id) ?: return null
+    ): ViewerSession? = withContext(Dispatchers.Default) {
+        val stored = series.repository.series(id) ?: return@withContext null
         val listed = series.repository.entries(id)
-        val opened = series.repository.listedEntry(id, entryAddress)?.entry?.address ?: return null
+        val opened = series.repository.listedEntry(id, entryAddress)?.entry?.address ?: return@withContext null
         val entries = listed.readingChapters(stored, anchor = opened, present = series.downloads.downloaded(id)).map { it.entry }
-        val start = entries.indexOfFirst { it.entry.address == opened }.takeIf { it >= 0 } ?: return null
+        val start = entries.indexOfFirst { it.entry.address == opened }.takeIf { it >= 0 } ?: return@withContext null
         val explicitStart = sessionId == null || forcePeek
         val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))
         val context = ViewerLaunchContext(seriesQueryHash(id, trackProgress), start, ViewerStreamSource.SERIES, scrollOffsetHint = 0)
@@ -112,7 +114,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                 )
             }
         }
-        return if (sessionId == null) session else session.copy(sessionId = sessionId)
+        if (sessionId == null) session else session.copy(sessionId = sessionId)
     }
 
     suspend fun resolve(queryHash: String?, postId: PostId): Post? = posts(queryHash, postId) { entry -> flow { emit(media(entry)) } }.last()

@@ -170,13 +170,14 @@ private fun seriesPageViewModel(shell: TheoriaShell, series: SeriesDependencies,
         SeriesPageViewModel(
             id = id,
             repository = series.repository,
-            loadSources = series.sources,
+            loadSource = series.source,
             sourcesChanged = series.extensions.revision,
             downloads = series.downloads,
             chapterPreferences = chapterPreferences,
             link = link,
             shelves = series.shelves,
             savedState = createSavedStateHandle(),
+            loadedSources = series.loadedSources,
         )
     }
 }

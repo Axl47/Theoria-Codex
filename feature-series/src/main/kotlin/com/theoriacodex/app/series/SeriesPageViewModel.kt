@@ -18,6 +18,7 @@ import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.continueEntry
 import com.theoriacodex.data.repository.refresh
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
@@ -56,6 +57,8 @@ data class BulkReadUndo(
     val restore: EntryProgressRestore,
 )
 
+class DownloadRemoval(val label: String, val entries: Set<String>)
+
 data class SeriesPageState(
     val kind: SeriesKind = SeriesKind.MANGA,
     val stored: StoredSeries? = null,
@@ -80,7 +83,7 @@ data class SeriesPageState(
 ) {
     fun canOpen(entry: String): Boolean = !sourceMissing || downloads[entry] == ChapterDownload.OnDevice
 
-    val continueWith: StoredSeriesEntry? get() = stored?.let { continueEntry(it, entries, downloads.onDevice()) }
+    val continueWith: StoredSeriesEntry? by lazy { stored?.let { continueEntry(it, entries, downloads.onDevice()) } }
 
     val started: Boolean get() = entries.any { it.read || it.position > 0 }
 
@@ -101,7 +104,7 @@ data class RefreshFailure(val message: String, val retryable: Boolean) {
 class SeriesPageViewModel(
     private val id: SeriesId,
     private val repository: SeriesRepository,
-    private val loadSources: suspend () -> List<SeriesSource>,
+    private val loadSource: suspend (SourceKey) -> SeriesSource?,
     sourcesChanged: Flow<*> = flowOf(Unit),
     private val downloads: SeriesDownloads? = null,
     downloadStates: Flow<Map<String, ChapterDownload>> = downloads?.states(id) ?: flowOf(emptyMap()),
@@ -110,11 +113,13 @@ class SeriesPageViewModel(
     private val link: SeriesPageLink? = null,
     val shelves: SeriesShelfRepository = NoSeriesShelves,
     private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val loadedSources: () -> List<SeriesSource> = { emptyList() },
 ) : ViewModel() {
     private val kind = id.source.seriesKind
     private val refresh = MutableStateFlow(SeriesPageState(kind = kind, sharedWebUrl = link?.webUrl, fromLink = link != null))
     private val chapterOptions = MutableStateFlow(ChapterViewOptions())
     private var optionsTouched = false
+    private val removing = MutableStateFlow<Map<String, DownloadRemoval>>(emptyMap())
 
     val canDownload: Boolean = this.downloads != null
 
@@ -129,7 +134,7 @@ class SeriesPageViewModel(
         repository.observeSeries(id),
         repository.observeEntries(id),
         refresh,
-        downloadStates,
+        combine(downloadStates, removing) { downloads, removing -> downloads - removing.keys },
         combine(chapterOptions, savedState.getStateFlow<String?>(SEASON_KEY, null), ::Pair),
     ) { stored, entries, refresh, downloads, (options, season) ->
         val positions = chapterPositions(stored, entries, downloads)
@@ -184,21 +189,21 @@ class SeriesPageViewModel(
 
     private suspend fun refreshNow(userInitiated: Boolean) {
         refresh.update { it.copy(refreshing = true, userRefreshing = userInitiated, failure = null) }
-        val sources = loadSources()
-        val source = sources.firstOrNull { it.key == id.source }
+        val source = loadSource(id.source)
         if (source == null) {
             refresh.update {
                 it.copy(refreshing = false, userRefreshing = false, source = null, sourceName = "", sourceMissing = true, addressRefused = false)
             }
             return
         }
+        val sourceName = source.label(loadedSources())
         if (link != null && !isKnown(repository.series(id), repository.entries(id)) && !source.acceptsAddress(id.address)) {
             refresh.update {
                 it.copy(
                     refreshing = false,
                     userRefreshing = false,
                     source = null,
-                    sourceName = source.label(sources),
+                    sourceName = sourceName,
                     sourceMissing = false,
                     addressRefused = true,
                     failure = RefreshFailure(LINK_ADDRESS_MISMATCH, retryable = false),
@@ -206,7 +211,7 @@ class SeriesPageViewModel(
             }
             return
         }
-        refresh.update { it.copy(source = source, sourceName = source.label(sources), sourceMissing = false, addressRefused = false) }
+        refresh.update { it.copy(source = source, sourceName = sourceName, sourceMissing = false, addressRefused = false) }
         val failure = runCatchingExceptionsPreservingCancellation {
             repository.series(id)?.let { stored ->
                 repository.refresh(source, stored.series) { added -> downloads?.downloadNew(SeriesUpdate(stored.series, added)) }
@@ -288,13 +293,36 @@ class SeriesPageViewModel(
         viewModelScope.launch { repository.restoreProgress(id, undo.restore) }
     }
 
-    fun toggleDownload(entry: String) = changeDownloads {
-        if (state.value.downloads[entry] == null) download(id, listOf(entry)) else delete(id, entry)
+    fun toggleDownload(entry: String, onUndo: (DownloadRemoval) -> Unit) {
+        when (state.value.downloads[entry]) {
+            null -> if (entry in removing.value) removing.update { it - entry } else changeDownloads { download(id, listOf(entry)) }
+            is ChapterDownload.Queued -> changeDownloads { delete(id, entry) }
+            ChapterDownload.OnDevice -> removeDownloads(setOf(entry), onUndo)
+        }
     }
 
-    fun download(choice: DownloadChoice, season: Set<String>?) = changeDownloads { download(id, choice, season) }
+    fun download(choice: DownloadChoice, season: Set<String>?) {
+        removing.value = emptyMap()
+        changeDownloads { download(id, choice, season) }
+    }
 
-    fun deleteDownloads(season: Set<String>?) = changeDownloads { if (season == null) deleteSeries(id) else delete(id, season) }
+    fun deleteDownloads(season: Set<String>?, onUndo: (DownloadRemoval) -> Unit) =
+        removeDownloads(state.value.downloads.keys.filterTo(HashSet()) { season == null || it in season }, onUndo)
+
+    private fun removeDownloads(entries: Set<String>, onUndo: (DownloadRemoval) -> Unit) {
+        if (entries.isEmpty()) return
+        val removal = DownloadRemoval(if (entries.size == 1) "Deleted download" else "Deleted ${entries.size} downloads", entries)
+        removing.update { it + entries.associateWith { removal } }
+        onUndo(removal)
+    }
+
+    fun undoRemoval(removal: DownloadRemoval) = removing.update { current -> current.filterValues { it !== removal } }
+
+    suspend fun commitRemoval(removal: DownloadRemoval) {
+        val entries = removing.value.filterValues { it === removal }.keys
+        if (entries.isNotEmpty()) reportingFailure { downloads?.delete(id, entries) }
+        undoRemoval(removal)
+    }
 
     fun selectSeason(title: String) {
         savedState[SEASON_KEY] = title
