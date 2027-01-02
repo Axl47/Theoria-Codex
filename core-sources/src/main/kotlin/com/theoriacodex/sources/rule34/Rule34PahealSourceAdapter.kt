@@ -6,7 +6,6 @@ import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.TagSuggestion
-import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -75,26 +74,24 @@ class Rule34PahealSourceAdapter(
 
     override suspend fun trendingTags(limit: Int): List<TagSuggestion> = sourceCall {
         if (limit <= 0) return@sourceCall emptyList()
-        runCatchingPreservingCancellation {
-            val html = httpClient.getChecked(PAHEAL_LABEL, "$RULE34PAHEAL_BASE_URL/post/list", headers = PAHEAL_HEADERS)
-            val doc = parseHtml(html, RULE34PAHEAL_BASE_URL)
-            val counts = linkedMapOf<String, Int>()
-            doc.select("div.shm-thumb.thumb[data-tags]").forEach { thumb ->
-                thumb.attr("data-tags")
-                    .split(' ')
-                    .map(String::trim)
-                    .filter(String::isNotBlank)
-                    .forEach { tag ->
-                        counts[tag] = (counts[tag] ?: 0) + 1
-                    }
-            }
-            counts.entries
-                .sortedByDescending { it.value }
-                .take(limit)
-                .map { (tag, _) ->
-                    TagSuggestion(text = tag, type = "trending", count = null)
+        val html = httpClient.getChecked(PAHEAL_LABEL, "$RULE34PAHEAL_BASE_URL/post/list", headers = PAHEAL_HEADERS)
+        val doc = parseHtml(html, RULE34PAHEAL_BASE_URL)
+        val counts = linkedMapOf<String, Int>()
+        doc.select("div.shm-thumb.thumb[data-tags]").forEach { thumb ->
+            thumb.attr("data-tags")
+                .split(' ')
+                .map(String::trim)
+                .filter(String::isNotBlank)
+                .forEach { tag ->
+                    counts[tag] = (counts[tag] ?: 0) + 1
                 }
-        }.getOrDefault(emptyList())
+        }
+        counts.entries
+            .sortedByDescending { it.value }
+            .take(limit)
+            .map { (tag, _) ->
+                TagSuggestion(text = tag, type = "trending", count = null)
+            }
     }
 
     override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = sourceCall {
