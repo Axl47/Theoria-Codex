@@ -32,9 +32,7 @@ class CreatorFeedFailureTest {
                     CreatorProfileScreen(
                         state = CreatorUiState(
                             creator = CreatorProfile(SourceKey.PIXIV, "Artist", profileId = "artist"),
-                            queryHash = "creator:PIXIV:artist",
-                            errorMessage = "Pixiv could not be reached.",
-                        ),
+                        ).updatingFeed { it.copy(errorMessage = "Pixiv could not be reached.") },
                         related = testRelatedShelf(),
                         marks = FeedMarks.NONE,
                         onAction = {},
