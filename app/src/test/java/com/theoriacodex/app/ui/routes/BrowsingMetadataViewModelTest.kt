@@ -12,6 +12,7 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.vision.LibraryScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -150,15 +152,25 @@ class BrowsingMetadataViewModelTest {
         val sync = LikesCodexSyncService(transactions, transactions.codices, transactions.likes)
         (1..25).forEach { n -> sync.toggle(profile, filePost(SourceKey.DANBOORU, "$n", "%032x".format(n)), emptyList()) }
         val mirrors = FileMirrorIndex()
-        val owner = BrowsingMetadataViewModel(settings, transactions.likes, transactions.codices, InMemoryRecentsRepository(),
+        val reads = mutableListOf<String>()
+        val codices = object : CodexRepository by transactions.codices {
+            override fun observeLibrarySnapshot(scope: LibraryScope) =
+                transactions.codices.observeLibrarySnapshot(scope).also { reads += "snapshot" }
+            override fun observeLibraryPosts(codexIds: Set<String>) = transactions.codices.observeLibraryPosts(codexIds).also { reads += "library" }
+            override suspend fun getPost(postId: PostId) = transactions.codices.getPost(postId).also { reads += "post" }
+        }
+        val owner = BrowsingMetadataViewModel(settings, transactions.likes, codices, InMemoryRecentsRepository(),
             backgroundScope, StandardTestDispatcher(testScheduler), mirrors)
         backgroundScope.launch { owner.state.collect() }
         runCurrent()
+        assertEquals(25, owner.state.value?.likedPostIds?.size)
+        advanceTimeBy(5_000)
 
         val mirror = filePost(SourceKey.GELBOORU, "9", "%032x".format(7))
         mirrors.learn(listOf(mirror))
         runCurrent()
 
         assertTrue(mirror.id in requireNotNull(owner.state.value).likedPostIds)
+        assertEquals(listOf("snapshot"), reads)
     }
 }
