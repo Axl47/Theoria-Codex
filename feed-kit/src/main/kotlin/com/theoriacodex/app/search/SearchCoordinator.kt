@@ -317,13 +317,13 @@ class SearchCoordinator(
         )
         if (query.mode is QueryMode.Source) return retrySingleSource(base, source)
         val ran = base.cursor.queriesBySource
-        val overrides = ran.ifEmpty { buildUnifiedQueryOverrides(query, enabled) }
+        val overrides = ran.filterKeys { it == source }.ifEmpty { buildUnifiedQueryOverrides(query, setOf(source)) }
         val result = registry.unifiedOrchestrator().search(
             query = query,
             enabledSources = setOf(source),
             pageTokens = mapOf(source to base.cursor.pageTokens[source]),
             weights = mapOf(source to 1.0),
-            queryOverridesBySource = overrides.filterKeys { it == source },
+            queryOverridesBySource = overrides,
             prepareQuery = { key, prepared -> if (key in ran) prepared else prepareExactTags(key, prepared) },
         )
         currentCoroutineContext().ensureActive()

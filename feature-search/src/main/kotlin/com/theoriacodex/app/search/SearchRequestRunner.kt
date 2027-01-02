@@ -200,6 +200,7 @@ internal class SearchRequestRunner(
 
     fun launchPage(retrySource: SourceKey? = null) {
         val current = state.value
+        if (current.loading) return
         val continuation = current.content.continuation
         cancelActiveRequest()
         val request = SearchRequest(

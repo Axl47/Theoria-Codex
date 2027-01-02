@@ -411,8 +411,7 @@ class SearchViewModel internal constructor(
     }
 
     override fun loadNextPage() {
-        val current = mutableState.value
-        if (current.content.canLoadMore && !current.loading) requests.launchPage()
+        if (mutableState.value.content.canLoadMore) requests.launchPage()
     }
 
     override fun retryPage() = onAction(SearchAction.Retry)
