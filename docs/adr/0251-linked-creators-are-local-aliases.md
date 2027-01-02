@@ -35,7 +35,7 @@ as failed until the next refresh; if every attempted member fails the request fa
 carrying every member as failed. A page that loaded nothing while a member failed shows a retry tile, not an empty
 state. When the set of supported members changes, the page replaces its request once. A retry that recovers a
 member clears that member's failure. Each loaded post keeps the members whose pages supplied it (`suppliers`, kept
-across pages and reset by a refresh), and a post shown on the page is recorded as seen only for those members' follows,
+across pages and replaced once a refresh succeeds), and a post shown on the page is recorded as seen only for those members' follows,
 so two linked profiles on one source do not fill each other's seen marks.
 The page is named by the group key, which is the length-prefixed concatenation of the members' follow keys, and a
 single profile keeps its plain query hash. A page shows Uploads only while it is merged.
