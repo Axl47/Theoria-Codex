@@ -3,7 +3,9 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import coil.Coil
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
@@ -54,6 +56,29 @@ class ViewerPageThumbnailWarmTest {
 
         compose.runOnIdle { page = 9 }
         rest()
+        compose.runOnIdle { assertEquals(8, loads.warmed.size) }
+    }
+
+    @Test fun `thumbnails wait for the picture on screen, but not past the limit`() {
+        val loads = installHangingLoader()
+        var settled by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { WarmViewerPageThumbnails(PostId(SourceKey.PIXIV, "1"), items, 0, settled, settleLimitMs = 5_000) }
+        rest()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.runOnIdle { assertTrue("warmed ${loads.warmed}", loads.warmed.isEmpty()) }
+
+        compose.runOnUiThread { settled = true; Snapshot.sendApplyNotifications() }
+        rest()
+        compose.runOnIdle { assertEquals(8, loads.warmed.size) }
+    }
+
+    @Test fun `a picture that never settles holds its thumbnails only until the limit`() {
+        val loads = installHangingLoader()
+        compose.mainClock.autoAdvance = false
+        compose.setContent { WarmViewerPageThumbnails(PostId(SourceKey.PIXIV, "1"), items, 0, mediaSettled = false, settleLimitMs = 5_000) }
+        rest()
+        compose.mainClock.advanceTimeBy(5_100)
         compose.runOnIdle { assertEquals(8, loads.warmed.size) }
     }
 

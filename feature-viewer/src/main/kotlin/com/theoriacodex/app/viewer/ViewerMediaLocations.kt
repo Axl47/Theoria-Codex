@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.viewerMediaDeliveryPlan
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
+import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 
@@ -14,6 +15,12 @@ internal fun viewerPrefetchThumbnailLocation(media: ImageRef, pageLocation: Stri
     media.thumbnailUrl?.takeIf { thumbnail ->
         thumbnail.startsWith("http", ignoreCase = true) && thumbnail != pageLocation
     }
+
+internal fun viewerSharperRendition(media: ViewerMediaState): String? {
+    val renditions = media.ref.progressiveUrls
+    val shown = renditions.indexOf(media.displayLocation)
+    return if (shown < 0) null else renditions.getOrNull(shown + 1)?.takeIf { it.isNotBlank() && it != media.ref.url }
+}
 
 internal fun viewerGifLocations(post: Post, media: ImageRef): List<String> {
     return viewerMediaDeliveryPlan(post, media).candidates

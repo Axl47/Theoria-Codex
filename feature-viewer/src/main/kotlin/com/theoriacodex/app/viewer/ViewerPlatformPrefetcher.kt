@@ -1,7 +1,9 @@
 package com.theoriacodex.app.viewer
 
 import android.content.Context
+import android.util.LruCache
 import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -13,7 +15,9 @@ import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
+import com.theoriacodex.app.viewer.state.ViewerPrefetchRequest
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoQuality
 import java.io.File
@@ -31,17 +35,38 @@ fun viewerMediaPrefetcher(
     context: Context,
     ugoiraClient: PixivUgoiraClient? = null,
     videoQuality: () -> VideoQuality,
-) = ViewerMediaPrefetcher { _, media, request, role, hold ->
-    prefetchViewerMedia(
+): ViewerMediaPrefetcher = PlatformViewerMediaPrefetcher(context, ugoiraClient, videoQuality)
+
+private class PlatformViewerMediaPrefetcher(
+    private val context: Context,
+    private val ugoiraClient: PixivUgoiraClient?,
+    private val videoQuality: () -> VideoQuality,
+) : ViewerMediaPrefetcher {
+    private val decoded = LruCache<String, MemoryCache.Key>(DECODED_KEYS_KEPT)
+
+    override suspend fun prefetch(
+        session: ViewerSessionIdentity,
+        media: ViewerMediaState,
+        request: ViewerPrefetchRequest,
+        role: StateFlow<AdmissionRole>,
+        hold: suspend () -> Unit,
+    ): ViewerPrefetchResult = prefetchViewerMedia(
         context, media, videoQuality(),
         role = role,
         hold = hold,
         keepDecodedInMemory = request.distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
+        warmsSharper = request.distance == VIEWER_NEXT_SWIPE_DISTANCE && !request.metered,
         ugoiraClient = ugoiraClient,
         pageWidthPx = request.pageWidthPx,
         streamLabel = request.streamLabel,
         metered = request.metered,
+        onDecoded = { key -> media.displayLocation?.let { decoded.put(it, key) } },
     )
+
+    override fun keepsDecoded(media: ViewerMediaState, request: ViewerPrefetchRequest): Boolean {
+        val key = decoded[media.displayLocation ?: return true] ?: return true
+        return context.imageLoader.memoryCache?.get(key) != null
+    }
 }
 
 suspend fun prefetchViewerMedia(
@@ -56,6 +81,8 @@ suspend fun prefetchViewerMedia(
     role: StateFlow<AdmissionRole> = MutableStateFlow(AdmissionRole.NEXT_SWIPE),
     hold: suspend () -> Unit = {},
     admission: MediaAdmission = MediaAdmission.shared,
+    warmsSharper: Boolean = false,
+    onDecoded: (MemoryCache.Key) -> Unit = {},
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.UGOIRA) {
         if (ugoiraClient != null && !metered) {
@@ -64,7 +91,11 @@ suspend fun prefetchViewerMedia(
         }
         return admission.admitted(role) { prefetchViewerFile(context, media, videoQuality, metered, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold) }
     }
-    return prefetchViewerFile(context, media, videoQuality, metered, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold)
+    return prefetchViewerFile(context, media, videoQuality, metered, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold, onDecoded).also { result ->
+        if (warmsSharper && media.kind == ViewerMediaKind.IMAGE && result.outcome == ViewerPrefetchOutcome.WARMED) {
+            viewerSharperRendition(media)?.let { context.warmImageFile(it, media.key.postId.source) }
+        }
+    }
 }
 
 private suspend fun prefetchViewerFile(
@@ -77,6 +108,7 @@ private suspend fun prefetchViewerFile(
     streamLabel: String?,
     role: StateFlow<AdmissionRole>,
     hold: suspend () -> Unit,
+    onDecoded: (MemoryCache.Key) -> Unit = {},
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.VIDEO) {
         val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, metered, streamLabel = streamLabel)
@@ -86,19 +118,20 @@ private suspend fun prefetchViewerFile(
     val location = media.displayLocation ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
     if (media.kind == ViewerMediaKind.GIF) return prefetchViewerGif(context, media, location, role, hold)
     if (media.kind == ViewerMediaKind.IMAGE) {
-        viewerPrefetchThumbnailLocation(media.ref, location)?.let { thumbnail ->
-            context.imageLoader.execute(
-                MediaRequestFactory.imageRequest(context, thumbnail, media.key.postId.source, crossfade = false).diskWarmOnly(),
-            )
-        }
+        viewerPrefetchThumbnailLocation(media.ref, location)?.let { thumbnail -> context.warmImageFile(thumbnail, media.key.postId.source) }
     }
     val request = viewerPrefetchImageRequest(context, media, location, keepDecodedInMemory, pageWidthPx)
     val result = context.imageLoader.execute(request) as? SuccessResult
         ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
     val decoded = keepDecodedInMemory && media.kind == ViewerMediaKind.IMAGE
+    if (decoded) result.memoryCacheKey?.let(onDecoded)
     return ViewerPrefetchResult(
         ViewerPrefetchOutcome.WARMED, decoded = decoded, shape = if (decoded) result.drawable.pageShape() else null,
     )
+}
+
+private suspend fun Context.warmImageFile(location: String, source: SourceKey) {
+    imageLoader.execute(MediaRequestFactory.imageRequest(this, location, source, crossfade = false).diskWarmOnly())
 }
 
 private suspend fun prefetchViewerGif(
@@ -135,6 +168,8 @@ private fun viewerPrefetchImageRequest(
 
 private const val DISK_WARM_DECODE_PX = 64
 
+private const val DECODED_KEYS_KEPT = 64
+
 private const val PAGE_THUMBNAIL_WARM_PARALLELISM = 8
 
 private fun ImageRequest.diskWarmOnly() = newBuilder()
@@ -153,7 +188,7 @@ internal suspend fun warmViewerPageThumbnails(context: Context, source: SourceKe
         for (url in urls) {
             launch {
                 slots.withPermit {
-                    context.imageLoader.execute(MediaRequestFactory.imageRequest(context, url, source, crossfade = false).diskWarmOnly())
+                    context.warmImageFile(url, source)
                 }
             }
         }

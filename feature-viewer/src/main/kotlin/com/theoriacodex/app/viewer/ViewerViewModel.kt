@@ -538,7 +538,7 @@ private class ViewerVisit(val media: ViewerMediaKey?) {
     }
 }
 
-private val ViewerUiState.currentMediaSettled: Boolean
+internal val ViewerUiState.currentMediaSettled: Boolean
     get() = currentPage?.loadingChapterPages(series) != true &&
         (currentMedia?.ready == true || mediaError != null)
 

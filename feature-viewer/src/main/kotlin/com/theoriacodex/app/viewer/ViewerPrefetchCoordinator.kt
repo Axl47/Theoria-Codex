@@ -31,6 +31,8 @@ fun interface ViewerMediaPrefetcher {
         role: StateFlow<AdmissionRole>,
         hold: suspend () -> Unit,
     ): ViewerPrefetchResult
+
+    fun keepsDecoded(media: ViewerMediaState, request: ViewerPrefetchRequest): Boolean = true
 }
 
 internal class ViewerPrefetchCoordinator(
@@ -57,9 +59,11 @@ internal class ViewerPrefetchCoordinator(
             fun mediaFor(key: ViewerMediaKey) = current.pages.firstOrNull { page -> page.post.id == key.postId }
                 ?.media?.getOrNull(key.mediaIndex)?.takeIf { media -> media.key == key }
             val wanted = requests.asSequence()
-                .filterNot(prefetchLedger::isDone)
-                .distinctBy(ViewerPrefetchRequest::key)
                 .mapNotNull { request -> mediaFor(request.key)?.let { media -> request to media } }
+                .filterNot { (request, media) ->
+                    prefetchLedger.isDone(request) && !(prefetchLedger.isDecoded(request) && !mediaPrefetcher.keepsDecoded(media, request))
+                }
+                .distinctBy { (request, _) -> request.key }
                 .toList()
             val wantedTargets = wanted.map { (request, _) -> request.target }.toSet()
             val downloadingKeys = downloadingSpools.filter { (key, job) -> key == current.currentMedia?.key && job.isActive }.keys
@@ -207,6 +211,8 @@ private class ViewerPrefetchLedger {
     private val settled = mutableSetOf<ViewerPrefetchTarget>()
 
     fun isDownloaded(target: ViewerPrefetchTarget) = target in downloaded
+
+    fun isDecoded(request: ViewerPrefetchRequest) = request.decode && request.target in decoded
 
     fun isDone(request: ViewerPrefetchRequest) = request.target.let { target ->
         target in settled || (target in downloaded && !(request.decode && target !in decoded))
