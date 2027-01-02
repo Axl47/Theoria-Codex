@@ -42,8 +42,8 @@ object WrappedRecapProjection {
     ): WrappedRecap {
         val library = YearLibrary.of(year, zoneId, codices, codexItems, likesInYear, postsById, statistics)
         val series = listOfNotNull(
-            seriesSlide(SeriesKind.MANGA, seriesActivityInYear, statistics.readingMs, isPrimaryProfile),
-            seriesSlide(SeriesKind.ANIME, seriesActivityInYear, statistics.animeMs, isPrimaryProfile),
+            seriesSlide(SeriesKind.MANGA, seriesActivityInYear, statistics.activity.readingMs, isPrimaryProfile),
+            seriesSlide(SeriesKind.ANIME, seriesActivityInYear, statistics.activity.animeMs, isPrimaryProfile),
         )
         val shownKinds = series.mapTo(HashSet()) { it.kind }
         val readDates = seriesActivityInYear.filter { it.series.series.id.source.seriesKind in shownKinds }
@@ -231,17 +231,14 @@ private fun timeSlide(
     firstDatedActivity: LocalDate?,
     hasUndatedLegacyActivity: Boolean,
 ): WrappedSlide.Time? {
-    if (statistics.totalForegroundMs <= 0L) return null
+    if (statistics.activity.totalForegroundMs <= 0L) return null
     val coverage = when {
         hasUndatedLegacyActivity -> WrappedCoverage.PartialYear
         firstDatedActivity != null && firstDatedActivity.isAfter(LocalDate.of(year, 1, COVERAGE_GRACE_DAY)) ->
             WrappedCoverage.Since(firstDatedActivity)
         else -> WrappedCoverage.FullYear
     }
-    return WrappedSlide.Time(
-        statistics.totalForegroundMs, statistics.appOpenCount, statistics.browsingMs, statistics.watchingMs, statistics.codexMs,
-        statistics.readingMs, statistics.animeMs, statistics.watchedPostCount, statistics.searchCount, coverage,
-    )
+    return WrappedSlide.Time(statistics.activity, coverage)
 }
 
 private fun archivingRhythmSlide(
@@ -463,8 +460,8 @@ private fun summarySlide(
         artPosts = stills.take(SUMMARY_ART_POSTS),
         savedPostCount = library.savedAt.size,
         likedPostCount = library.likedIds.size,
-        totalForegroundMs = statistics.totalForegroundMs,
-        watchedPostCount = statistics.watchedPostCount,
+        totalForegroundMs = statistics.activity.totalForegroundMs,
+        watchedPostCount = statistics.activity.watchedPostCount,
         chaptersRead = series.filter { it.kind == SeriesKind.MANGA }.sumOf { it.entriesRead },
         episodesWatched = series.filter { it.kind == SeriesKind.ANIME }.sumOf { it.entriesRead },
         topCodexName = topCodex?.top?.name,

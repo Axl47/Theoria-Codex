@@ -198,10 +198,9 @@ internal fun goldenBackup(): ProfileBackup {
         savedSearches = listOf(SavedSearchEntry("pin", "Cats & dogs <or> 'both'", search, 5L)),
         readingPositions = listOf(ReadingPosition(post.id, RecentPostSection.WATCHED, 4, 6L)),
         statistics = LifetimeStatistics(
-            watchedPostCount = 2L,
+            activity = DailyActivity(watchedPostCount = 2L, searchCount = 1L),
             watchedBySource = mapOf(SourceKey.PIXIV to 2L),
             watchedByTag = mapOf(StatisticsTagKey(SourceKey.PIXIV, tricky) to 2L),
-            searchCount = 1L,
         ),
         customSources = listOf(
             SiteProfile(address.derivedSourceId, address, "Safe & 'sound' <site>", "GELBOORU_02", addedAtEpochMs = 1L),

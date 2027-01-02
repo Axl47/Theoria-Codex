@@ -62,17 +62,17 @@ class AppUsageTrackerTest {
         tracker.refreshLiveUsage()
         tracker.awaitIdle()
         val settled = repository.observeLifetime(MAIN).first()
-        assertEquals(0L, settled.totalForegroundMs)
+        assertEquals(0L, settled.activity.totalForegroundMs)
         assertEquals(0L, settled.history.values.sumOf { it.totalForegroundMs })
         val live = StatisticsProjection.build(settled).withLiveUsage(tracker.liveUsage.value)
-        assertEquals(listOf(1_000L, 2_000L), live.history.map { it.totalForegroundMs })
-        assertEquals(0L, live.history.sumOf { it.browsingMs + it.watchingMs + it.codexMs })
+        assertEquals(listOf(1_000L, 2_000L), live.history.values.map { it.totalForegroundMs })
+        assertEquals(0L, live.history.values.sumOf { it.browsingMs + it.watchingMs + it.codexMs })
         tracker.onBackground()
         tracker.awaitIdle()
         val flushed = repository.observeLifetime(MAIN).first()
         assertEquals(live.history, StatisticsProjection.build(flushed).history)
-        assertEquals(3_000L, flushed.totalForegroundMs)
-        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
+        assertEquals(3_000L, flushed.activity.totalForegroundMs)
+        assertEquals(0L, tracker.liveUsage.value.delta.activity.totalForegroundMs)
         tracker.close()
     }
 
@@ -131,8 +131,8 @@ class AppUsageTrackerTest {
         elapsedMs = 2_500L
         tracker.refreshLiveUsage()
         tracker.awaitIdle()
-        assertEquals(2_500L, tracker.liveUsage.value.delta.totalMs)
-        assertEquals(2_500L, tracker.liveUsage.value.delta.browsingMs)
+        assertEquals(2_500L, tracker.liveUsage.value.delta.activity.totalForegroundMs)
+        assertEquals(2_500L, tracker.liveUsage.value.delta.activity.browsingMs)
 
         tracker.onCategoryChanged(StatisticsUsageCategory.WATCHING)
         tracker.awaitIdle()
@@ -148,17 +148,17 @@ class AppUsageTrackerTest {
         tracker.awaitIdle()
 
         val statistics = repository.observeLifetime(MAIN).first()
-        assertEquals(1L, statistics.appOpenCount)
-        assertEquals(5_000L, statistics.totalForegroundMs)
-        assertEquals(2_500L, statistics.browsingMs)
-        assertEquals(1_500L, statistics.watchingMs)
-        assertEquals(0L, statistics.codexMs)
-        assertEquals(700L, statistics.readingMs)
-        assertEquals(300L, statistics.animeMs)
+        assertEquals(1L, statistics.activity.appOpenCount)
+        assertEquals(5_000L, statistics.activity.totalForegroundMs)
+        assertEquals(2_500L, statistics.activity.browsingMs)
+        assertEquals(1_500L, statistics.activity.watchingMs)
+        assertEquals(0L, statistics.activity.codexMs)
+        assertEquals(700L, statistics.activity.readingMs)
+        assertEquals(300L, statistics.activity.animeMs)
         val day = statistics.history.values.single()
         assertEquals(listOf(5_000L, 2_500L, 1_500L, 0L, 700L, 300L),
             listOf(day.totalForegroundMs, day.browsingMs, day.watchingMs, day.codexMs, day.readingMs, day.animeMs))
-        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
+        assertEquals(0L, tracker.liveUsage.value.delta.activity.totalForegroundMs)
         tracker.close()
     }
 
@@ -181,11 +181,11 @@ class AppUsageTrackerTest {
         tracker.awaitIdle()
 
         val statistics = repository.observeLifetime(MAIN).first()
-        assertEquals(2L, statistics.appOpenCount)
-        assertEquals(1_500L, statistics.totalForegroundMs)
-        assertEquals(0L, statistics.browsingMs)
-        assertEquals(0L, statistics.watchingMs)
-        assertEquals(0L, statistics.codexMs)
+        assertEquals(2L, statistics.activity.appOpenCount)
+        assertEquals(1_500L, statistics.activity.totalForegroundMs)
+        assertEquals(0L, statistics.activity.browsingMs)
+        assertEquals(0L, statistics.activity.watchingMs)
+        assertEquals(0L, statistics.activity.codexMs)
         tracker.close()
     }
 
@@ -205,12 +205,12 @@ class AppUsageTrackerTest {
 
         for ((year, expected) in listOf(2026 to 300_000L, 2027 to 600_000L)) {
             val statistics = requireNotNull(repository.observeYear(MAIN, year).first()).statistics
-            assertEquals(expected, statistics.totalForegroundMs)
-            assertEquals(expected, statistics.watchingMs)
+            assertEquals(expected, statistics.activity.totalForegroundMs)
+            assertEquals(expected, statistics.activity.watchingMs)
             assertEquals(expected, statistics.history.values.single().totalForegroundMs)
             assertEquals(expected, statistics.codexStatistics.getValue("codex").posts.getValue("PIXIV:1").videoMs)
         }
-        assertEquals(900_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+        assertEquals(900_000L, repository.observeLifetime(MAIN).first().activity.totalForegroundMs)
         tracker.close()
     }
 
@@ -226,10 +226,10 @@ class AppUsageTrackerTest {
         tracker.onProfileChanged(ALT)
         tracker.awaitIdle()
 
-        assertEquals(1_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+        assertEquals(1_000L, repository.observeLifetime(MAIN).first().activity.totalForegroundMs)
         assertEquals(1_000L, repository.observeLifetime(MAIN).first().codexStatistics.getValue("codex").browsingMs)
         assertEquals(ALT, tracker.liveUsage.value.profileId)
-        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
+        assertEquals(0L, tracker.liveUsage.value.delta.activity.totalForegroundMs)
 
         elapsed = 3_000L
         tracker.onBackground()
@@ -237,8 +237,8 @@ class AppUsageTrackerTest {
 
         val main = repository.observeLifetime(MAIN).first()
         val alt = repository.observeLifetime(ALT).first()
-        assertEquals(listOf(1L, 1_000L), listOf(main.appOpenCount, main.totalForegroundMs))
-        assertEquals(listOf(0L, 2_000L), listOf(alt.appOpenCount, alt.totalForegroundMs))
+        assertEquals(listOf(1L, 1_000L), listOf(main.activity.appOpenCount, main.activity.totalForegroundMs))
+        assertEquals(listOf(0L, 2_000L), listOf(alt.activity.appOpenCount, alt.activity.totalForegroundMs))
         assertEquals(emptyMap<String, Any>(), alt.codexStatistics)
         tracker.close()
     }
@@ -255,15 +255,15 @@ class AppUsageTrackerTest {
         tracker.refreshLiveUsage()
         tracker.awaitIdle()
 
-        assertEquals(60_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
-        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
+        assertEquals(60_000L, repository.observeLifetime(MAIN).first().activity.totalForegroundMs)
+        assertEquals(0L, tracker.liveUsage.value.delta.activity.totalForegroundMs)
 
         elapsed = 61_000L
         tracker.refreshLiveUsage()
         tracker.awaitIdle()
 
-        assertEquals(60_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
-        assertEquals(1_000L, tracker.liveUsage.value.delta.totalMs)
+        assertEquals(60_000L, repository.observeLifetime(MAIN).first().activity.totalForegroundMs)
+        assertEquals(1_000L, tracker.liveUsage.value.delta.activity.totalForegroundMs)
         tracker.close()
     }
 

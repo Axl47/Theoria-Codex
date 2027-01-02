@@ -39,6 +39,7 @@ import com.theoriacodex.app.viewer.encodeViewerPostId
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
@@ -215,7 +216,7 @@ class WrappedRecapScreenTest {
             year = 2026,
             slides = listOf(
                 WrappedSlide.Cover(2026, "Main", stills, LocalDate.of(2026, 2, 3), LocalDate.of(2026, 12, 1), 1_248),
-                WrappedSlide.Time(7_200_000L, 40L, 1_000_000L, 4_000_000L, 1_200_000L, 500_000L, 500_000L, 320L, 85L, coverage),
+                WrappedSlide.Time(DailyActivity(40L, 7_200_000L, 1_000_000L, 4_000_000L, 1_200_000L, 500_000L, 500_000L, 320L, 85L), coverage),
                 WrappedSlide.ArchivingRhythm(
                     1_248, 300, 3,
                     WrappedBookends(featured("first"), LocalDate.of(2026, 2, 3), featured("last"), LocalDate.of(2026, 12, 1)),

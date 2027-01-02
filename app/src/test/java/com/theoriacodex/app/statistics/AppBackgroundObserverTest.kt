@@ -49,7 +49,7 @@ class AppBackgroundObserverTest {
                 }
             },
             export = {
-                calls += "backup ${memory.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().totalForegroundMs}"
+                calls += "backup ${memory.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().activity.totalForegroundMs}"
                 ByteArray(0)
             },
             scope = backgroundScope,

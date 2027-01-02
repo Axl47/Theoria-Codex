@@ -16,6 +16,7 @@ The app container builds the stores, source registry and download queues, and re
 - Followed-series watching opens Room, so it starts only after the stores are awaited, which gives Room the chance to fail into the startup screen (`seriesScheduling`). The saved-search repository is opened before anything starts background work: a pins file from a newer build fails construction, and a retry builds a new container while the failed one's stores would still be open.
 - The series dependencies are created before the backup service, which adds an imported backup's extension repos. The series download queue file is under `noBackupFilesDir`, and offline copies live outside Android backup and device transfer, so neither is carried to a new phone. Chapter downloads fetch through `httpClients.downloads`, which carries the extension interceptor, as the Viewer's image loader does.
 - Container fields that are shared on purpose: `outages` (`HostOutageTracker`) is one tracker for the built-in and custom-site clients; `healthCheck` shares the app's client so it carries browser-verified cookies; `postResolutions` keeps one in-flight detail request per post, shared by the feed and the Viewer; `applicationScope` lives as long as the process, for work that must finish after the screen or Activity that started it; `ListingPictures.annotate` waits at most `budgetMs` for a page's picture hashes and teaches the file-mirror index each copy before listings collapse them, so a copy a listing shows once stays reachable through "Find on other sites".
+- The dependency groups (`DataDependencies`, `SourceDependencies`, `FeatureDependencies`, `WorkflowDependencies`, `SeriesDependencies`) give no default for a stored repository or for an object shared with other code. A default there compiles when the container forgets the argument, then loses data on restart or quietly uses a second instance. Only values built from another required argument, or created nowhere else, keep a default.
 - When the picture model is deleted, the For You tag affinity drops its picture evidence at once (`pictures.tagger.ready`), before the shared inputs drop it, so lanes are planned again immediately.
 - Custom-site requests use a 20 s read timeout (`CUSTOM_SITE_READ_TIMEOUT_MS`) matching the built-in client's, while probes keep the custom client's 10 s default.
 
@@ -25,7 +26,8 @@ Anything that touches a source or the cookie bridge during startup has to come a
 
 ## Applies to
 
-- `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `awaitDurableStores`, `sourceReadiness`, `savedSearches`, `series`, `seriesScheduling`, `applicationScope`, `outages`, `healthCheck`, `postResolutions`, `CUSTOM_SITE_READ_TIMEOUT_MS`
+- `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `awaitDurableStores`, `sourceReadiness`, `savedSearches`, `series`, `seriesScheduling`, `applicationScope`, `outages`, `healthCheck`, `postResolutions`, `CUSTOM_SITE_READ_TIMEOUT_MS`, `DataDependencies`, `SourceDependencies`, `FeatureDependencies`, `WorkflowDependencies`
+- `app/src/main/java/com/theoriacodex/app/di/ExtensionSources.kt`: `SeriesDependencies`
 - `app/src/main/java/com/theoriacodex/app/di/SourceReadiness.kt`: `SourceReadiness`
 - `app/src/main/java/com/theoriacodex/app/di/PostDownloadsWiring.kt`: `appPostDownloads`
 - `app/src/main/java/com/theoriacodex/app/di/ListingPictures.kt`: `ListingPictures`

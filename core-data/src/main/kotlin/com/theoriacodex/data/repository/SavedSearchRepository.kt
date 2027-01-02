@@ -3,11 +3,16 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
+import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.data.storage.QueryStorageCodec
 import com.theoriacodex.data.storage.QueryStorageRecord
+import com.theoriacodex.data.storage.SAVED_SEARCH_SCHEMA_VERSION
 import com.theoriacodex.data.storage.SavedSearchSnapshot
 import com.theoriacodex.data.storage.SavedSearchSnapshotSerializer
+import com.theoriacodex.data.storage.StateCell
+import com.theoriacodex.data.storage.jsonFileStateCell
 import com.theoriacodex.data.storage.sha256
+import com.theoriacodex.data.storage.update
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
@@ -17,11 +22,7 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.serializer
 
 const val MAX_SAVED_SEARCHES = 200
@@ -87,7 +88,9 @@ class InMemorySavedSearchRepository(
     initialEntries: List<SavedSearchEntry> = emptyList(),
     now: () -> Long = System::currentTimeMillis,
     newId: () -> String = { UUID.randomUUID().toString() },
-) : SavedSearchRepository by MutableSavedSearchRepository(initialEntries, now, newId, SourceKey::id, writeSnapshot = {})
+) : SavedSearchRepository by CellSavedSearchRepository(
+    MemoryStateCell(initialEntries.withForYouSearchesConverted(SourceKey::id).storable()), now, newId, SourceKey::id,
+)
 
 private fun fileBackedSavedSearches(
     baseDirectory: File,
@@ -97,51 +100,41 @@ private fun fileBackedSavedSearches(
     newId: () -> String,
     sourceName: (SourceKey) -> String,
 ): SavedSearchRepository {
-    val storageFile = baseDirectory.resolve("pinned_searches.json")
-    val fileStore = AtomicJsonFileStore(ioDispatcher = ioDispatcher)
-    recoveryRegistry.registerStore("Pinned searches", storageFile)
-    val snapshot = runBlocking {
-        fileStore.read(
-            file = storageFile,
-            fallback = SavedSearchSnapshot(emptyList()),
-            serializer = SavedSearchSnapshotSerializer,
-            logicalStore = "Pinned searches",
-            onRecovery = recoveryRegistry::record,
-        )
-    }
-    val entries = snapshot.entries.withForYouSearchesConverted(sourceName)
-    if (entries != snapshot.entries) {
-        runBlocking { fileStore.write(storageFile, SavedSearchSnapshot.validated(entries), SavedSearchSnapshotSerializer) }
-    }
-    return MutableSavedSearchRepository(entries, now, newId, sourceName) {
-        fileStore.write(storageFile, it, SavedSearchSnapshotSerializer)
-    }
+    val cell = jsonFileStateCell(
+        file = baseDirectory.resolve("pinned_searches.json"),
+        logicalStore = "Pinned searches",
+        schemaVersion = SAVED_SEARCH_SCHEMA_VERSION,
+        empty = SavedSearchSnapshot(emptyList()),
+        serializer = SavedSearchSnapshotSerializer,
+        recoveries = recoveryRegistry,
+        files = AtomicJsonFileStore(ioDispatcher),
+        decode = SavedSearchSnapshot::entries,
+        encode = ::SavedSearchSnapshot,
+    )
+    runBlocking { cell.update { it.withForYouSearchesConverted(sourceName).storable() } }
+    return CellSavedSearchRepository(cell, now, newId, sourceName)
 }
 
-private class MutableSavedSearchRepository(
-    initialEntries: List<SavedSearchEntry>,
+private class CellSavedSearchRepository(
+    private val cell: StateCell<List<SavedSearchEntry>>,
     private val now: () -> Long,
     private val newId: () -> String,
     private val sourceName: (SourceKey) -> String,
-    private val writeSnapshot: suspend (SavedSearchSnapshot) -> Unit,
 ) : SavedSearchRepository {
-    private val mutex = Mutex()
-    private val savedSearches = MutableStateFlow(
-        SavedSearchSnapshot.validated(initialEntries.withForYouSearchesConverted(sourceName)).entries,
-    )
+    override fun observeSavedSearches(): Flow<List<SavedSearchEntry>> = cell.data
 
-    override fun observeSavedSearches(): Flow<List<SavedSearchEntry>> = savedSearches.asStateFlow()
+    override suspend fun save(name: String, search: RecentSearchEntry): SavedSearchEntry =
+        cell.updateReturning { current -> current.saving(name, search) }
 
-    override suspend fun save(name: String, search: RecentSearchEntry): SavedSearchEntry = mutex.withLock { saved(name, search) }
+    override suspend fun saveUnlessReplayed(name: String, search: RecentSearchEntry): SavedSearchEntry? =
+        cell.updateReturning { current ->
+            if (current.any { it.search.replaysAs(search) }) current to null else current.saving(name, search)
+        }
 
-    override suspend fun saveUnlessReplayed(name: String, search: RecentSearchEntry): SavedSearchEntry? = mutex.withLock {
-        if (savedSearches.value.any { it.search.replaysAs(search) }) null else saved(name, search)
-    }
-
-    private suspend fun saved(name: String, search: RecentSearchEntry): SavedSearchEntry {
+    private fun List<SavedSearchEntry>.saving(name: String, search: RecentSearchEntry): Pair<List<SavedSearchEntry>, SavedSearchEntry> {
         val normalizedName = validateSavedSearchName(name)
-        val existing = savedSearches.value.replaying(search).firstOrNull()
-        require(existing != null || savedSearches.value.size < MAX_SAVED_SEARCHES) {
+        val existing = replaying(search).firstOrNull()
+        require(existing != null || size < MAX_SAVED_SEARCHES) {
             "You can pin up to $MAX_SAVED_SEARCHES searches. Remove one before adding another."
         }
         val entry = SavedSearchEntry(
@@ -150,59 +143,46 @@ private class MutableSavedSearchRepository(
             search = existing?.search ?: search,
             savedAtEpochMs = existing?.savedAtEpochMs ?: now(),
         )
-        val next = if (existing == null) listOf(entry) + savedSearches.value
-        else savedSearches.value.map { if (it.id == existing.id) entry else it }
-        persist(next)
-        return entry
+        val next = if (existing == null) listOf(entry) + this else map { if (it.id == existing.id) entry else it }
+        return next.storable() to entry
     }
 
-    override suspend fun rename(id: String, name: String) = mutex.withLock {
+    override suspend fun rename(id: String, name: String) = cell.update { current ->
         val normalizedName = validateSavedSearchName(name)
-        require(savedSearches.value.any { it.id == id }) { "This saved search is no longer available." }
-        persist(savedSearches.value.map { if (it.id == id) it.copy(name = normalizedName) else it })
+        require(current.any { it.id == id }) { "This saved search is no longer available." }
+        current.map { if (it.id == id) it.copy(name = normalizedName) else it }.storable()
     }
 
-    override suspend fun update(id: String, search: RecentSearchEntry): Boolean = mutex.withLock {
-        val entries = savedSearches.value
-        val current = requireNotNull(entries.firstOrNull { it.id == id }) { "This saved search is no longer available." }
-        if (current.search.replaysAs(search)) return@withLock false
-        entries.firstOrNull { it.id != id && it.search.replaysAs(search) }?.let { other ->
+    override suspend fun update(id: String, search: RecentSearchEntry): Boolean = cell.updateReturning { current ->
+        val edited = requireNotNull(current.firstOrNull { it.id == id }) { "This saved search is no longer available." }
+        if (edited.search.replaysAs(search)) return@updateReturning current to false
+        current.firstOrNull { it.id != id && it.search.replaysAs(search) }?.let { other ->
             throw IllegalArgumentException("“${other.name}” already saves this search.")
         }
-        persist(entries.map { if (it.id == id) it.copy(search = search) else it })
-        true
+        current.map { if (it.id == id) it.copy(search = search) else it }.storable() to true
     }
 
-    override suspend fun remove(id: String) = mutex.withLock {
-        val next = savedSearches.value.filterNot { it.id == id }
-        if (next.size != savedSearches.value.size) persist(next)
+    override suspend fun remove(id: String) = cell.update { current -> current.filterNot { it.id == id } }
+
+    override suspend fun restore(entry: SavedSearchEntry, position: Int) = cell.update { current ->
+        if (current.any { it.id == entry.id || it.search.replaysAs(entry.search) }) current
+        else current.toMutableList().apply { add(position.coerceIn(0, size), entry) }.storable()
     }
 
-    override suspend fun restore(entry: SavedSearchEntry, position: Int) = mutex.withLock {
-        val current = savedSearches.value
-        if (current.any { it.id == entry.id || it.search.replaysAs(entry.search) }) return@withLock
-        persist(current.toMutableList().apply { add(position.coerceIn(0, size), entry) })
-    }
+    override suspend fun replaceAll(entries: List<SavedSearchEntry>) =
+        cell.update { entries.withForYouSearchesConverted(sourceName).storable() }
 
-    override suspend fun replaceAll(entries: List<SavedSearchEntry>) = mutex.withLock {
-        persist(entries.withForYouSearchesConverted(sourceName))
-    }
+    override suspend fun merge(entries: List<SavedSearchEntry>) = cell.update { it.mergedWith(entries).storable() }
 
-    override suspend fun merge(entries: List<SavedSearchEntry>) = mutex.withLock { persist(mergedWith(entries)) }
+    override suspend fun merged(entries: List<SavedSearchEntry>) = cell.value().mergedWith(entries)
 
-    override suspend fun merged(entries: List<SavedSearchEntry>) = mutex.withLock { mergedWith(entries) }
-
-    private fun mergedWith(entries: List<SavedSearchEntry>): List<SavedSearchEntry> {
+    private fun List<SavedSearchEntry>.mergedWith(entries: List<SavedSearchEntry>): List<SavedSearchEntry> {
         val replacedIds = entries.filterNot { it.search.isRetiredForYouSearch }.mapTo(mutableSetOf(), SavedSearchEntry::id)
-        return (entries + savedSearches.value.filterNot { it.id in replacedIds }).withForYouSearchesConverted(sourceName)
-    }
-
-    private suspend fun persist(entries: List<SavedSearchEntry>) {
-        val snapshot = SavedSearchSnapshot.validated(entries)
-        writeSnapshot(snapshot)
-        savedSearches.value = snapshot.entries
+        return (entries + filterNot { it.id in replacedIds }).withForYouSearchesConverted(sourceName)
     }
 }
+
+private fun List<SavedSearchEntry>.storable(): List<SavedSearchEntry> = SavedSearchSnapshot.validated(this).entries
 
 internal fun validateSavedSearchName(name: String): String {
     val trimmed = name.trim()

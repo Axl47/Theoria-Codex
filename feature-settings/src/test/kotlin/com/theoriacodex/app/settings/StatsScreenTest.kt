@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.onAllNodesWithText
 import com.theoriacodex.domain.model.CodexItem
 import java.time.LocalDate
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -53,7 +54,7 @@ class StatsScreenTest {
 
     @Test
     fun `new history explains trends and uncategorized time shows as Other`() {
-        show(StatisticsSummary(totalForegroundMs = 120_000L, browsingMs = 60_000L))
+        show(StatisticsSummary(activity = DailyActivity(totalForegroundMs = 120_000L, browsingMs = 60_000L)))
         compose.onNodeWithText("Other").assertExists()
         compose.onNodeWithText("Your trends start today. Activity appears here day by day.").assertExists()
     }

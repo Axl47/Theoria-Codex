@@ -4,6 +4,7 @@ import com.theoriacodex.data.repository.WATCHED_TAGS_PER_SOURCE
 import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.data.repository.CodexStatistics
 import com.theoriacodex.data.repository.DailyActivity
+import com.theoriacodex.data.repository.total
 import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.STATISTICS_HISTORY_DAYS
@@ -40,22 +41,13 @@ object AgedStatistics {
         val history = history(today, random)
         val codices = codices(random)
         val searches = viewsBySource.keys.associateWith { source -> searchedTags(source, random, zipf) }
-        val days = history.values
         return LifetimeStatistics(
             history = history,
             codexStatistics = codices,
-            appOpenCount = days.sumOf(DailyActivity::appOpenCount),
-            totalForegroundMs = days.sumOf(DailyActivity::totalForegroundMs),
-            browsingMs = days.sumOf(DailyActivity::browsingMs),
-            watchingMs = days.sumOf(DailyActivity::watchingMs),
-            codexMs = days.sumOf(DailyActivity::codexMs),
-            readingMs = days.sumOf(DailyActivity::readingMs),
-            animeMs = days.sumOf(DailyActivity::animeMs),
-            watchedPostCount = viewsBySource.values.sum(),
+            activity = history.values.total().copy(watchedPostCount = viewsBySource.values.sum()),
             watchedBySource = viewsBySource,
             watchedByTag = watched.fold(emptyMap()) { all, table -> all + table.counts },
             watchedTagFloors = watched.associate { table -> table.source to table.floor },
-            searchCount = days.sumOf(DailyActivity::searchCount),
             searchesBySource = searches.mapValues { (_, counts) -> counts.values.sum() },
             searchesByTag = searches.values.fold(emptyMap()) { all, counts -> all + counts },
             searchesByTagSeeded = true,

@@ -2,6 +2,8 @@ package com.theoriacodex.app.fixtures.series
 
 import android.graphics.Bitmap
 import com.theoriacodex.app.di.SeriesDependencies
+import com.theoriacodex.app.series.ChapterPictures
+import com.theoriacodex.app.series.NoSeriesShelves
 import com.theoriacodex.data.android.room.RoomSeriesRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.DownloadScheduler
@@ -15,6 +17,7 @@ import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesTransport
+import com.theoriacodex.data.repository.WaitsForWifi
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
@@ -31,6 +34,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 internal class FixtureSeriesStack(
@@ -65,6 +69,9 @@ internal class FixtureSeriesStack(
         covers = SeriesCovers.Stored,
         log = {},
         loadedSources = { sources },
+        pictures = ChapterPictures(repository),
+        shelves = NoSeriesShelves,
+        waitsForWifi = flowOf(WaitsForWifi()),
     )
 
     suspend fun seed() {

@@ -23,6 +23,7 @@ import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
+import com.theoriacodex.data.repository.WaitsForWifi
 import com.theoriacodex.data.storage.ApplicationDataState
 import com.theoriacodex.domain.diagnostics.DiagnosticSink
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -36,6 +37,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -104,7 +106,8 @@ class SeriesDownloadJobServiceTest {
 
     private fun seriesContainer(downloads: SeriesDownloads): TheoriaAppContainer {
         val scope = CoroutineScope(SupervisorJob())
-        val series = SeriesDependencies(repository, { emptyList() }, { null }, NoExtensions, NoRepos, downloads, scope, SeriesCovers { null }, log = {})
+        val series = SeriesDependencies(repository, { emptyList() }, { null }, NoExtensions, NoRepos, downloads, scope, SeriesCovers { null },
+            ChapterPictures(repository), log = {}, loadedSources = { emptyList() }, shelves = NoSeriesShelves, waitsForWifi = flowOf(WaitsForWifi()))
         return object : TheoriaAppContainer {
             override val data: DataDependencies get() = error("unused")
             override val sources: SourceDependencies get() = error("unused")

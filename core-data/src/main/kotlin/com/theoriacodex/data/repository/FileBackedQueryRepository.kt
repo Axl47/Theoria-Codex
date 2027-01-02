@@ -1,11 +1,11 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicJsonFileStore
-import com.theoriacodex.data.storage.FileStateCell
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.QueryStorageCodec
 import com.theoriacodex.data.storage.QueryStorageRecord
 import com.theoriacodex.data.storage.StateCell
+import com.theoriacodex.data.storage.jsonFileStateCell
 import com.theoriacodex.data.storage.update
 import com.theoriacodex.domain.model.Query
 import java.io.File
@@ -31,21 +31,18 @@ private fun fileBackedQueries(
     ioDispatcher: CoroutineDispatcher,
     recoveryRegistry: FileStoreRecoveryRegistry,
 ): QueryRepository {
-    val fileStore = AtomicJsonFileStore(ioDispatcher = ioDispatcher)
-    recoveryRegistry.registerStore("Saved searches", storageFile)
-    val stored = runBlocking {
-        fileStore.read(
-            file = storageFile,
-            fallback = QueryStoreFile(),
-            serializer = serializer<QueryStoreFile>(),
-            logicalStore = "Saved searches",
-            onRecovery = recoveryRegistry::record,
-        )
-    }
-    val cell = FileStateCell(stored.queries.mapValues { (_, record) -> QueryStorageCodec.decode(record) }) { queries ->
-        val payload = QueryStoreFile(queries = queries.mapValues { (_, query) -> QueryStorageCodec.encode(query) })
-        fileStore.write(storageFile, payload, serializer<QueryStoreFile>())
-    }
+    val cell = jsonFileStateCell(
+        file = storageFile,
+        logicalStore = "Saved searches",
+        schemaVersion = 1,
+        empty = QueryStoreFile(),
+        serializer = serializer(),
+        recoveries = recoveryRegistry,
+        files = AtomicJsonFileStore(ioDispatcher),
+        decode = { stored -> stored.queries.mapValues { (_, record) -> QueryStorageCodec.decode(record) } },
+        encode = { queries -> QueryStoreFile(queries.mapValues { (_, query) -> QueryStorageCodec.encode(query) }) },
+    )
+    runBlocking { cell.value() }
     return CellQueryRepository(cell)
 }
 

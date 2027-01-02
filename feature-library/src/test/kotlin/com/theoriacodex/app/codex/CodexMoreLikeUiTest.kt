@@ -34,18 +34,11 @@ class CodexMoreLikeUiTest {
         onMoreLike: ((Codex) -> Unit)?,
     ) {
         compose.setContent { MaterialTheme {
-            CodexListScreen(
-                codices = listOf(Codex("foxes", "Foxes", 1)), itemCounts = itemCounts, codexCoverCandidates = emptyMap(),
-                observeActionOptions = { flowOf(CodexActionOptions()) }, onOpenCodex = {}, onImportCodex = {},
-                onDownloadCodex = {}, onShareCodex = {}, onFilterByTag = {}, onCommitReorder = {},
-                onCreateCodex = {}, onRenameCodex = { _, _ -> }, onSetAutomaticTag = { _, _, _ -> }, onDeleteCodex = {},
-                likesCodexId = ProfileLibraryIds.likes("profile-main"), onCleanCodex = { _, _ -> },
-                actionPosts = actionPosts,
-                onMoreLikeCodex = onMoreLike,
-                onPlayCodex = onPlay,
+            CodexActionsHost(
+                "foxes", testCodexLibrary(listOf(Codex("foxes", "Foxes", 1)), itemCounts),
+                testCodexActions(moreLike = onMoreLike, play = onPlay), onDismissed = {}, shownPosts = actionPosts,
             )
         } }
-        compose.onNodeWithText("Foxes").performScrollTo().performTouchInput { longClick() }
     }
 
     @Test fun `the overflow offers More like this Codex and hands over the Codex id`() {

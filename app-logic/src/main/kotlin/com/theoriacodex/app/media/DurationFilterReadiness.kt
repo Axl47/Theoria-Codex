@@ -23,6 +23,6 @@ fun durationFilterReadiness(
         .filter(::isAnimatedPost)
         .filter { post -> animatedDurationMs(post) == null }
         .distinctBy(Post::id)
-        .count { post -> stateByPostId[post.id].isUndecided }
+        .count { post -> stateByPostId[post.id] == null }
     return DurationFilterReadiness(pending)
 }

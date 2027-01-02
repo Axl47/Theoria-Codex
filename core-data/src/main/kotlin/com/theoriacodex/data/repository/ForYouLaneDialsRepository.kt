@@ -1,13 +1,10 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicJsonFileStore
-import com.theoriacodex.data.storage.FileStateCell
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.MemoryStateCell
-import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.StateCell
-import com.theoriacodex.data.storage.UnsupportedStoreSchemaException
-import com.theoriacodex.data.storage.storedVersion
+import com.theoriacodex.data.storage.jsonFileStateCell
 import com.theoriacodex.data.storage.update
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -24,14 +21,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.serializer
 
 data class ForYouLaneDialKey(val source: SourceKey, val tag: String) {
@@ -60,7 +52,6 @@ interface ForYouLaneDialsRepository {
 }
 
 const val FOR_YOU_LANE_DIALS_FILE_NAME = "for_you_lane_dials.json"
-private const val LOGICAL_STORE = "For You lane dials"
 private const val LANE_DIALS_SCHEMA = 1
 
 class FileBackedForYouLaneDialsRepository private constructor(repository: ForYouLaneDialsRepository) :
@@ -82,13 +73,16 @@ private fun fileBackedDials(
     ioDispatcher: CoroutineDispatcher,
     recoveryRegistry: FileStoreRecoveryRegistry,
 ): ForYouLaneDialsRepository {
-    val store = AtomicJsonFileStore(ioDispatcher)
-    val cell = FileStateCell(
-        load = {
-            recoveryRegistry.registerStore(LOGICAL_STORE, file)
-            decodeLaneDials(store.read(file, ForYouLaneDialsFile(), VersionedLaneDialsFile, LOGICAL_STORE, recoveryRegistry::record))
-        },
-        write = { profiles -> store.write(file, encodeLaneDials(profiles), serializer<ForYouLaneDialsFile>()) },
+    val cell = jsonFileStateCell(
+        file = file,
+        logicalStore = "For You lane dials",
+        schemaVersion = LANE_DIALS_SCHEMA,
+        empty = ForYouLaneDialsFile(),
+        serializer = serializer(),
+        recoveries = recoveryRegistry,
+        files = AtomicJsonFileStore(ioDispatcher),
+        decode = ::decodeLaneDials,
+        encode = ::encodeLaneDials,
     )
     return CellForYouLaneDialsRepository(cell, isRetired)
 }
@@ -134,7 +128,11 @@ internal class CellForYouLaneDialsRepository(
 internal data class ForYouLaneDialsFile(
     @SerialName("schemaVersion") val schemaVersion: Int = LANE_DIALS_SCHEMA,
     @SerialName("profiles") val profiles: Map<String, ForYouLaneDialsRecord> = emptyMap(),
-)
+) {
+    init {
+        if (schemaVersion != LANE_DIALS_SCHEMA) throw SerializationException("Unsupported For You lane dials schema $schemaVersion")
+    }
+}
 
 @Serializable
 internal data class ForYouLaneDialsRecord(
@@ -154,22 +152,6 @@ internal data class ForYouLaneDialRecord(
     @SerialName("source") val source: String,
     @SerialName("tag") val tag: String,
 )
-
-internal object VersionedLaneDialsFile : KSerializer<ForYouLaneDialsFile> {
-    private val plain = serializer<ForYouLaneDialsFile>()
-
-    override val descriptor: SerialDescriptor = plain.descriptor
-
-    override fun serialize(encoder: Encoder, value: ForYouLaneDialsFile) = plain.serialize(encoder, value)
-
-    override fun deserialize(decoder: Decoder): ForYouLaneDialsFile {
-        val tree = (decoder as JsonDecoder).decodeJsonElement()
-        val stored = tree.storedVersion("schemaVersion")
-        if (stored != null && stored > LANE_DIALS_SCHEMA) throw UnsupportedStoreSchemaException(LOGICAL_STORE, stored, LANE_DIALS_SCHEMA)
-        if (stored != null && stored < LANE_DIALS_SCHEMA) throw SerializationException("Unsupported For You lane dials schema $stored")
-        return DurableJson.decodeFromJsonElement(plain, tree)
-    }
-}
 
 internal fun decodeLaneDials(file: ForYouLaneDialsFile): Map<String, ForYouLaneDials> {
     return file.profiles.mapValues { (_, record) ->

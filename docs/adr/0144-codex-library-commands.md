@@ -24,7 +24,7 @@ Commands never overlap, and a screen can be torn down mid-command without losing
 
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCommandViewModel.kt`: `CodexCommandViewModel`, `CodexCommandFeedback`, `delete`, `commitDeletes`, `removeWithOwnUndo`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCommandHost.kt`: `CodexCommandHost`
-- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexListScreen.kt`: `CodexDeleteConfirmation`, `CodexActionSheet`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexActionsHost.kt`: `CodexActionsHost`, `CodexDeleteConfirmation`, `CodexActionSheet`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCleaningService.kt`: `CodexCleaningService`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCleaningSheet.kt`: `codexCleaningComparisons`, `rememberCleaningReview`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexAutomaticTags.kt`: `CodexAutoSaveSheet`, `AutoSaveTagList`

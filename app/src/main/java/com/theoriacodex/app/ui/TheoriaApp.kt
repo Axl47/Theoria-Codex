@@ -154,7 +154,7 @@ private fun TheoriaAppShellContent(
                 *libraryTransferLocals(shell.transfers),
                 LocalTriageOpener provides rememberTriageOpener(shell),
             ) {
-                key(id) { CodexLibraryDestination(shell, actionCodexId = id) }
+                key(id) { CodexActionsDestination(shell, id) }
             }
         }
     }

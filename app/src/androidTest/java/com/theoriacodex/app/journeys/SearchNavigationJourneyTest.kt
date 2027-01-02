@@ -104,7 +104,7 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         val before = cardOffsetInViewport(cardTag)
         activate(compose.onNodeWithTag(cardTag))
         waitFor("1 post watched is recorded") {
-            io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().watchedPostCount == 1L }
+            io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().activity.watchedPostCount == 1L }
         }
         scenario.recreate()
         compose.onNodeWithContentDescription(requireNotNull(posts.getValue(SourceKey.PIXIV)[22].title)).assertIsDisplayed()
@@ -124,8 +124,8 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         assertEquals(1, io { container.data.recentsRepository.observeSearches().first().size })
         assertEquals(1, io { container.data.recentsRepository.observeWatchedPosts().first().size })
         val statistics = io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first() }
-        assertEquals(1L, statistics.searchCount)
-        assertEquals(1L, statistics.watchedPostCount)
+        assertEquals(1L, statistics.activity.searchCount)
+        assertEquals(1L, statistics.activity.watchedPostCount)
     }
 
     @Test

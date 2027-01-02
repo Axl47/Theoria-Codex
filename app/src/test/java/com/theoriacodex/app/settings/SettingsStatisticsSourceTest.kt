@@ -58,9 +58,9 @@ class SettingsStatisticsSourceTest {
         }
 
         assertEquals(SourceKey.PIXIV, main.savedSources.single().source)
-        assertEquals(1L, main.watchedPostCount)
+        assertEquals(1L, main.activity.watchedPostCount)
         assertEquals(SourceKey.GELBOORU, alt.savedSources.single().source)
-        assertEquals(0L, alt.watchedPostCount)
+        assertEquals(0L, alt.activity.watchedPostCount)
         assertEquals(1L, main.codices.single { it.codexId == mainCodex.codexId }.entries)
         assertEquals(0L, alt.codices.single { it.codexId == altCodex.codexId }.entries)
         assertEquals(null, alt.codices.find { it.codexId == mainCodex.codexId })
@@ -95,8 +95,8 @@ class SettingsStatisticsSourceTest {
             runCurrent()
         }
         assertEquals(readsAfterContent, tagReads)
-        assertEquals(3_000L, observed.last().totalForegroundMs)
-        assertEquals(3L, observed.last().searchCount)
+        assertEquals(3_000L, observed.last().activity.totalForegroundMs)
+        assertEquals(3L, observed.last().activity.searchCount)
         assertEquals(1L, observed.last().savedPostCount)
         codices.addItem(codex.codexId, post(SourceKey.GELBOORU, "new"))
         runCurrent()
@@ -135,9 +135,9 @@ class SettingsStatisticsSourceTest {
         val queriesBeforeLiveUsage = postQueries
         val rows = settled.profiles.associate { it.profileId to it.overall }
 
-        assertEquals(listOf(1L, 0L, 1L), listOf(settled.watchedPostCount, settled.searchCount, settled.savedPostCount))
-        assertEquals(listOf(1L, 0L), listOf(rows.getValue(MAIN).watchedPostCount, rows.getValue(MAIN).searchCount))
-        assertEquals(listOf(0L, 2L), listOf(rows.getValue(ALT).watchedPostCount, rows.getValue(ALT).searchCount))
+        assertEquals(listOf(1L, 0L, 1L), listOf(settled.activity.watchedPostCount, settled.activity.searchCount, settled.savedPostCount))
+        assertEquals(listOf(1L, 0L), listOf(rows.getValue(MAIN).activity.watchedPostCount, rows.getValue(MAIN).activity.searchCount))
+        assertEquals(listOf(0L, 2L), listOf(rows.getValue(ALT).activity.watchedPostCount, rows.getValue(ALT).activity.searchCount))
         assertEquals(setOf(PostId(SourceKey.PIXIV, "a")), rows.getValue(MAIN).savedPostIds)
         assertEquals(setOf(PostId(SourceKey.GELBOORU, "b"), PostId(SourceKey.GELBOORU, "c")), rows.getValue(ALT).savedPostIds)
 
@@ -147,9 +147,9 @@ class SettingsStatisticsSourceTest {
         val live = observed.last()
         val liveRows = live.profiles.associate { it.profileId to it.overall }
 
-        assertEquals(0L, live.totalForegroundMs)
-        assertEquals(0L, liveRows.getValue(MAIN).totalForegroundMs)
-        assertEquals(2_000L, liveRows.getValue(ALT).totalForegroundMs)
+        assertEquals(0L, live.activity.totalForegroundMs)
+        assertEquals(0L, liveRows.getValue(MAIN).activity.totalForegroundMs)
+        assertEquals(2_000L, liveRows.getValue(ALT).activity.totalForegroundMs)
         assertEquals(queriesBeforeLiveUsage, postQueries)
         tracker.close()
     }

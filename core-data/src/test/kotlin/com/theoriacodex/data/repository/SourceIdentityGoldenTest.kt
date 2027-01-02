@@ -135,10 +135,9 @@ private fun multiSourceBackup(): ProfileBackup {
         savedSearches = listOf(SavedSearchEntry("pin", "Cats", unified, 40L)),
         readingPositions = listOf(ReadingPosition(pixivPost.id, RecentPostSection.WATCHED, 2, 50L)),
         statistics = LifetimeStatistics(
-            watchedPostCount = 4L,
+            activity = DailyActivity(watchedPostCount = 4L, searchCount = 2L),
             watchedBySource = mapOf(SourceKey.GELBOORU to 1L, SourceKey.PIXIV to 3L),
             watchedByTag = mapOf(StatisticsTagKey(SourceKey.GELBOORU, "cat_ears") to 2L),
-            searchCount = 2L,
             searchesBySource = mapOf(SourceKey.DANBOORU to 1L, SourceKey.PIXIV to 1L),
         ),
     )

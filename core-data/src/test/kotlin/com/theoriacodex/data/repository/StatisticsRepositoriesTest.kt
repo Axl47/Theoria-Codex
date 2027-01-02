@@ -41,7 +41,7 @@ class StatisticsRepositoriesTest {
         val repository = InMemoryStatisticsRepository(clock = CLOCK)
 
         repository.recordAppOpen(MAIN)
-        repository.addUsage(MAIN, today(UsageDurationDelta(totalMs = 4_000L, browsingMs = 1_500L, watchingMs = 2_000L)))
+        repository.addUsage(MAIN, today(DailyActivity(totalForegroundMs = 4_000L, browsingMs = 1_500L, watchingMs = 2_000L)))
         repository.recordWatchedPost(MAIN, SourceKey.PIXIV, setOf(" blue_hair ", "blue_hair", ""))
         repository.recordSearch(MAIN, setOf(SourceKey.PIXIV, SourceKey.GELBOORU), setOf(SearchTerm(" animation "), SearchTerm("animation"), SearchTerm("")))
         repository.recordForYouSave(MAIN)
@@ -49,15 +49,15 @@ class StatisticsRepositoriesTest {
         repository.recordCodexEntry(MAIN, " codex-1 ")
 
         val statistics = repository.observeLifetime(MAIN).first()
-        assertEquals(1L, statistics.appOpenCount)
-        assertEquals(4_000L, statistics.totalForegroundMs)
-        assertEquals(1_500L, statistics.browsingMs)
-        assertEquals(2_000L, statistics.watchingMs)
-        assertEquals(0L, statistics.codexMs)
-        assertEquals(1L, statistics.watchedPostCount)
+        assertEquals(1L, statistics.activity.appOpenCount)
+        assertEquals(4_000L, statistics.activity.totalForegroundMs)
+        assertEquals(1_500L, statistics.activity.browsingMs)
+        assertEquals(2_000L, statistics.activity.watchingMs)
+        assertEquals(0L, statistics.activity.codexMs)
+        assertEquals(1L, statistics.activity.watchedPostCount)
         assertEquals(1L, statistics.watchedBySource.getValue(SourceKey.PIXIV))
         assertEquals(1L, statistics.watchedByTag.getValue(StatisticsTagKey(SourceKey.PIXIV, "blue_hair")))
-        assertEquals(1L, statistics.searchCount)
+        assertEquals(1L, statistics.activity.searchCount)
         assertEquals(1L, statistics.searchesBySource.getValue(SourceKey.PIXIV))
         assertEquals(1L, statistics.searchesBySource.getValue(SourceKey.GELBOORU))
         assertEquals(
@@ -107,7 +107,7 @@ class StatisticsRepositoriesTest {
             """{"history":{"2026-01-02":{"totalForegroundMs":5}},"totalForegroundMs":5}""",
         ).toDomain()
 
-        assertEquals(0L to 0L, older.readingMs to older.animeMs)
+        assertEquals(0L to 0L, older.activity.readingMs to older.activity.animeMs)
         assertEquals(0L to 0L, older.history.values.single().let { it.readingMs to it.animeMs })
     }
 
@@ -131,12 +131,12 @@ class StatisticsRepositoriesTest {
         first.recordWatchedPost(MAIN, SourceKey.PIXIV, setOf("landscape"), CodexPostOpen("first", "PIXIV:1", "A post", "First"))
         first.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("landscape"))
         first.recordSearch(MAIN, setOf(SourceKey.PIXIV), setOf(SearchTerm("animation"), SearchTerm("mika", SearchFacet.ARTIST)))
-        first.addUsage(MAIN, today(UsageDurationDelta(totalMs = 12_345L, codexMs = 2_345L)))
+        first.addUsage(MAIN, today(DailyActivity(totalForegroundMs = 12_345L, codexMs = 2_345L)))
         first.recordCodexPostOpen(MAIN, "first", "PIXIV:1", "A post")
-        first.addUsage(MAIN, today(UsageDurationDelta(totalMs = 100L)), CodexUsageTarget("first"))
-        first.addUsage(MAIN, today(UsageDurationDelta(totalMs = 250L)), CodexUsageTarget("first", "PIXIV:1", video = true))
-        first.addUsage(MAIN, today(UsageDurationDelta(totalMs = 50L)), CodexUsageTarget("first", "PIXIV:1"))
-        first.addUsage(MAIN, today(UsageDurationDelta(totalMs = 80L)), CodexUsageTarget("second", "PIXIV:1"))
+        first.addUsage(MAIN, today(DailyActivity(totalForegroundMs = 100L)), CodexUsageTarget("first"))
+        first.addUsage(MAIN, today(DailyActivity(totalForegroundMs = 250L)), CodexUsageTarget("first", "PIXIV:1", video = true))
+        first.addUsage(MAIN, today(DailyActivity(totalForegroundMs = 50L)), CodexUsageTarget("first", "PIXIV:1"))
+        first.addUsage(MAIN, today(DailyActivity(totalForegroundMs = 80L)), CodexUsageTarget("second", "PIXIV:1"))
         val seen = first.observeAllProfiles().first()
         first.close()
 
@@ -150,15 +150,15 @@ class StatisticsRepositoriesTest {
         assertEquals(300L, codex.watchingMs)
         assertEquals(CodexPostStatistics("A post", 2L, 250L, 50L), codex.posts.getValue("PIXIV:1"))
         assertEquals(80L, restored.codexStatistics.getValue("second").watchingMs)
-        assertEquals(2L, restored.watchedPostCount)
+        assertEquals(2L, restored.activity.watchedPostCount)
         assertEquals(1L, restored.watchedByTag.getValue(StatisticsTagKey(SourceKey.PIXIV, "landscape")))
         assertEquals(1L, restored.watchedByTag.getValue(StatisticsTagKey(SourceKey.GELBOORU, "landscape")))
         assertEquals(
             mapOf(searched(SourceKey.PIXIV, "animation") to 1L, searched(SourceKey.PIXIV, "mika", SearchFacet.ARTIST) to 1L),
             restored.searchesByTag,
         )
-        assertEquals(12_825L, restored.totalForegroundMs)
-        assertEquals(2_345L, restored.codexMs)
+        assertEquals(12_825L, restored.activity.totalForegroundMs)
+        assertEquals(2_345L, restored.activity.codexMs)
         assertTrue(directory.resolve(DATASTORE_STATISTICS_FILE_NAME).isFile)
         second.close()
     }
@@ -183,17 +183,17 @@ class StatisticsRepositoriesTest {
     @Test
     fun `statistics additions saturate and negative deltas are ignored (ADR 0030)`() = runTest {
         val repository = InMemoryStatisticsRepository(
-            mapOf(MAIN to ProfileStatisticsSnapshot(LifetimeStatistics(appOpenCount = Long.MAX_VALUE, totalForegroundMs = Long.MAX_VALUE - 1L))),
+            mapOf(MAIN to ProfileStatisticsSnapshot(LifetimeStatistics(activity = DailyActivity(appOpenCount = Long.MAX_VALUE, totalForegroundMs = Long.MAX_VALUE - 1L)))),
             clock = CLOCK,
         )
 
         repository.recordAppOpen(MAIN)
-        repository.addUsage(MAIN, today(UsageDurationDelta(totalMs = 50L, browsingMs = -50L)))
+        repository.addUsage(MAIN, today(DailyActivity(totalForegroundMs = 50L, browsingMs = -50L)))
 
         val statistics = repository.observeLifetime(MAIN).first()
-        assertEquals(Long.MAX_VALUE, statistics.appOpenCount)
-        assertEquals(Long.MAX_VALUE, statistics.totalForegroundMs)
-        assertEquals(0L, statistics.browsingMs)
+        assertEquals(Long.MAX_VALUE, statistics.activity.appOpenCount)
+        assertEquals(Long.MAX_VALUE, statistics.activity.totalForegroundMs)
+        assertEquals(0L, statistics.activity.browsingMs)
     }
 
     @Test
@@ -206,7 +206,7 @@ class StatisticsRepositoriesTest {
         val repository = DataStoreStatisticsRepository(directory, storeScope, recoveryRegistry = recoveries)
         val statistics = repository.observeLifetime(MAIN).first()
 
-        assertEquals(0L, statistics.appOpenCount)
+        assertEquals(0L, statistics.activity.appOpenCount)
         assertRecorded(recoveries, "Statistics", directory.setAsideCopiesOf(DATASTORE_STATISTICS_FILE_NAME).single())
         repository.close()
     }
@@ -218,12 +218,12 @@ class StatisticsRepositoriesTest {
         val recoveries = FileStoreRecoveryRegistry()
         val repository = DataStoreStatisticsRepository(directory, storeScope, recoveryRegistry = recoveries)
 
-        assertEquals(0L, repository.observeLifetime(MAIN).first().appOpenCount)
+        assertEquals(0L, repository.observeLifetime(MAIN).first().activity.appOpenCount)
         assertRecorded(recoveries, "Statistics", directory.setAsideCopiesOf(DATASTORE_STATISTICS_FILE_NAME).single())
         repository.close()
     }
 
-    private fun today(delta: UsageDurationDelta) = listOf(DailyUsageDuration(TODAY, delta))
+    private fun today(delta: DailyActivity) = listOf(DailyUsageDuration(TODAY, delta))
 
     private fun searched(source: SourceKey, value: String, facet: SearchFacet = SearchFacet.TAG, namespace: String? = null) =
         SearchedTagKey(source, SearchTerm(value, facet, namespace))

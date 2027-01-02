@@ -70,6 +70,7 @@
     "*/src/main/**/backup/BackupControls.kt",
     "*/src/main/**/codex/CodexDetailScreen.kt",
     "*/src/main/**/codex/CodexListScreen.kt",
+    "*/src/main/**/codex/CodexActionsHost.kt",
     "*/src/main/**/codex/SaveToCodexSheet.kt",
     "*/src/main/**/codex/CodexCover.kt",
     "*/src/main/**/codex/FollowedCodexFilters.kt",

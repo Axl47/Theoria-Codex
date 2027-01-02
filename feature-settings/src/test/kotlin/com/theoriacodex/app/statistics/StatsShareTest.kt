@@ -1,5 +1,6 @@
 package com.theoriacodex.app.statistics
 
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.CodexItem
@@ -101,11 +102,11 @@ class StatsShareTest {
 
     private val main = ProfileStatistics(
         "main", "Main", listOf(summary("system:saved", "Saved", mapOf("PIXIV:1" to CodexPostStatistics("Main Post", opens = 1L)))),
-        ProfileOverallStatistics(watchedPostCount = 2L, savedPostIds = setOf(postId("p1"), postId("p2"))),
+        ProfileOverallStatistics(activity = DailyActivity(watchedPostCount = 2L), savedPostIds = setOf(postId("p1"), postId("p2"))),
     )
     private val alt = ProfileStatistics(
         "alt", "Alt", listOf(summary("system:saved", "Saved", mapOf("PIXIV:99" to CodexPostStatistics("Private Alt Post", opens = 1L)))),
-        ProfileOverallStatistics(watchedPostCount = 100L, savedPostIds = setOf(postId("p2"), postId("p3"))),
+        ProfileOverallStatistics(activity = DailyActivity(watchedPostCount = 100L), savedPostIds = setOf(postId("p2"), postId("p3"))),
     )
 
     @Test

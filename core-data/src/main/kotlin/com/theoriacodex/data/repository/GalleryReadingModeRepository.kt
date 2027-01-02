@@ -2,10 +2,11 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.data.storage.FileStateCell
+import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.data.storage.StateCell
 import com.theoriacodex.data.storage.decodeEachOrSkip
+import com.theoriacodex.data.storage.jsonFileStateCell
 import com.theoriacodex.data.storage.update
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
@@ -43,17 +44,30 @@ class FileBackedGalleryReadingModeRepository private constructor(repository: Gal
         baseDirectory: File,
         store: AtomicJsonFileStore = AtomicJsonFileStore(),
         entryLimit: Int = MAX_GALLERY_READING_MODES,
-    ) : this(fileBackedGalleryReadingModes(baseDirectory.resolve(GALLERY_READING_MODES_FILE_NAME), store, entryLimit))
+        recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
+    ) : this(fileBackedGalleryReadingModes(baseDirectory.resolve(GALLERY_READING_MODES_FILE_NAME), store, entryLimit, recoveryRegistry))
 }
 
 class InMemoryGalleryReadingModeRepository :
     GalleryReadingModeRepository by CellGalleryReadingModeRepository(MemoryStateCell(GalleryReadingChoices()))
 
-private fun fileBackedGalleryReadingModes(file: File, store: AtomicJsonFileStore, entryLimit: Int): GalleryReadingModeRepository {
+private fun fileBackedGalleryReadingModes(
+    file: File,
+    store: AtomicJsonFileStore,
+    entryLimit: Int,
+    recoveries: FileStoreRecoveryRegistry,
+): GalleryReadingModeRepository {
     require(entryLimit > 0)
-    val cell = FileStateCell(
-        load = { decodeGalleryReadingModes(store.read(file, GalleryReadingModesFile(), serializer<GalleryReadingModesFile>()), entryLimit) },
-        write = { choices -> store.write(file, encodeGalleryReadingModes(choices), serializer<GalleryReadingModesFile>()) },
+    val cell = jsonFileStateCell(
+        file = file,
+        logicalStore = "Gallery reading modes",
+        schemaVersion = 1,
+        empty = GalleryReadingModesFile(),
+        serializer = serializer(),
+        recoveries = recoveries,
+        files = store,
+        decode = { stored -> decodeGalleryReadingModes(stored, entryLimit) },
+        encode = ::encodeGalleryReadingModes,
     )
     return CellGalleryReadingModeRepository(cell, entryLimit)
 }

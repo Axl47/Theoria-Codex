@@ -1,6 +1,8 @@
 package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.domain.model.Codex
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import com.theoriacodex.app.codex.observeCodexCleaningCopies
@@ -22,11 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.theoriacodex.app.codex.CodexActions
+import com.theoriacodex.app.codex.CodexActionsHost
 import com.theoriacodex.app.codex.CodexListDeletes
 import com.theoriacodex.app.di.extensionAlertsOrNone
 import com.theoriacodex.app.codex.CodexListScreen
 import com.theoriacodex.app.codex.CodexListTransfers
-import com.theoriacodex.app.library.BareSectionHeader
 import com.theoriacodex.app.library.LibraryHeader
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.library.LibrarySectionHeader
@@ -47,10 +50,12 @@ import com.theoriacodex.app.ui.undo.UndoPill
 import com.theoriacodex.app.ui.undo.UndoSlot
 import com.theoriacodex.app.ui.components.codexFeedFabContext
 import com.theoriacodex.app.ui.components.feedDurations
+import com.theoriacodex.app.ui.routes.CodexActionLibraryBoundary
 import com.theoriacodex.app.ui.routes.CodexDestinationStateBoundary
 import com.theoriacodex.app.ui.routes.RecentsDestinationState
 import com.theoriacodex.app.ui.routes.RecentsDestinationStateBoundary
 import com.theoriacodex.app.ui.routes.SavedCodexRoute
+import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
@@ -77,7 +82,7 @@ internal fun LibraryDestination(shell: TheoriaShell) {
         ScrollChromeBox(Modifier.fillMaxSize()) {
             sectionStates.SaveableStateProvider(section.name) {
                 when (section) {
-                    LibrarySection.Codices -> CodexLibraryDestination(shell, actionCodexId = null, header = header)
+                    LibrarySection.Codices -> CodexLibraryDestination(shell, header)
                     LibrarySection.Saved -> SavedLibraryDestination(shell, header)
                     LibrarySection.History -> RecentsDestination(shell, header)
                 }
@@ -190,68 +195,78 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
 }
 
 @Composable
-internal fun CodexLibraryDestination(
-    shell: TheoriaShell,
-    actionCodexId: String?,
-    header: LibrarySectionHeader = BareSectionHeader,
-) {
+private fun CodexLibraryDestination(shell: TheoriaShell, header: LibrarySectionHeader) {
     val commands = shell.owners.codexCommands
-    val undoAnchor = if (actionCodexId == null) CodexUndoAnchors.Library else UndoAnchor.App
+    val undoAnchor = CodexUndoAnchors.Library
     val pendingDeletes by commands.pendingDeletes.collectAsStateWithLifecycle()
-    val fromDetail = actionCodexId != null && shell.backStack.current.screen == AppScreen.CodexDetail(actionCodexId)
     CodexDestinationStateBoundary(
         data = shell.data,
         sources = shell.sources,
         savedSortFor = shell::savedCodexSort,
-        members = remember(shell, actionCodexId) { shell.codexMembersFor(actionCodexId) },
+        members = remember(shell) { shell.codexMembers() },
+        observeCleaningCopies = remember(shell) { shell.cleaningCopies() },
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
-        val shown = shell.overlays.codexActionPosts?.value.takeIf { actionCodexId != null }
         val transfersStatus = rememberLibraryTransfersStatus(shell.transfers)
+        val library = state.library
         CodexListScreen(
-            codices = state.visibleCodices,
-            itemCounts = state.itemCounts,
-            codexCoverCandidates = state.coverCandidates,
-            observeActionOptions = state.observeActionOptions,
+            library = library,
+            codexActions = shell.codexActions(state.activeProfile.profileId, library.codices, undoAnchor),
             onOpenCodex = { codexId -> shell.backStack.push(AppScreen.CodexDetail(codexId)) },
             onImportCodex = { shell.codexImportLauncher.launch(arrayOf("application/json", "text/json", "text/plain")) },
-            onDownloadCodex = { codexId -> shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.downloadCodex(codexId) } },
-            onMakeAvailableOffline = shell.transfers.offline::makeAvailableOffline,
-            onShareCodex = { codexId -> shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.shareCodex(codexId) } },
-            onFilterByTag = shell::openCodexTagSheet,
-            onCleanCodex = { targetId, comparisonIds ->
-                commands.clean(state.activeProfile.profileId, targetId, comparisonIds, undoAnchor)
-            },
             onCommitReorder = { ids -> commands.reorder(ids, undoAnchor) },
             onCreateCodex = { name -> commands.create(state.activeProfile.profileId, name, undoAnchor) },
-            onRenameCodex = { id, name -> commands.rename(id, name, undoAnchor) },
-            onSetAutomaticTag = { id, tag, enabled -> commands.automaticTag(id, tag, enabled, undoAnchor) },
-            onDeleteCodex = { id ->
-                val name = state.visibleCodices.firstOrNull { it.codexId == id }?.name
-                commands.delete(id, state.activeProfile.profileId, undoAnchor, name)
-            },
-            initialActionCodexId = actionCodexId,
-            onActionsDismissed = shell.overlays::closeCodexActions,
-            likesCodexId = ProfileLibraryIds.likes(state.activeProfile.profileId),
             librarySort = state.librarySort,
-            libraryUsage = state.libraryUsage,
-            observeCleaningMatches = state.observeCleaningMatches,
-            observeCleaningCopies = remember(shell) { shell.cleaningCopies() },
             onLibrarySortChange = { sort ->
                 shell.scope.launch { shell.data.settingsRepository.updateSettings { it.copy(codexLibrarySort = sort) } }
             },
+            libraryUsage = state.libraryUsage,
             header = header,
             deletes = CodexListDeletes(pendingDeletes, commands::actOnDelete, commands::commitDeletes),
             reorderFailures = commands.reorderFailures,
-            renameInPlace = fromDetail,
             onSearchLibrary = { shell.openLibrarySearch(state.activeProfile.profileId) }
-                .takeIf { state.visibleCodices.any { (state.itemCounts[it.codexId] ?: 0) > 0 } },
-            actionPosts = shown,
-            onPlayCodex = { codexId -> shell.playCodex(codexId, shown) },
-            onMoreLikeCodex = { codex -> shell.moreLikeCodex(codex.codexId, codex.name, shown) },
+                .takeIf { library.codices.any { (library.itemCounts[it.codexId] ?: 0) > 0 } },
             transfers = CodexListTransfers(transfersStatus) { shell.transfers.openTransfers(null) },
         )
     }
+}
+
+@Composable
+internal fun CodexActionsDestination(shell: TheoriaShell, codexId: String) {
+    CodexActionLibraryBoundary(
+        data = shell.data,
+        sources = shell.sources,
+        members = remember(shell, codexId) { shell.codexMembers().takeIf { ProfileLibraryIds.isSmartCodex(codexId) } },
+        observeCleaningCopies = remember(shell) { shell.cleaningCopies() },
+    ) { settings, library ->
+        val shown = shell.overlays.codexActionPosts?.value
+        CodexActionsHost(
+            codexId = codexId,
+            library = library,
+            actions = shell.codexActions(settings.activeRecommendationProfile().profileId, library.codices, UndoAnchor.App, shown),
+            onDismissed = shell.overlays::closeCodexActions,
+            shownPosts = shown,
+            renameInPlace = shell.backStack.current.screen == AppScreen.CodexDetail(codexId),
+        )
+    }
+}
+
+private fun TheoriaShell.codexActions(
+    profileId: String, codices: List<Codex>, undoAnchor: UndoAnchor, shown: List<Post>? = null,
+): CodexActions {
+    val commands = owners.codexCommands
+    return CodexActions(
+        download = { id -> scope.launch(start = CoroutineStart.UNDISPATCHED) { downloadCodex(id) } },
+        share = { id -> scope.launch(start = CoroutineStart.UNDISPATCHED) { shareCodex(id) } },
+        filterByTag = ::openCodexTagSheet,
+        rename = { id, name -> commands.rename(id, name, undoAnchor) },
+        setAutomaticTag = { id, tag, enabled -> commands.automaticTag(id, tag, enabled, undoAnchor) },
+        delete = { id -> commands.delete(id, profileId, undoAnchor, codices.firstOrNull { it.codexId == id }?.name) },
+        clean = { targetId, comparisonIds -> commands.clean(profileId, targetId, comparisonIds, undoAnchor) },
+        makeAvailableOffline = transfers.offline::makeAvailableOffline,
+        moreLike = { codex -> moreLikeCodex(codex.codexId, codex.name, shown) },
+        play = { id -> playCodex(id, shown) },
+    )
 }
 
 private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
@@ -262,6 +277,3 @@ internal fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode {
     if (ProfileLibraryIds.isSmartCodex(codexId)) return librarySort(saved)
     return CodexSortMode.entries.firstOrNull { it.name == saved.sortMode } ?: CodexSortMode.NEWEST_SAVED
 }
-
-private fun TheoriaShell.codexMembersFor(actionCodexId: String?) =
-    codexMembers().takeIf { actionCodexId == null || ProfileLibraryIds.isSmartCodex(actionCodexId) }

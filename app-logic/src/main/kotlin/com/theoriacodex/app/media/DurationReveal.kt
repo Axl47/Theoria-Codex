@@ -43,7 +43,7 @@ fun advanceDurationReveal(
 ): DurationReveal {
     fun isPending(post: Post): Boolean {
         if (!isAnimatedPost(post) || post.id in knownDurationMsByPostId) return false
-        return stateByPostId[post.id].isUndecided
+        return stateByPostId[post.id] == null
     }
     val current = reveal.takeUnless {
         it.frontier > posts.size ||

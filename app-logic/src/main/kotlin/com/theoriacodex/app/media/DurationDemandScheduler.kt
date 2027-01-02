@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media
 
 import com.theoriacodex.domain.model.SourceKey
+import java.util.TreeSet
 
 data class DurationExecutionGate(
     val lifecycleStarted: Boolean,
@@ -18,130 +19,81 @@ data class ScheduledDurationWork(
     val sequence: Long,
 )
 
-sealed interface DurationDemandSubmission {
-    data class Accepted(
-        val evictedKey: MediaDurationKey? = null,
-        val evictedDemands: List<DurationDemand> = emptyList(),
-    ) : DurationDemandSubmission
-    data object Rejected : DurationDemandSubmission
-}
-
-class DurationDemandScheduler(
-    private val maxQueuedKeys: Int = DEFAULT_MAX_QUEUED_KEYS,
-) {
-    private val entries = linkedMapOf<MediaDurationKey, QueueEntry>()
+class DurationDemandScheduler {
+    private val entries = mutableMapOf<MediaDurationKey, QueueEntry>()
+    private val lanes = DurationDemandPriority.entries.associateWith { mutableMapOf<SourceKey, TreeSet<Place>>() }
     private var sequence = 0L
 
-    init {
-        require(maxQueuedKeys > 0) { "Duration queue bound must be positive" }
-    }
-
-    fun submit(demand: DurationDemand, sequence: Long = nextSequence()): DurationDemandSubmission {
-        val existing = entries[demand.key]
-        if (existing != null) {
-            existing.tickets[demand.identity] = Ticket(demand, sequence)
-            return DurationDemandSubmission.Accepted()
-        }
-
-        var evictedKey: MediaDurationKey? = null
-        var evictedDemands = emptyList<DurationDemand>()
-        if (entries.size >= maxQueuedKeys) {
-            val worst = entries.values.maxWithOrNull(ENTRY_COMPARATOR)
-                ?: return DurationDemandSubmission.Rejected
-            if (demand.priority.ordinal >= worst.effectivePriority().ordinal) {
-                return DurationDemandSubmission.Rejected
-            }
-            evictedKey = worst.key
-            evictedDemands = worst.tickets.values.map(Ticket::demand)
-            entries.remove(worst.key)
-        }
-
-        entries[demand.key] = QueueEntry(
-            key = demand.key,
-            tickets = linkedMapOf(demand.identity to Ticket(demand, sequence)),
-        )
-        return DurationDemandSubmission.Accepted(evictedKey, evictedDemands)
+    fun submit(demand: DurationDemand, sequence: Long = nextSequence()) {
+        val entry = entries.getOrPut(demand.key) { QueueEntry() }
+        entry.tickets[demand.identity] = Ticket(demand, sequence)
+        place(demand.key, entry)
     }
 
     fun takeNext(
         gate: DurationExecutionGate,
         isSourceSaturated: (SourceKey) -> Boolean = { false },
     ): ScheduledDurationWork? {
-        if (!gate.lifecycleStarted) return null
-        val next = entries.values
-            .asSequence()
-            .filter { entry -> gate.allows(entry.effectivePriority()) && !isSourceSaturated(entry.key.postId.source) }
-            .minWithOrNull(ENTRY_COMPARATOR)
-            ?: return null
-        entries.remove(next.key)
-        return ScheduledDurationWork(
-            key = next.key,
-            priority = next.effectivePriority(),
-            demands = next.tickets.values
-                .sortedBy(Ticket::sequence)
-                .map(Ticket::demand),
-            sequence = next.effectiveSequence(),
-        )
+        val next = lanes.entries.firstNotNullOfOrNull { (priority, sources) ->
+            if (!gate.allows(priority)) return@firstNotNullOfOrNull null
+            sources.filterKeys { source -> !isSourceSaturated(source) }.values.map(TreeSet<Place>::first).minWithOrNull(PLACE_ORDER)
+        } ?: return null
+        val demands = entries.getValue(next.key).tickets.values.map(Ticket::demand)
+        remove(next.key)
+        return ScheduledDurationWork(next.key, next.priority, demands, next.sequence)
     }
 
     fun removeIdentities(identities: Set<String>): Set<MediaDurationKey> {
-        val affected = linkedSetOf<MediaDurationKey>()
-        val iterator = entries.iterator()
-        while (iterator.hasNext()) {
-            val (_, entry) = iterator.next()
-            if (entry.tickets.keys.removeAll(identities)) affected += entry.key
-            if (entry.tickets.isEmpty()) iterator.remove()
-        }
-        return affected
+        val affected = entries.filterValues { entry -> entry.tickets.keys.removeAll(identities) }
+        affected.forEach { (key, entry) -> if (entry.tickets.isEmpty()) remove(key) else place(key, entry) }
+        return affected.keys
     }
 
-    fun removeKey(key: MediaDurationKey): List<DurationDemand> {
-        return entries.remove(key)?.tickets?.values
-            ?.sortedBy(Ticket::sequence)
-            ?.map(Ticket::demand)
-            .orEmpty()
+    fun remove(key: MediaDurationKey) {
+        entries.remove(key)?.place?.let(::leave)
     }
 
     fun contains(key: MediaDurationKey): Boolean = key in entries
 
-    fun queuedKeyCount(): Int = entries.size
+    fun isEmpty(): Boolean = entries.isEmpty()
 
     private fun nextSequence(): Long {
         sequence += 1L
         return sequence
     }
 
-    private data class Ticket(
-        val demand: DurationDemand,
-        val sequence: Long,
-    )
-
-    private data class QueueEntry(
-        val key: MediaDurationKey,
-        val tickets: LinkedHashMap<String, Ticket>,
-    ) {
-        fun effectivePriority(): DurationDemandPriority {
-            return tickets.values.minOf { ticket -> ticket.demand.priority }
-        }
-
-        fun effectiveSequence(): Long {
-            val priority = effectivePriority()
-            return tickets.values
-                .asSequence()
-                .filter { ticket -> ticket.demand.priority == priority }
-                .minOf(Ticket::sequence)
-        }
+    private fun place(key: MediaDurationKey, entry: QueueEntry) {
+        val priority = entry.tickets.values.minOf { it.demand.priority }
+        val first = entry.tickets.values.filter { it.demand.priority == priority }.minOf(Ticket::sequence)
+        entry.place?.let(::leave)
+        val place = Place(key, priority, first)
+        lanes.getValue(priority).getOrPut(key.postId.source) { TreeSet(PLACE_ORDER) }.add(place)
+        entry.place = place
     }
 
-    private companion object {
-        const val DEFAULT_MAX_QUEUED_KEYS = 512
+    private fun leave(place: Place) {
+        val sources = lanes.getValue(place.priority)
+        val source = place.key.postId.source
+        val queued = sources.getValue(source)
+        queued.remove(place)
+        if (queued.isEmpty()) sources.remove(source)
+    }
 
-        val ENTRY_COMPARATOR = compareBy<QueueEntry>(
-            { entry -> entry.effectivePriority().ordinal },
-            QueueEntry::effectiveSequence,
-            { entry -> entry.key.postId.source },
-            { entry -> entry.key.postId.sourcePostId },
-            { entry -> entry.key.mediaFingerprint },
+    private data class Ticket(val demand: DurationDemand, val sequence: Long)
+
+    private data class Place(val key: MediaDurationKey, val priority: DurationDemandPriority, val sequence: Long)
+
+    private class QueueEntry(
+        val tickets: LinkedHashMap<String, Ticket> = linkedMapOf(),
+        var place: Place? = null,
+    )
+
+    private companion object {
+        val PLACE_ORDER = compareBy<Place>(
+            Place::sequence,
+            { place -> place.key.postId.source },
+            { place -> place.key.postId.sourcePostId },
+            { place -> place.key.mediaFingerprint },
         )
     }
 }

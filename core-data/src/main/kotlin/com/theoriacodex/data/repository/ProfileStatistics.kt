@@ -4,38 +4,19 @@ import java.time.LocalDate
 
 internal val STATISTICS_YEAR_RANGE = 1970..9999
 
-private val DAILY_COUNTERS: List<Pair<(LifetimeStatistics) -> Long, (DailyActivity) -> Long>> = listOf(
-    LifetimeStatistics::appOpenCount to DailyActivity::appOpenCount,
-    LifetimeStatistics::totalForegroundMs to DailyActivity::totalForegroundMs,
-    LifetimeStatistics::browsingMs to DailyActivity::browsingMs,
-    LifetimeStatistics::watchingMs to DailyActivity::watchingMs,
-    LifetimeStatistics::codexMs to DailyActivity::codexMs,
-    LifetimeStatistics::readingMs to DailyActivity::readingMs,
-    LifetimeStatistics::animeMs to DailyActivity::animeMs,
-    LifetimeStatistics::watchedPostCount to DailyActivity::watchedPostCount,
-    LifetimeStatistics::searchCount to DailyActivity::searchCount,
-)
-
 internal fun parseStatisticsYear(key: String): Int {
     require(key.length == 4 && key.all { it in '0'..'9' }) { "Statistics year must be four digits" }
     return key.toInt().also { require(it in STATISTICS_YEAR_RANGE) { "Statistics year is out of range" } }
 }
-
-internal fun DailyActivity.isNonNegative(): Boolean =
-    DAILY_COUNTERS.all { (_, daily) -> daily(this) >= 0L }
 
 internal fun LifetimeStatistics.hasActivity(): Boolean =
     copy(searchesByTagSeeded = false, searchesByTypedTagSeeded = false, hasUndatedLegacyActivity = false) != LifetimeStatistics()
 
 internal fun YearlyStatistics.hasActivity(): Boolean = statistics.hasActivity()
 
-internal fun Collection<DailyActivity>.saturatingSum(counter: (DailyActivity) -> Long): Long =
-    fold(0L) { sum, day -> sum.saturatingAdd(counter(day)) }
-
 fun computeCoverage(statistics: LifetimeStatistics): StatisticsCoverage {
     val dates = statistics.history.keys
-    val days = statistics.history.values
-    val undatedDaily = DAILY_COUNTERS.any { (total, daily) -> total(statistics) > days.saturatingSum(daily) }
+    val undatedDaily = statistics.activity.beyond(statistics.history.values.total()) != DailyActivity()
     val undatedOther = dates.isEmpty() && (
         statistics.watchedBySource.isNotEmpty() || statistics.searchesBySource.isNotEmpty() ||
             statistics.forYouSearchCount > 0L || statistics.forYouSaveCount > 0L || statistics.postUrlCopyCount > 0L ||
@@ -92,13 +73,11 @@ internal fun ProfileStatisticsSnapshot.addCodexOnlyUsage(
     dailyUsage: List<DailyUsageDuration>,
     target: CodexUsageTarget,
 ): ProfileStatisticsSnapshot {
-    val totalMs = dailyUsage.fold(0L) { sum, slice -> sum.saturatingAdd(slice.usage.totalMs) }
-    val withLifetime = updateLifetime { StatisticsPolicies.addCodexUsage(it, target, totalMs) }
+    val withLifetime = updateLifetime { StatisticsPolicies.addCodexUsage(it, target, dailyUsage.total().totalForegroundMs) }
     return dailyUsage.filter { it.date.year in STATISTICS_YEAR_RANGE }
         .groupBy { it.date.year }.entries.fold(withLifetime) { snapshot, (year, slices) ->
-            val yearMs = slices.fold(0L) { sum, slice -> sum.saturatingAdd(slice.usage.totalMs) }
             snapshot.updateYear(profileId, year) { current ->
-                val withCodex = StatisticsPolicies.addCodexUsage(current, target, yearMs)
+                val withCodex = StatisticsPolicies.addCodexUsage(current, target, slices.total().totalForegroundMs)
                 slices.fold(withCodex) { acc, slice ->
                     acc.copy(history = acc.history.updateDay(slice.date) { day -> day })
                 }

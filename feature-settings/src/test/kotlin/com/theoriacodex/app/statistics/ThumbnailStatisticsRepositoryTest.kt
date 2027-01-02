@@ -1,10 +1,10 @@
 package com.theoriacodex.app.statistics
 
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.data.repository.CodexUsageTarget
 import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.StatisticsThumbnailStore
-import com.theoriacodex.data.repository.UsageDurationDelta
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -69,7 +69,7 @@ class ThumbnailStatisticsRepositoryTest {
         assertEquals(1, requests)
         assertEquals(1L, delegate.observeLifetime(MAIN).first().codexStatistics.getValue("codex")
             .posts.getValue("PIXIV:42").opens)
-        repository.addUsage(MAIN, listOf(DailyUsageDuration(LocalDate.of(2026, 1, 1), UsageDurationDelta(totalMs = 300L))), CodexUsageTarget("codex", "PIXIV:42"))
+        repository.addUsage(MAIN, listOf(DailyUsageDuration(LocalDate.of(2026, 1, 1), DailyActivity(totalForegroundMs = 300L))), CodexUsageTarget("codex", "PIXIV:42"))
         repository.observeLifetime(MAIN).first()
         runCurrent()
         assertEquals(2, requests)

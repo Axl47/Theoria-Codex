@@ -38,11 +38,9 @@ class CodexCleaningUiTest {
         var submitted: Pair<String, Set<String>>? = null
         compose.setContent { MaterialTheme {
             CodexListScreen(
-                codices = codices.value, itemCounts = emptyMap(), codexCoverCandidates = emptyMap(),
-                observeActionOptions = { flowOf(CodexActionOptions()) }, onOpenCodex = {}, onImportCodex = {},
-                onDownloadCodex = {}, onShareCodex = {}, onFilterByTag = {}, onCommitReorder = {},
-                onCreateCodex = {}, onRenameCodex = { _, _ -> }, onSetAutomaticTag = { _, _, _ -> }, onDeleteCodex = {},
-                likesCodexId = likesId, onCleanCodex = { id, sources -> submitted = id to sources },
+                testCodexLibrary(codices.value, likesCodexId = likesId),
+                testCodexActions(clean = { id, sources -> submitted = id to sources }),
+                onOpenCodex = {}, onImportCodex = {}, onCommitReorder = {}, onCreateCodex = {},
             )
         } }
         compose.onNodeWithText("Collection").performScrollTo().performTouchInput { longClick() }

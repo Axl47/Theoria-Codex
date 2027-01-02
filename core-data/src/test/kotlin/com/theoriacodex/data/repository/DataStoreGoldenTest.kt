@@ -106,18 +106,18 @@ class DataStoreGoldenTest {
     @Test fun `statistics null on a defaulted counter repairs to zero`() = runTest {
         val statistics = loadStatistics("statistics-null-primitive")
 
-        assertEquals(0L, statistics.appOpenCount)
-        assertEquals(4L, statistics.watchedPostCount)
+        assertEquals(0L, statistics.activity.appOpenCount)
+        assertEquals(4L, statistics.activity.watchedPostCount)
     }
 
     @Test fun `statistics null on a non-null map repairs and keeps the counters`() = runTest {
-        assertEquals(LifetimeStatistics(watchedPostCount = 4L), loadStatistics("statistics-null-map"))
+        assertEquals(LifetimeStatistics(activity = DailyActivity(watchedPostCount = 4L)), loadStatistics("statistics-null-map"))
     }
 
     @Test fun `statistics ignores retired keys and reads quoted counters without quarantine`() = runTest {
-        assertEquals(4L, loadStatistics("statistics-retired-keys").watchedPostCount)
+        assertEquals(4L, loadStatistics("statistics-retired-keys").activity.watchedPostCount)
         val statistics = loadStatistics("statistics-quoted-numbers")
-        assertEquals(5L, statistics.appOpenCount)
+        assertEquals(5L, statistics.activity.appOpenCount)
         assertEquals(mapOf(SourceKey.PIXIV to 3L), statistics.watchedBySource)
     }
 
@@ -129,7 +129,7 @@ class DataStoreGoldenTest {
         val statistics = loadStatistics("statistics-null-nested-map")
 
         assertEquals(mapOf("c" to CodexStatistics(browsingMs = 5L)), statistics.codexStatistics)
-        assertEquals(4L, statistics.watchedPostCount)
+        assertEquals(4L, statistics.activity.watchedPostCount)
     }
 
     private val safebooru = "custom_safebooru_org"

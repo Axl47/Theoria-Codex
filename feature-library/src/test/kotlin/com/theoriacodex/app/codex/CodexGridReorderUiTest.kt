@@ -42,20 +42,23 @@ class CodexGridReorderUiTest {
 
     private fun showLibrary(
         deletes: CodexListDeletes = CodexListDeletes(),
-        actionCodexId: String? = null,
-        renameInPlace: Boolean = false,
         likesCodexId: String = "likes",
         onSearchLibrary: (() -> Unit)? = null,
         transfers: CodexListTransfers? = null,
     ) = compose.setContent { MaterialTheme {
+        val library = testCodexLibrary(listOf(Codex("a", "Alpha", 1), Codex("b", "Beta", 2), Codex("c", "Gamma", 3)), likesCodexId = likesCodexId)
         CodexListScreen(
-            listOf(Codex("a", "Alpha", 1), Codex("b", "Beta", 2), Codex("c", "Gamma", 3)), emptyMap(), emptyMap(),
-            { flowOf(CodexActionOptions()) }, {}, {}, {}, {}, {},
-            onCommitReorder = { committed = it }, onCreateCodex = {}, onRenameCodex = { _, _ -> },
-            onSetAutomaticTag = { _, _, _ -> }, onDeleteCodex = {}, likesCodexId = likesCodexId,
-            onCleanCodex = { _, _ -> }, librarySort = sort.value, onLibrarySortChange = { sort.value = it },
-            initialActionCodexId = actionCodexId, deletes = deletes, renameInPlace = renameInPlace,
+            library, testCodexActions(), onOpenCodex = {}, onImportCodex = {},
+            onCommitReorder = { committed = it }, onCreateCodex = {},
+            librarySort = sort.value, onLibrarySortChange = { sort.value = it }, deletes = deletes,
             reorderFailures = failures, onSearchLibrary = onSearchLibrary, transfers = transfers,
+        )
+    } }
+
+    private fun showActions(likesCodexId: String = "likes", renameInPlace: Boolean = false) = compose.setContent { MaterialTheme {
+        CodexActionsHost(
+            "a", testCodexLibrary(listOf(Codex("a", "Alpha", 1)), likesCodexId = likesCodexId), testCodexActions(),
+            onDismissed = {}, renameInPlace = renameInPlace,
         )
     } }
 
@@ -69,13 +72,13 @@ class CodexGridReorderUiTest {
     }
 
     @Test fun `the menu of a Codex whose screen renames in place has no Rename row`() {
-        showLibrary(actionCodexId = "a", renameInPlace = true)
+        showActions(renameInPlace = true)
         compose.onNodeWithText("Share").assertExists()
         compose.onNodeWithText("Rename").assertDoesNotExist()
     }
 
     @Test fun `the menu of the Likes Codex has no Rename row, since its name follows the profile`() {
-        showLibrary(actionCodexId = "a", likesCodexId = "a")
+        showActions(likesCodexId = "a")
         compose.onNodeWithText("Clear likes").assertExists()
         compose.onNodeWithText("Rename").assertDoesNotExist()
     }

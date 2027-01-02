@@ -8,7 +8,6 @@ import com.theoriacodex.app.statistics.ProfileOverallStatistics
 import com.theoriacodex.app.statistics.ProfileStatistics
 import com.theoriacodex.app.statistics.StatisticsProjection
 import com.theoriacodex.app.statistics.StatisticsSummary
-import com.theoriacodex.data.repository.saturatingAdd
 import com.theoriacodex.app.statistics.withLiveUsage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -77,16 +76,8 @@ class SettingsStatisticsSource(
                     name = profile.name,
                     codices = codexStatistics(lifetime, withSystemCodices(codices)),
                     overall = ProfileOverallStatistics(
-                        totalForegroundMs = lifetime.totalForegroundMs,
-                        browsingMs = lifetime.browsingMs,
-                        watchingMs = lifetime.watchingMs,
-                        codexMs = lifetime.codexMs,
-                        readingMs = lifetime.readingMs,
-                        animeMs = lifetime.animeMs,
-                        appOpenCount = lifetime.appOpenCount,
-                        watchedPostCount = lifetime.watchedPostCount,
+                        activity = lifetime.activity,
                         savedPostIds = savedPostIds,
-                        searchCount = lifetime.searchCount,
                     ),
                 )
             }
@@ -120,14 +111,7 @@ private data class OwnedProfileContent(
     val savedPostIds: Set<PostId>,
 )
 
-private fun ProfileOverallStatistics.withLiveUsage(usage: UsageDurationDelta) = copy(
-    totalForegroundMs = totalForegroundMs.saturatingAdd(usage.totalMs),
-    browsingMs = browsingMs.saturatingAdd(usage.browsingMs),
-    watchingMs = watchingMs.saturatingAdd(usage.watchingMs),
-    codexMs = codexMs.saturatingAdd(usage.codexMs),
-    readingMs = readingMs.saturatingAdd(usage.readingMs),
-    animeMs = animeMs.saturatingAdd(usage.animeMs),
-)
+private fun ProfileOverallStatistics.withLiveUsage(usage: UsageDurationDelta) = copy(activity = activity + usage.activity)
 
 private data class SettingsStatisticsContent(
     val codices: List<Codex> = emptyList(),

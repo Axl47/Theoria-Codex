@@ -2,6 +2,7 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.assertStoredFormat
+import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
@@ -138,10 +139,12 @@ class ReadingPositionRepositoryTest {
     }
 
     @Test
-    fun `an unreadable file is set aside and positions start empty`() = runTest {
+    fun `an unreadable file is set aside and reported, and positions start empty (ADR 0035)`() = runTest {
         val directory = temporary.newFolder()
         directory.resolve(READING_POSITIONS_FILE_NAME).writeText("""{"schemaVersion":1,"positions":[""")
-        assertEquals(emptyList<ReadingPosition>(), FileBackedReadingPositionRepository(directory).snapshot())
+        val recoveries = FileStoreRecoveryRegistry()
+        assertEquals(emptyList<ReadingPosition>(), FileBackedReadingPositionRepository(directory, recoveryRegistry = recoveries).snapshot())
+        assertEquals("Reading positions", recoveries.recoveries.value.single().logicalStore)
         assertEquals(1, directory.listFiles().orEmpty().count { it.name.startsWith("$READING_POSITIONS_FILE_NAME.corrupt-") })
     }
 

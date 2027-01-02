@@ -1,6 +1,7 @@
 package com.theoriacodex.app.acceptance
 
 import com.theoriacodex.data.storage.withDataStoreScope
+import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
@@ -145,8 +146,8 @@ private fun verifyProfileStatisticsBackup(codec: ProfileBackupCodec, bytes: Byte
     check(version == PROFILE_STATISTICS_BACKUP_VERSION) { "profile statistics backup version was $version" }
     val decoded = codec.decode(bytes)
     val main = decoded.profileStatistics?.get(DEFAULT_MAIN_PROFILE_ID)
-    check(decoded.statistics == null && main?.lifetime?.watchedPostCount == 1L) { "profile statistics backup held ${decoded.profileStatistics}" }
-    check(main.years.values.singleOrNull()?.statistics?.watchedPostCount == 1L) { "profile statistics years were ${main.years}" }
+    check(decoded.statistics == null && main?.lifetime?.activity?.watchedPostCount == 1L) { "profile statistics backup held ${decoded.profileStatistics}" }
+    check(main.years.values.singleOrNull()?.statistics?.activity?.watchedPostCount == 1L) { "profile statistics years were ${main.years}" }
     check(codec.decode(codec.encode(decoded)) == decoded) { "profile statistics backup did not round-trip" }
 }
 
@@ -211,7 +212,7 @@ private fun acceptanceBackup(post: Post): ProfileBackup {
             likes = listOf(LikedPost("profile-main", post.id, 3L, listOf("a&b"))),
         ),
         savedSearches = listOf(SavedSearchEntry(PIN_ID, PIN_NAME, acceptanceSearch(), PIN_SAVED_AT)),
-        statistics = LifetimeStatistics(watchedPostCount = 2L, watchedBySource = mapOf(SourceKey.PIXIV to 2L)),
+        statistics = LifetimeStatistics(activity = DailyActivity(watchedPostCount = 2L), watchedBySource = mapOf(SourceKey.PIXIV to 2L)),
         customSources = listOf(SiteProfile(address.derivedSourceId, address, "Safe & 'sound'", "GELBOORU_02", addedAtEpochMs = 1L)),
     )
 }

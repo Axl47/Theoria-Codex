@@ -71,7 +71,6 @@ import com.theoriacodex.data.repository.FileBackedCacheRepository
 import com.theoriacodex.data.repository.FileBackedForYouLaneDialsRepository
 import com.theoriacodex.data.repository.FileBackedQueryRepository
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
-import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.DataStoreSettingsRepository
 import com.theoriacodex.data.repository.DataStoreSiteProfileRepository
 import com.theoriacodex.data.repository.DataStoreStatisticsRepository
@@ -83,11 +82,8 @@ import com.theoriacodex.data.repository.RecentsRepository
 import com.theoriacodex.data.repository.ReadingPositionRepository
 import com.theoriacodex.data.repository.GalleryReadingModeRepository
 import com.theoriacodex.data.repository.FileBackedGalleryReadingModeRepository
-import com.theoriacodex.data.repository.InMemoryGalleryReadingModeRepository
 import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
-import com.theoriacodex.data.repository.InMemoryReadingPositionRepository
 import com.theoriacodex.data.repository.FileBackedSavedSearchRepository
-import com.theoriacodex.data.repository.InMemorySavedSearchRepository
 import com.theoriacodex.data.repository.SavedSearchRepository
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.OfflineMediaStore
@@ -192,20 +188,20 @@ data class DataDependencies(
     val uiRestoreRepository: UiRestoreRepository,
     val mediaDurationRepository: MediaDurationRepository,
     val recoveredStores: StateFlow<List<CorruptionRecovery>>,
-    val readingPositions: ReadingPositionRepository = InMemoryReadingPositionRepository(),
-    val galleryReadingModes: GalleryReadingModeRepository = InMemoryGalleryReadingModeRepository(),
-    val savedSearches: SavedSearchRepository = InMemorySavedSearchRepository(),
-    val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
+    val readingPositions: ReadingPositionRepository,
+    val galleryReadingModes: GalleryReadingModeRepository,
+    val savedSearches: SavedSearchRepository,
+    val fileMirrors: FileMirrorIndex,
     val librarySections: LibrarySectionStore = LibrarySectionStore(uiRestoreRepository),
     val homeTabs: HomeTabStore = HomeTabStore(uiRestoreRepository, librarySections),
     val forYouVerdicts: ForYouVerdictRepository,
-    val forYouLaneDials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
+    val forYouLaneDials: ForYouLaneDialsRepository,
     val visualSignatures: VisualSignatureRepository,
     private val writeBehind: WriteBehind,
     val seenPosts: SeenPosts = SeenPosts(),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
-    val keptShelves: KeptShelfPages = KeptShelfPages(),
-    val clearFirstPages: suspend () -> Unit = {},
+    val keptShelves: KeptShelfPages,
+    val clearFirstPages: suspend () -> Unit,
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -217,12 +213,12 @@ data class SourceDependencies(
     val pixivUgoiraClient: PixivUgoiraClient,
     val registry: SourceAdapterRegistry,
     val availableSources: StateFlow<Set<SourceKey>>,
-    val networkOnline: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true),
-    val pixivTokens: PixivTokenCoordinator = PixivTokenCoordinator(accounts, pixivAuthApi),
-    val outages: HostOutageTracker = HostOutageTracker(),
-    val healthCheck: SiteHealthCheck = SiteHealthCheck(outages),
-    val warmConnections: suspend () -> Unit = {},
-    val postResolutions: PostResolutionFlights = PostResolutionFlights(),
+    val networkOnline: StateFlow<Boolean>,
+    val pixivTokens: PixivTokenCoordinator,
+    val outages: HostOutageTracker,
+    val healthCheck: SiteHealthCheck,
+    val warmConnections: suspend () -> Unit,
+    val postResolutions: PostResolutionFlights,
 )
 
 data class UpdateDependencies(
@@ -241,10 +237,10 @@ data class FeatureDependencies(
     val appUsageTracker: AppUsageTracker,
     val offlineMedia: OfflineMediaCoordinator,
     val postDownloads: PostDownloads,
-    val pictureTags: PictureTags = PictureTags.None,
-    val pictureLikeness: PictureLikeness = PictureLikeness.None,
+    val pictureTags: PictureTags,
+    val pictureLikeness: PictureLikeness,
     val viewerQueue: ViewerQueue = ViewerQueue(),
-    val descriptionSearch: DescriptionSearch = DescriptionSearch.None,
+    val descriptionSearch: DescriptionSearch,
 )
 
 data class WorkflowDependencies(
@@ -252,7 +248,7 @@ data class WorkflowDependencies(
     val likesCodexSync: LikesCodexSyncService,
     val codexTransfer: CodexTransferService,
     val profileBackup: ProfileBackupService,
-    val autoBackup: AutoBackupWorkflow? = null,
+    val autoBackup: AutoBackupWorkflow?,
     val profileDeletion: ProfileDeletionService,
 )
 
@@ -480,8 +476,10 @@ internal class DefaultTheoriaAppContainer(
         awaitSources = sourceReadiness::await,
     )
     private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
-    private val readingPositions = FileBackedReadingPositionRepository(storageDirectory, writeBehind = writeBehind)
-    private val galleryReadingModes = FileBackedGalleryReadingModeRepository(storageDirectory)
+    private val readingPositions = FileBackedReadingPositionRepository(
+        storageDirectory, writeBehind = writeBehind, recoveryRegistry = fileStoreRecoveryRegistry,
+    )
+    private val galleryReadingModes = FileBackedGalleryReadingModeRepository(storageDirectory, recoveryRegistry = fileStoreRecoveryRegistry)
     override val series: SeriesDependencies? = extensionHost?.let { host ->
         val choices = DeviceExtensionChoices.on(appContext)
         host.bind(choices)

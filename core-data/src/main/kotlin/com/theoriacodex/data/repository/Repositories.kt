@@ -218,12 +218,7 @@ data class SearchedTagKey(
 )
 
 data class UsageDurationDelta(
-    val totalMs: Long = 0L,
-    val browsingMs: Long = 0L,
-    val watchingMs: Long = 0L,
-    val codexMs: Long = 0L,
-    val readingMs: Long = 0L,
-    val animeMs: Long = 0L,
+    val activity: DailyActivity = DailyActivity(),
     val dailyUsage: List<DailyUsageDuration> = emptyList(),
 )
 
@@ -256,18 +251,10 @@ data class LifetimeStatistics(
     val thumbnails: Map<String, String> = emptyMap(),
     val history: Map<java.time.LocalDate, DailyActivity> = emptyMap(),
     val codexStatistics: Map<String, CodexStatistics> = emptyMap(),
-    val appOpenCount: Long = 0L,
-    val totalForegroundMs: Long = 0L,
-    val browsingMs: Long = 0L,
-    val watchingMs: Long = 0L,
-    val codexMs: Long = 0L,
-    val readingMs: Long = 0L,
-    val animeMs: Long = 0L,
-    val watchedPostCount: Long = 0L,
+    val activity: DailyActivity = DailyActivity(),
     val watchedBySource: Map<SourceKey, Long> = emptyMap(),
     val watchedByTag: Map<StatisticsTagKey, Long> = emptyMap(),
     val watchedTagFloors: Map<SourceKey, Long> = emptyMap(),
-    val searchCount: Long = 0L,
     val searchesBySource: Map<SourceKey, Long> = emptyMap(),
     val searchesByTag: Map<SearchedTagKey, Long> = emptyMap(),
     val searchedOn: Map<SearchedTagKey, java.time.LocalDate> = emptyMap(),
