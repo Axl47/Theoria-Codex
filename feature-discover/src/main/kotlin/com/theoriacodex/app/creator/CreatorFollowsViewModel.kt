@@ -122,7 +122,7 @@ class CreatorFollowsViewModel(
             mutableErrors.value = emptyMap()
             try {
                 val due = { follow: FollowedCreator -> !automatic || follow.checkDue(at) }
-                checks.run(at, due, CheckLanes(perSource = 2, overall = 2)) { follow, message ->
+                checks.run(at, due, CheckLanes(perSource = 2)) { follow, message ->
                     mutableErrors.update { it + (follow.creator.followKey() to message) }
                 }
             } catch (error: CancellationException) { throw error }

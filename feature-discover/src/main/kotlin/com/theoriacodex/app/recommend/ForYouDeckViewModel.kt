@@ -248,6 +248,8 @@ class ForYouDeckViewModel(
         rebuild()
     }
 
+    fun refresh() = rebuild(keepSeed = true)
+
     fun rebuild(keepSeed: Boolean = false) {
         if (!keepSeed) codexSeed = null
         val request = request() ?: return
@@ -323,9 +325,10 @@ class ForYouDeckViewModel(
         controls.ready()
         if (!verdictLog.hasSkipsFor(request.settings.activeProfileId)) return emptyList()
         val snoozed = controls.snoozed()
+        val needsLook = if (saved.isEmpty()) return emptyList() else vetting.keptNeedsLook()
         val shown = saved.filter { post ->
             request.offers(post) && !(post.canonicalTags + post.rawTags).matchesDial(post.id.source, snoozed) && showsAgain(post) &&
-                !vetting.needsLook(post)
+                !needsLook(post)
         }
         if (shown.isNotEmpty()) mixFeed.value = TriageFeedSnapshot(shown, canLoadMore = true, loadingMore = true)
         return shown

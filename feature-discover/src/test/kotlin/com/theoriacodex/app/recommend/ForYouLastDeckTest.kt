@@ -75,6 +75,16 @@ class ForYouLastDeckTest {
         assertEquals(next.posts.size, next.posts.distinctBy(Post::id).size)
     }
 
+    @Test fun `kept cards their provider tagged richly show though the picture tagger has not read its tags yet`() {
+        val kept = DeckKeepingEngine(FakeForYouEngine(listOf(RICH)))
+        fun launch(pictures: FakePictureTags) =
+            ForYouDeckViewModel(kept, deckWiring(writeScope, pictures = pictures)).also { it.synchronize(deckEnvironment(hiding("x"))) }
+        val left = launch(FakePictureTags()).apply { skip(1) }.posts.drop(1)
+        kept.lanes.planGate = CompletableDeferred()
+
+        assertEquals(left.ids(), launch(FakePictureTags(vocabularyLoaded = false)).posts.ids())
+    }
+
     @Test fun `a kept card keeps the media it resolved while shown, so the next launch plays it without resolving again (ADR 0214)`() = runTest {
         val first = owner()
         val card = first.current
@@ -235,7 +245,7 @@ class ForYouLastDeckTest {
         assertEquals(undecided.ids(), next.posts.ids())
     }
 
-    private class DeckKeepingEngine(private val lanes: FakeForYouEngine) : ForYouRouteEngine by lanes {
+    private class DeckKeepingEngine(val lanes: FakeForYouEngine) : ForYouRouteEngine by lanes {
         private val decks = mutableMapOf<String, List<Post>>()
         val resolved = mutableMapOf<PostId, Post>()
 

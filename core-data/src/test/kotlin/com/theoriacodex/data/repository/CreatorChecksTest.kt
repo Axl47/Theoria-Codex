@@ -33,15 +33,15 @@ class CreatorChecksTest {
     private val checks = CreatorChecks(repository, sources, clock = { AT })
     private val errors = mutableListOf<String>()
 
-    @Test fun `checks stay within one per source and two overall`() = runTest {
+    @Test fun `sources are checked side by side, each within its own limit`() = runTest {
         listOf(SourceKey.PIXIV, SourceKey.IWARA, SourceKey.GELBOORU).forEach(sources::add)
         repeat(2) { round -> listOf(SourceKey.PIXIV, SourceKey.IWARA, SourceKey.GELBOORU).forEach { follow("$it-$round", it) } }
 
-        val run = start(CheckLanes(perSource = 1, overall = 2))
+        val run = start(CheckLanes(perSource = 1))
         while (run.isActive) { sources.answer(); runCurrent() }
 
         assertEquals(mapOf(SourceKey.PIXIV to 1, SourceKey.IWARA to 1, SourceKey.GELBOORU to 1), sources.peakPerSource)
-        assertEquals(2, sources.peakOverall)
+        assertEquals(3, sources.peakOverall)
         assertEquals(6, follows().count { it.marks.checkedAtEpochMs == AT })
     }
 
@@ -59,6 +59,23 @@ class CreatorChecksTest {
 
         assertTrue(run.isCompleted)
         assertEquals(listOf(25, 1), settings.checkedPerWrite)
+    }
+
+    @Test fun `results are written every few seconds while a slow source answers`() = runTest {
+        listOf(SourceKey.PIXIV, SourceKey.IWARA).forEach(sources::add)
+        follow("quick")
+        follow("slow", SourceKey.IWARA)
+
+        val run = start()
+        sources.answer(); runCurrent()
+        assertEquals(emptyList<Int>(), settings.checkedPerWrite)
+        advanceTimeBy(3_001)
+
+        assertEquals(listOf(1), settings.checkedPerWrite)
+        assertTrue(run.isActive)
+        sources.answer(); runCurrent()
+        assertTrue(run.isCompleted)
+        assertEquals(listOf(1, 1), settings.checkedPerWrite)
     }
 
     @Test fun `cancelling a run still writes the checks it finished`() = runTest {

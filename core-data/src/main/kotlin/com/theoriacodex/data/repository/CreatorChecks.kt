@@ -7,7 +7,9 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -16,7 +18,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class CheckLanes(val perSource: Int, val overall: Int? = null)
+data class CheckLanes(val perSource: Int)
 
 class CreatorChecks(
     private val repository: CreatorFollowsRepository,
@@ -30,30 +32,29 @@ class CreatorChecks(
         onError: (FollowedCreator, String) -> Unit = { _, _ -> },
     ) {
         val follows = repository.observe().first().filter(due).sortedBy { listOfNotNull(it.marks.checkedAtEpochMs, it.attemptedAtEpochMs).maxOrNull() ?: Long.MIN_VALUE }
-        val overall = lanes.overall?.let { Semaphore(it) }
         val perSource = HashMap<SourceKey, Semaphore>()
         val pending = LinkedHashMap<String, CheckResult?>()
         val lock = Mutex()
         suspend fun flush() {
             val batch = lock.withLock { pending.toMap().also { pending.clear() } }
-            withContext(NonCancellable) { repository.recordChecks(batch, at) }
+            if (batch.isNotEmpty()) withContext(NonCancellable) { repository.recordChecks(batch, at) }
         }
         try {
             coroutineScope {
-                follows.forEach { listed ->
+                val writing = launch { while (true) { delay(WRITE_EVERY_MS); flush() } }
+                follows.map { listed ->
                     val lane = perSource.getOrPut(listed.creator.source) { Semaphore(lanes.perSource) }
                     launch {
-                        withOptionalPermit(overall) {
-                            lane.withPermit {
-                                repository.claimCheck(listed.membershipId, at, due)?.let { follow ->
-                                    val result = fetch(follow, onError)?.let { CheckResult(it, clock()) }
-                                    val full = lock.withLock { pending[follow.membershipId] = result; pending.size >= WRITE_BATCH_SIZE }
-                                    if (full) flush()
-                                }
+                        lane.withPermit {
+                            repository.claimCheck(listed.membershipId, at, due)?.let { follow ->
+                                val result = fetch(follow, onError)?.let { CheckResult(it, clock()) }
+                                val full = lock.withLock { pending[follow.membershipId] = result; pending.size >= WRITE_BATCH_SIZE }
+                                if (full) flush()
                             }
                         }
                     }
-                }
+                }.joinAll()
+                writing.cancel()
             }
         } finally {
             flush()
@@ -72,11 +73,9 @@ class CreatorChecks(
             null
         }
 
-    private suspend fun withOptionalPermit(semaphore: Semaphore?, block: suspend () -> Unit) =
-        if (semaphore == null) block() else semaphore.withPermit { block() }
-
     private companion object {
         const val WRITE_BATCH_SIZE = 25
+        const val WRITE_EVERY_MS = 3_000L
         const val CHECK_TIMEOUT_MS = 15_000L
     }
 }
