@@ -19,7 +19,7 @@ The conversion can be removed once no backups with For You searches remain in us
 ## Applies to
 
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ForYouSavedSearchConversion.kt`: `withForYouSearchesConverted`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SavedSearchRepository.kt`: `MutableSavedSearchRepository`, `mergedWith`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SavedSearchRepository.kt`: `CellSavedSearchRepository`, `mergedWith`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/Repositories.kt`: `RecentSearchEntry.isRetiredForYouSearch`
 
 ## Guarded by

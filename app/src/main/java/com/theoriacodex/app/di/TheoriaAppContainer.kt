@@ -476,8 +476,10 @@ internal class DefaultTheoriaAppContainer(
         awaitSources = sourceReadiness::await,
     )
     private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
-    private val readingPositions = FileBackedReadingPositionRepository(storageDirectory, writeBehind = writeBehind)
-    private val galleryReadingModes = FileBackedGalleryReadingModeRepository(storageDirectory)
+    private val readingPositions = FileBackedReadingPositionRepository(
+        storageDirectory, writeBehind = writeBehind, recoveryRegistry = fileStoreRecoveryRegistry,
+    )
+    private val galleryReadingModes = FileBackedGalleryReadingModeRepository(storageDirectory, recoveryRegistry = fileStoreRecoveryRegistry)
     override val series: SeriesDependencies? = extensionHost?.let { host ->
         val choices = DeviceExtensionChoices.on(appContext)
         host.bind(choices)

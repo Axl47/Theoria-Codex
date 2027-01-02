@@ -2,10 +2,11 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.data.storage.FileStateCell
+import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.data.storage.StateCell
 import com.theoriacodex.data.storage.decodeEachOrSkip
+import com.theoriacodex.data.storage.jsonFileStateCell
 import com.theoriacodex.data.storage.WriteBehind
 import com.theoriacodex.data.storage.update
 import com.theoriacodex.data.storage.writeBehind
@@ -52,7 +53,8 @@ class FileBackedReadingPositionRepository private constructor(repository: Readin
         store: AtomicJsonFileStore = AtomicJsonFileStore(),
         entryLimit: Int = MAX_READING_POSITIONS,
         writeBehind: WriteBehind? = null,
-    ) : this(fileBackedReadingPositions(baseDirectory.resolve(READING_POSITIONS_FILE_NAME), store, entryLimit, writeBehind))
+        recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
+    ) : this(fileBackedReadingPositions(baseDirectory.resolve(READING_POSITIONS_FILE_NAME), store, entryLimit, writeBehind, recoveryRegistry))
 }
 
 private fun fileBackedReadingPositions(
@@ -60,11 +62,19 @@ private fun fileBackedReadingPositions(
     store: AtomicJsonFileStore,
     entryLimit: Int,
     writeBehind: WriteBehind?,
+    recoveries: FileStoreRecoveryRegistry,
 ): ReadingPositionRepository {
     require(entryLimit > 0)
-    val cell = FileStateCell(
-        load = { decodeReadingPositions(store.read(file, ReadingPositionsFile(), serializer<ReadingPositionsFile>()), entryLimit) },
-        write = { positions -> store.write(file, encodeReadingPositions(positions), serializer<ReadingPositionsFile>()) },
+    val cell = jsonFileStateCell(
+        file = file,
+        logicalStore = "Reading positions",
+        schemaVersion = 1,
+        empty = ReadingPositionsFile(),
+        serializer = serializer(),
+        recoveries = recoveries,
+        files = store,
+        decode = { stored -> decodeReadingPositions(stored, entryLimit) },
+        encode = ::encodeReadingPositions,
     )
     return CellReadingPositionRepository(cell.writeBehind(writeBehind), entryLimit)
 }

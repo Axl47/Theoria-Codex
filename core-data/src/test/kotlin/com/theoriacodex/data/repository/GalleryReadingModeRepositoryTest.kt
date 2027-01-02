@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.assertStoredFormat
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
@@ -73,6 +74,16 @@ class GalleryReadingModeRepositoryTest {
             assertTrue(runCatching { FileBackedGalleryReadingModeRepository(directory).observe().first() }.isFailure)
             assertEquals(other, file.readText())
         }
+    }
+
+    @Test
+    fun `an unreadable file is set aside and reported, and choices start empty (ADR 0035)`() = runTest {
+        val directory = temporary.newFolder()
+        directory.resolve(GALLERY_READING_MODES_FILE_NAME).writeText("""{"schemaVersion":1,"choices":[""")
+        val recoveries = FileStoreRecoveryRegistry()
+        val repository = FileBackedGalleryReadingModeRepository(directory, recoveryRegistry = recoveries)
+        assertTrue(repository.observe().first().isEmpty())
+        assertEquals("Gallery reading modes", recoveries.recoveries.value.single().logicalStore)
     }
 
     @Test

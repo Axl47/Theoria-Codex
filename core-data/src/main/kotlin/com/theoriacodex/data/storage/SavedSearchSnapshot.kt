@@ -69,9 +69,7 @@ internal object SavedSearchSnapshotSerializer : KSerializer<SavedSearchSnapshot>
 
     override fun deserialize(decoder: Decoder): SavedSearchSnapshot {
         val tree = (decoder as JsonDecoder).decodeJsonElement()
-        tree.storedVersion("schemaVersion")?.takeIf { it > SAVED_SEARCH_SCHEMA_VERSION }?.let { stored ->
-            throw UnsupportedStoreSchemaException("Pinned searches", stored, SAVED_SEARCH_SCHEMA_VERSION)
-        }
+        tree.refuseNewerSchema("Pinned searches", SAVED_SEARCH_SCHEMA_VERSION)
         val file = DurableJson.decodeFromJsonElement<SavedSearchFileRecord>(tree)
         return try {
             require(file.schemaVersion == SAVED_SEARCH_SCHEMA_VERSION) { "Unsupported saved-search version." }
@@ -98,4 +96,4 @@ internal object SavedSearchSnapshotSerializer : KSerializer<SavedSearchSnapshot>
     }
 }
 
-private const val SAVED_SEARCH_SCHEMA_VERSION = 1
+internal const val SAVED_SEARCH_SCHEMA_VERSION = 1
