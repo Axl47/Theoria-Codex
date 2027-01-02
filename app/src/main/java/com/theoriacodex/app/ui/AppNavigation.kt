@@ -277,10 +277,12 @@ internal fun RecordCodexEntryEffect(
     codexName: String? = null,
 ) {
     LaunchedEffect(entry, profileId, codexId, statistics) {
+        if (entry.marks.visitedCodex == codexId) return@LaunchedEffect
         val resolvedName = codexName ?: codices?.let { repo ->
             runCatchingPreservingCancellation { repo.observeCodex(codexId).first()?.name }.getOrNull()
         }
         runCatchingPreservingCancellation { statistics.recordCodexEntry(profileId, codexId, resolvedName) }
+            .onSuccess { entry.marks = entry.marks.copy(visitedCodex = codexId) }
     }
 }
 

@@ -22,6 +22,7 @@ internal data class EntryMarks(
     val sharedFocusUsed: Boolean = false,
     val linkedEntryOpened: Boolean = false,
     val tagSheetRequested: Boolean = false,
+    val visitedCodex: String? = null,
 )
 
 @Stable
