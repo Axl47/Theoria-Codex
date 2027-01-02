@@ -91,6 +91,7 @@ import com.theoriacodex.app.viewer.feedCardRetryDelayMs
 import com.theoriacodex.app.viewer.retryingFeedCard
 import com.theoriacodex.app.viewer.viewerReturnCorners
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.adapter.isRateLimitedSourceFailure
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -101,6 +102,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class CardMediaFrame { Filled, Whole, Bare }
+
+internal val LocalFeedCardWidthPx = staticCompositionLocalOf<Int?> { null }
 
 internal val LocalCardMediaScale = staticCompositionLocalOf { ContentScale.Crop }
 
@@ -281,6 +284,10 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         private set
     var pending by mutableStateOf(false)
         private set
+    var lookupError by mutableStateOf<Throwable?>(null)
+        private set
+    var failedLookups = 0
+        private set
     private var attempted = false
     private val recoveryAttemptedUrls = mutableSetOf<String>()
 
@@ -290,12 +297,21 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         pending = true
         scope.launch {
             try {
-                resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
+                resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrElse { error ->
+                    failedLookups += 1
+                    lookupError = error
+                    null
+                } ?: return@launch
                 onResolved()
             } finally {
                 pending = false
             }
         }
+    }
+
+    fun forgetFailedLookup() {
+        lookupError = null
+        attempted = false
     }
 
     fun canRecover(canRecoverAtAll: Boolean, error: Throwable, location: String?): Boolean =
@@ -431,10 +447,9 @@ private fun SearchCardContent(
     val progress = remember(effectivePost.id, imageDeliveryPlan) { SearchCardImageProgress() }
     val previewCandidate = imageDeliveryPlan.candidates.getOrNull(progress.displayedIndex)
     val ratio = remember(post.id, mediaAspectRatio) { mediaAspectRatio ?: previewAspectRatio(post) }
-    val windowSize = LocalWindowInfo.current.containerSize
-    val decodeSize = remember(windowSize.width, ratio) {
-        feedPreviewDecodeSize(screenWidthPx = windowSize.width, aspectRatio = ratio)
-    }
+    val screenWidthPx = LocalWindowInfo.current.containerSize.width
+    val cardWidthPx = LocalFeedCardWidthPx.current ?: (screenWidthPx / 2)
+    val decodeSize = remember(screenWidthPx, ratio, cardWidthPx) { feedPreviewDecodeSize(screenWidthPx, ratio, cardWidthPx) }
     val imageModel = rememberSearchCardImageModel(previewCandidate, progress, effectivePost.id.source, decodeSize)
     SearchCardImageUpgradeEffect(
         imageDeliveryPlan, progress, decodeSize, effectivePost, playbackActive, resolution, recoverPostMedia,
@@ -492,6 +507,16 @@ private fun CardVideoLookupEffect(
     val currentResolvePostById by rememberUpdatedState(resolvePostById)
     LaunchedEffect(post.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive, post.fileComesFromDetails) {
         if (playbackActive && videoRef == null && resolution.resolvedPost == null && post.fileComesFromDetails) {
+            resolution.requestPreview(scope, currentResolvePostById)
+        }
+    }
+    LaunchedEffect(resolution, resolution.lookupError, playbackActive) {
+        val error = resolution.lookupError ?: return@LaunchedEffect
+        if (error.isRateLimitedSourceFailure) {
+            if (!playbackActive) resolution.forgetFailedLookup()
+        } else if (playbackActive) {
+            delay(error.feedCardRetryDelayMs(resolution.failedLookups - 1) ?: return@LaunchedEffect)
+            resolution.forgetFailedLookup()
             resolution.requestPreview(scope, currentResolvePostById)
         }
     }

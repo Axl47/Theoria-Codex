@@ -139,11 +139,7 @@ class KvsVideoSourceAdapter(
     override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = sourceCall(callContext) {
         val normalized = prefix.trim()
         if (normalized.isBlank() || limit <= 0) return@sourceCall emptyList()
-        runCatchingPreservingCancellation {
-            request("$baseUrl/tags_json.php?" + tagQuery(normalized))
-        }.map { body ->
-            parseTagSuggestionsFromSelect2(body, "tag").take(limit)
-        }.getOrDefault(emptyList())
+        parseTagSuggestionsFromSelect2(request("$baseUrl/tags_json.php?" + tagQuery(normalized)), "tag").take(limit)
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall(callContext) {

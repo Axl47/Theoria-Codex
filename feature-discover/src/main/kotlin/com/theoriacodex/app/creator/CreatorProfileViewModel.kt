@@ -280,6 +280,7 @@ private fun CreatorUiState.viewerFeed() = ViewerFeedSnapshot(
     canLoadMore = canLoadMore,
     loadingMore = isPaging,
     pageFailed = !isPaging && canLoadMore && errorMessage != null,
+    loadGeneration = nextRequestGeneration,
     retainedLikedPostIds = relatedPosts.retainedLikedPostIds,
     relatedPosts = relatedPosts,
     folded = cards.folded,

@@ -68,6 +68,7 @@ class PixivAuthApi(
             throw SourceAdapterException(
                 reason = mapAuthFailure(response.statusCode),
                 message = "Pixiv token $step failed (${response.statusCode})",
+                cause = PixivGrantRefusedException().takeIf { GRANT_REFUSALS.any { it in response.body } },
             )
         }
         return parseTokenResponse(response.body)
@@ -94,6 +95,10 @@ class PixivAuthApi(
         )
     }
 }
+
+internal class PixivGrantRefusedException : Exception("Pixiv refused the saved login")
+
+private val GRANT_REFUSALS = listOf("invalid_grant", "Invalid refresh token")
 
 private fun mapAuthFailure(statusCode: Int): SourceFailureReason {
     return classifyHttpFailure(

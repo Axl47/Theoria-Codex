@@ -53,6 +53,20 @@ class SearchMetadataHydrationTest {
     }
 
     @Test
+    fun `a search of one source checks each card's own tags before leaving out excluded ones`() = runTest {
+        val adapter = SparseAdapter(
+            search = { _, _ -> Page(listOf(post("a"), post("b")), "next") },
+            resolve = { sparse -> post(sparse.id.sourcePostId, if (sparse.id.sourcePostId == "a") "Long Hair" else "short hair") },
+        )
+        val query = plainQuery().copy(mode = QueryMode.Source(SourceKey.RULE34VIDEO), excludeTerms = listOf(SearchTerm("long_hair")))
+
+        val page = testOrchestrator().searchSource(adapter, query, null)
+
+        assertEquals(listOf("b"), page.items.map { it.id.sourcePostId })
+        assertEquals("next", page.nextPageToken)
+    }
+
+    @Test
     fun `search without local predicates keeps sparse cards and does not hydrate`() = runTest {
         val sparse = post("a")
         val adapter = SparseAdapter(search = { _, _ -> Page(listOf(sparse), "next") })
@@ -64,7 +78,7 @@ class SearchMetadataHydrationTest {
     }
 
     @Test
-    fun `metadata deadline cancels at most two active resolutions and preserves another source`() = runTest {
+    fun `metadata deadline cancels at most five active resolutions and preserves another source`() = runTest {
         var active = 0
         var maximum = 0
         val sparse = SparseAdapter(
@@ -86,7 +100,7 @@ class SearchMetadataHydrationTest {
             mapOf(sparse.sourceKey to sparse, healthy.sourceKey to healthy), sourceTimeoutMs = 100L,
         ).search(groupedQuery(), setOf(sparse.sourceKey, healthy.sourceKey), emptyMap(), emptyMap())
 
-        assertEquals(2, maximum)
+        assertEquals(5, maximum)
         assertEquals(0, active)
         assertEquals(listOf("healthy"), result.items.map { it.id.sourcePostId })
         assertEquals(SourceFailureReason.NETWORK, result.statuses.single { it.source == sparse.sourceKey }.failureReason)

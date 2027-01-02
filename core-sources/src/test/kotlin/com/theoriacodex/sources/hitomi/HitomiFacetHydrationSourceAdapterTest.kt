@@ -25,6 +25,7 @@ import java.time.OffsetDateTime
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
@@ -339,6 +340,45 @@ internal class HitomiFacetHydrationSourceAdapterTest : HitomiSourceAdapterTestFi
 
         assertEquals(listOf("4"), page.items.map { it.id.sourcePostId })
         assertTrue(http.binaryRequests.any { it.url == english })
+    }
+
+    @Test
+    fun `a page whose galleries could not be fetched fails instead of moving past them`() = runTest {
+        val all = HitomiNozomi.urlFor(HitomiNozomiRequest())
+        suspend fun failure(status: Int): SourceFailureReason? {
+            val http = RoutingHitomiHttpClient().apply {
+                binaryIndexes[all] = listOf(3, 2, 1)
+                galleryStatuses[2] = status
+            }
+            return (runCatching { adapter(http, pageSize = 2).search(query(), null) }.exceptionOrNull() as? SourceAdapterException)?.reason
+        }
+
+        assertEquals(SourceFailureReason.NETWORK, failure(503))
+        assertEquals(SourceFailureReason.RATE_LIMITED, failure(429))
+        assertNull(failure(404))
+    }
+
+    @Test
+    fun `the indexes a search combines download together`() = runTest {
+        val first = HitomiNozomi.urlFor(HitomiNozomiRequest(area = "tag", tag = "female:x-ray"))
+        val second = HitomiNozomi.urlFor(HitomiNozomiRequest(area = "tag", tag = "female:glasses"))
+        val release = CompletableDeferred<Unit>()
+        val started = listOf(first, second).associateWith { CompletableDeferred<Unit>() }
+        val http = RoutingHitomiHttpClient().apply {
+            binaryIndexes[HitomiNozomi.urlFor(HitomiNozomiRequest())] = listOf(4, 3, 2, 1)
+            binaryIndexes[first] = listOf(3)
+            binaryIndexes[second] = listOf(2)
+            binaryRequestStarted.putAll(started)
+            binaryRequestRelease.putAll(started.mapValues { release })
+        }
+        val exclude = listOf("x-ray", "glasses").map { SearchTerm(it, SearchFacet.TAG, "female") }
+
+        val page = async { adapter(http, callContext = EmptyCoroutineContext).search(query(exclude = exclude), null) }
+        runCurrent()
+
+        assertTrue(started.values.all { it.isCompleted })
+        release.complete(Unit)
+        assertEquals(listOf("4", "1"), page.await().items.map { it.id.sourcePostId })
     }
 
     @Test

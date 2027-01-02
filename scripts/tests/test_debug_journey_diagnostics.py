@@ -14,8 +14,13 @@ class DebugJourneyDiagnosticsTest(unittest.TestCase):
         """Runs verify_debug_device.sh in a fake repository; Gradle and adb calls are logged."""
         scripts = repo / "scripts"
         scripts.mkdir()
-        for name in ("verify_debug_device.sh", "device_validation_common.sh"):
+        for name in ("verify_debug_device.sh", "device_validation_common.sh", "device_test_shards.py"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+        (scripts / "device_test_seconds.json").write_text('{"a.b.SlowTest": 90, "a.b.QuickTest": 10}')
+        tests = repo / "app/src/androidTest/a"
+        tests.mkdir(parents=True)
+        for name in ("SlowTest", "QuickTest"):
+            (tests / f"{name}.kt").write_text(f"package a.b\n\nclass {name} {{\n}}\n")
         (repo / "gradle").mkdir()
         shutil.copyfile(ROOT / "gradle/libs.versions.toml", repo / "gradle/libs.versions.toml")
         (scripts / "verify_device_apk.py").write_text("# Stub packaged-ID verification in this host-only wrapper test.\n")
@@ -78,8 +83,17 @@ fi
             self.assertEqual(2, len(connected))  # The dry-run task graph and the real run match.
             for line in connected:
                 self.assertIn(":app:connectedDebugAndroidTest :core-data-android:connectedDebugAndroidTest :media-kit:connectedDebugAndroidTest", line)
-                self.assertIn("-Pandroid.testInstrumentationRunnerArguments.numShards=2", line)
-                self.assertIn("-Pandroid.testInstrumentationRunnerArguments.shardIndex=1", line)
+                self.assertIn("-Pandroid.testInstrumentationRunnerArguments.notClass=a.b.SlowTest ", line)
+
+    def test_ci_runs_the_apks_its_job_built_without_building_them_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = pathlib.Path(temporary)
+            completed = self.run_wrapper(repo, "all", DEVICE_TEST_SHARD="1/2", DEVICE_TEST_APKS_BUILT="1")
+            self.assertEqual(0, completed.returncode, completed.stderr)
+            commands = (repo / "gradle.log").read_text().splitlines()
+            self.assertEqual(1, len(commands))
+            self.assertIn(":app:connectedDebugAndroidTest", commands[0])
+            self.assertNotIn("--dry-run", commands[0])
 
     def test_emulator_error_dialog_is_hidden_and_closed_before_tests(self):
         with tempfile.TemporaryDirectory() as temporary:

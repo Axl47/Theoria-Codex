@@ -20,6 +20,7 @@ import com.theoriacodex.domain.tags.UNIVERSAL_WATCHED_SHARE
 import com.theoriacodex.domain.tags.evidence
 import com.theoriacodex.domain.tags.isFileTag
 import com.theoriacodex.domain.tags.isImageTextTag
+import com.theoriacodex.domain.tags.nativeTagsByTranslation
 import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.tags.providedTags
 import com.theoriacodex.domain.vision.PredictedTagIndex
@@ -379,12 +380,14 @@ val TAG_AFFINITY_STATISTICS_PERIOD = 5.seconds
 private const val RETRY_BASE_MS = 1_000L
 private const val RETRY_MAX_DOUBLINGS = 6L
 
-fun tagAffinities(post: Post, inputs: TagAffinityInputs, feedShare: Map<String, Double> = emptyMap()): List<TagAffinity> =
-    providedTags(post)
+fun tagAffinities(post: Post, inputs: TagAffinityInputs, feedShare: Map<String, Double> = emptyMap()): List<TagAffinity> {
+    val native = nativeTagsByTranslation(post)
+    return providedTags(post)
         .filter(String::isNotBlank)
         .distinctBy(::normalizeMatchToken)
-        .map { tag -> inputs.affinity(post.id.source, tag, feedShare) }
+        .map { tag -> inputs.affinity(post.id.source, native[normalizeMatchToken(tag)] ?: tag, feedShare).copy(tag = tag) }
         .sortedWith(compareByDescending(TagAffinity::proven).thenByDescending(TagAffinity::score))
+}
 
 fun TagAffinityInputs.affinity(source: SourceKey, tag: String, feedShare: Map<String, Double> = emptyMap()): TagAffinity {
     val token = normalizeMatchToken(tag)

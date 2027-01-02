@@ -60,7 +60,7 @@ Change nothing yet.
 2. Record the `origin/main` SHA you draft against. The workflow refuses to release if main moves after it.
 3. Find the most recent `vX.Y.Z` tag, read the `[Unreleased]` section of root `CHANGELOG.md`, and review user-visible changes since the tag. Treat pending notes as drafting input, not a substitute for reviewing the changes.
 4. Read relevant feature behavior, not only Conventional Commit subjects. Exclude internal refactors, test-only work, and implementation detail unless users notice its effect.
-5. Propose the next version and write the notes. If startup or the main journeys changed since the tag, say the baseline profile may be stale; refreshing it (`./gradlew :app:generateReleaseBaselineProfile` on an API 36 or 37 emulator) goes through a PR before the release, not in it.
+5. Propose the next version and write the notes. If startup or the main journeys changed since the tag, say the baseline profile may be stale; refreshing it (`ANDROID_SERIAL="$(scripts/device_target.sh --prepare)" ./gradlew :app:generateReleaseBaselineProfile`, which runs on that emulator and not on a connected phone) goes through a PR before the release, not in it.
 6. Present them and ask for approval. This is the only question in the whole flow.
 
 ## 3. Start The Workflow
@@ -93,7 +93,7 @@ Wait until `t3 workflow show <run> --json` reports `.run.status` as `completed`,
 
 No tag exists until Release succeeds, so a failure never uses up the version.
 
-- **Stopped:** the reason says what to do. Runner or emulator trouble was already rerun once; another failure there can be retried by starting the workflow again. A real failure (a failing test, a release acceptance error) needs a fix through a PR; once it is on `main`, run this skill again, and step 2.1 picks the release back up. If main moved before the release commit, draft again.
+- **Stopped:** the reason says what to do. Runner or emulator trouble was already rerun once; another failure there can be retried by starting the workflow again. A real failure (a failing test, a release acceptance error) needs a fix through a PR; once it is on `main`, run this skill again: step 2.1 picks the release back up with the new `main` SHA. If main moved before the release commit, draft again.
 - **Paused:** a step hit an error, such as GitHub being unreachable, and retries on its own after 5, 20, and 80 minutes. Read the failing step with `t3 workflow show <run>`, fix the cause, and `t3 workflow resume <run>`.
 
 ## Without T3 Workflows

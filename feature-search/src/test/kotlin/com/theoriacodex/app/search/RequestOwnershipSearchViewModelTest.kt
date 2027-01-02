@@ -43,7 +43,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -72,15 +74,15 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
             val adapter = ViewModelSearchAdapter()
             val loadStarted = CompletableDeferred<Unit>()
             val releaseLoad = CompletableDeferred<Unit>()
-            val store = object : TagSuggestionStore {
-                override fun get(source: SourceKey, limit: Int): List<TagSuggestion> = emptyList()
-                override fun put(source: SourceKey, suggestions: List<TagSuggestion>) = Unit
-                override suspend fun awaitLoaded() {
+            val saved = InMemoryQueryRepository()
+            val queries = object : QueryRepository by saved {
+                override fun observeAppliedQuery(modeKey: String) = flow {
                     loadStarted.complete(Unit)
                     releaseLoad.await()
+                    emitAll(saved.observeAppliedQuery(modeKey))
                 }
             }
-            val viewModel = viewModel(adapter, tagSuggestionStore = store)
+            val viewModel = viewModel(adapter, queryRepository = queries)
 
             viewModel.onAction(
                 SearchAction.ApplyHistoricalQuery(

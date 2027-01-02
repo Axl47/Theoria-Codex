@@ -110,6 +110,30 @@ class CreatorStateContractTest {
         assertEquals(filters, effect.visibilityFilters)
     }
 
+    @Test
+    fun `a failed refresh keeps the posts and the place, and Retry refreshes again`() {
+        val posts = listOf(testPost(sourcePostId = "1"))
+        val refreshing = loadedState(posts, "page-2").reduce(CreatorAction.Refresh).state
+        val failed = refreshing.reduce(CreatorAction.RequestFailed(requireNotNull(refreshing.activeRequest), "down")).state
+
+        assertEquals(posts, failed.results)
+        assertEquals("page-2", failed.nextPageToken)
+        assertNull(failed.reduce(CreatorAction.LoadNextPage).effect)
+        assertNull((failed.reduce(CreatorAction.RetryPage).effect as CreatorEffect.LoadPage).pageToken)
+        assertNull((failed.reduce(CreatorAction.Reconnected).effect as CreatorEffect.LoadPage).pageToken)
+    }
+
+    @Test
+    fun `a refresh blocks paging until it ends and a cancelled one leaves the place`() {
+        val refreshing = loadedState(listOf(testPost()), "page-2").reduce(CreatorAction.Refresh).state
+        assertFalse(refreshing.canLoadMore)
+        assertNull(refreshing.reduce(CreatorAction.LoadNextPage).effect)
+        val cancelled = refreshing.reduce(CreatorAction.RequestCancelled(requireNotNull(refreshing.activeRequest))).state
+        assertTrue(cancelled.canLoadMore)
+        val replaced = refreshing.reduce(CreatorAction.OpenCreator(creator.copy(profileId = "new"))).state
+        assertNull(replaced.nextPageToken)
+    }
+
     private fun loadedState(posts: List<com.theoriacodex.domain.model.Post>, token: String? = null): CreatorUiState {
         val started = CreatorUiState().reduce(CreatorAction.OpenCreator(creator)).state
         return started.reduce(CreatorAction.PageLoaded(requireNotNull(started.activeRequest), Page(posts, token))).state

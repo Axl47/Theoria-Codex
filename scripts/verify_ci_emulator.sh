@@ -111,7 +111,7 @@ fi
 test_status=0
 export EMULATOR_DIALOGS_PREPARED=1
 case "$owner" in
-  debug) run_with_timeout "$debug_timeout" scripts/verify_debug_device.sh all || test_status=$? ;;
+  debug) DEVICE_TEST_APKS_BUILT=1 run_with_timeout "$debug_timeout" scripts/verify_debug_device.sh all || test_status=$? ;;
   acceptance) run_with_timeout "$acceptance_timeout" scripts/verify_release_acceptance_device.sh || test_status=$? ;;
   probe) scripts/repeat_device_test.sh "$PROBE_OWNER" "$PROBE_CLASS" "$PROBE_REPEAT" || test_status=$? ;;
 esac

@@ -61,6 +61,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.creator.state.CreatorAction
 import com.theoriacodex.app.creator.state.CreatorFailureReason
+import com.theoriacodex.app.creator.state.CreatorRequestKind
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.feed.FeedPageDemandInput
@@ -481,11 +482,12 @@ private fun CreatorFeedBody(
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
 ) {
-    val loading = state.isRefreshing && feed.visiblePosts.isEmpty() || state.results.isEmpty() && state.heldPosts.isNotEmpty()
+    val loading = state.isRefreshing && feed.visiblePosts.isEmpty() ||
+        state.results.isEmpty() && state.heldPosts.isNotEmpty() && !state.refreshFailed
     val tile: (@Composable () -> Unit)? = when {
         loading -> { { FeedLoadingState() } }
 
-        state.errorMessage != null && !state.canLoadMore && feed.visiblePosts.isEmpty() -> {
+        state.errorMessage != null && (state.refreshFailed || !state.canLoadMore) && feed.visiblePosts.isEmpty() -> {
             {
                 FeedFailureTile(
                     state.errorMessage.orEmpty(), onRetry = { onAction(CreatorAction.Refresh) },
@@ -508,7 +510,10 @@ private fun CreatorFeedBody(
     val status = (@Composable { CreatorPagingStatus(state, pageDemand, onAction) }).takeIf { pagingStatusShown(state, pageDemand) }
     if (tile == null) {
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = { onAction(CreatorAction.Refresh) }) {
-            CreatorGrid(state, related, feed, cards, gridState, newSince, header, status, onAction, onLongPress)
+            CreatorGrid(
+                state, related, feed, cards, gridState, newSince,
+                header = { CreatorHeaderWithFailure(state, header, onAction) }, status, onAction, onLongPress,
+            )
         }
         return
     }
@@ -525,19 +530,32 @@ private fun CreatorFeedBody(
 }
 
 private fun pagingStatusShown(state: CreatorUiState, pageDemand: FeedPageDemandControl) =
-    (state.errorMessage != null && state.canLoadMore) || pageDemand.showContinue
+    state.pageError != null || pageDemand.showContinue
+
+private val CreatorUiState.refreshFailed: Boolean get() = failedRequest == CreatorRequestKind.REFRESH
+
+private val CreatorUiState.pageError: String? get() = errorMessage?.takeIf { canLoadMore && !refreshFailed }
+
+@Composable
+private fun CreatorHeaderWithFailure(state: CreatorUiState, header: @Composable () -> Unit, onAction: (CreatorAction) -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        header()
+        state.errorMessage?.takeIf { state.refreshFailed }?.let { message -> CreatorFailure(message, state, onAction) }
+    }
+
+@Composable
+private fun CreatorFailure(message: String, state: CreatorUiState, onAction: (CreatorAction) -> Unit) =
+    DismissibleFailure(message) { dismiss ->
+        FeedFailureTile(
+            message, onRetry = { onAction(CreatorAction.RetryPage) },
+            accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
+        )
+    }
 
 @Composable
 private fun CreatorPagingStatus(state: CreatorUiState, pageDemand: FeedPageDemandControl, onAction: (CreatorAction) -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        state.errorMessage?.takeIf { state.canLoadMore }?.let { message ->
-            DismissibleFailure(message) { dismiss ->
-                FeedFailureTile(
-                    message, onRetry = { onAction(CreatorAction.RetryPage) },
-                    accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
-                )
-            }
-        }
+        state.pageError?.let { message -> CreatorFailure(message, state, onAction) }
         FeedContinueLoading(pageDemand)
     }
 

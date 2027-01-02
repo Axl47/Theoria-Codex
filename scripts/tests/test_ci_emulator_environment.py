@@ -26,7 +26,7 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
                            .replace("readonly debug_timeout=1800", "readonly debug_timeout=2"))
         (self.root / "gradle").mkdir()
         shutil.copyfile(REPO / "gradle/libs.versions.toml", self.root / "gradle/libs.versions.toml")
-        self.executable(scripts / "verify_debug_device.sh", "#!/bin/sh\nprintf '%s' \"$*\" > delegated\nsleep \"${FAKE_TEST_HANG:-0}\"\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
+        self.executable(scripts / "verify_debug_device.sh", "#!/bin/sh\nprintf '%s' \"$*\" > delegated\nprintf '%s' \"$DEVICE_TEST_APKS_BUILT\" > apks-built\nsleep \"${FAKE_TEST_HANG:-0}\"\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.executable(scripts / "verify_release_acceptance_device.sh", "#!/bin/sh\necho acceptance > delegated\n")
         self.executable(scripts / "repeat_device_test.sh", "#!/bin/sh\nprintf '%s|' probe \"$@\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.avd = self.root / "avd"
@@ -89,6 +89,7 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         result = self.run_wrapper(FAKE_TEST_EXIT="23")
         self.assertEqual(23, result.returncode, result.stderr)
         self.assertEqual("all", (self.root / "delegated").read_text())
+        self.assertEqual("1", (self.root / "apks-built").read_text())
         self.assertTrue((self.root / "dialogs-hidden").exists())
         evidence = self.root / "build/reports/ci-emulator/debug"
         for name in ("avd.ini", "avd-config.ini", "getprop.txt", "logcat.txt", "memory-before.txt", "memory-after.txt",

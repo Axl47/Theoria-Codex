@@ -194,7 +194,7 @@ read back, recovered and carried between installs.
 
 - The Room database (schema history in `core-data-android/schemas`): Codices and their items, likes, posts, Recents,
   media durations, series and shelves, For You verdicts, picture signatures and description vectors.
-- DataStore JSON files: settings, UI restore, sites and statistics (schema 4).
+- DataStore JSON files: settings, UI restore, sites, and statistics at schema 4.
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
 - Disposable: the search first page ([feed.md](feed.md)), the For You deck and the live shelves' last pages

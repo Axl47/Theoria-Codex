@@ -394,4 +394,30 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
         assertEquals("2937", httpClient.requests.single().query["tag_id"])
         assertEquals("date", httpClient.requests.single().query["sort"])
     }
+
+    @Test
+    fun `a term nhentai has no tag for is looked up once, not on every page`() = runTest {
+        val noTag = SourceHttpResponse(200, "[]")
+        val results = SourceHttpResponse(200, """{"result":[],"num_pages":3}""")
+        val httpClient = QueueHttpClient(noTag, results, results)
+        val adapter = NhentaiSourceAdapter(httpClient = httpClient, minRequestIntervalMs = 0L)
+
+        adapter.search(sampleQuery(), pageToken = null)
+        adapter.search(sampleQuery(), pageToken = "2")
+
+        assertEquals(1, httpClient.postRequests.size)
+        assertEquals(listOf("1", "2"), httpClient.requests.map { it.query["page"] })
+    }
+
+    @Test
+    fun `a failed tag lookup is asked again`() = runTest {
+        val results = SourceHttpResponse(200, """{"result":[],"num_pages":3}""")
+        val httpClient = QueueHttpClient(SourceHttpResponse(503, ""), results, SourceHttpResponse(200, "[]"), results)
+        val adapter = NhentaiSourceAdapter(httpClient = httpClient, minRequestIntervalMs = 0L)
+
+        adapter.search(sampleQuery(), pageToken = null)
+        adapter.search(sampleQuery(), pageToken = "2")
+
+        assertEquals(2, httpClient.postRequests.size)
+    }
 }

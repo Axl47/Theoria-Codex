@@ -211,8 +211,11 @@ internal class SearchRequestRunner(
         )
         reduce(SearchStateChange.BeginRequest(request, retrySource))
         launchRequest(request, failureMessage = "Could not load more results") {
-            val result = if (retrySource == null) executionService.executePage(requireNotNull(continuation))
-            else executionService.retrySource(
+            val result = if (retrySource == null) {
+                executionService.executePage(requireNotNull(continuation)) { posts ->
+                    reduce(SearchStateChange.PagePartial(request.id, posts))
+                }
+            } else executionService.retrySource(
                 request.query, request.sourceScope, sourcesFor(request.sourceScope), continuation, retrySource,
             )
             coroutineContext.ensureActive()

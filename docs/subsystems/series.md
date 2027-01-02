@@ -73,7 +73,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Names under `extension-host/src/main/kotlin/eu/kanade/tachiyomi/` and the preference and Injekt stand-ins are fixed
   by extension binaries, and derived files keep their Mihon or Aniyomi attribution.
   [0056](../adr/0056-extension-binary-compatibility.md)
-- A source id is the first eight MD5 bytes of name/lang/versionId, big-endian with the high bit cleared
+- A source id is the first eight MD5 bytes of lowercased name/lang/versionId, big-endian with the high bit cleared
   (`sourceId`). Each kind has its own id prefix, so `seriesKind` needs only the id.
   [0065](../adr/0065-extension-source-ids.md) [0007](../adr/0007-series-sources-and-extensions.md)
 

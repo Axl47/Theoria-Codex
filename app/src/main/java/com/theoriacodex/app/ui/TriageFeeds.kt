@@ -91,7 +91,7 @@ internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: Tr
 private fun TriageSeed.offeringUnfiled(request: TriageRequest, left: Set<String>): TriageSeed =
     copy(posts = unfiledOffer(posts, requireNotNull(request.codexId), left))
 
-private fun ViewerFeedOwner.seededTriageFeed(
+internal fun ViewerFeedOwner.seededTriageFeed(
     queryHash: String,
     seed: TriageSeed,
     ofCreator: Boolean,
@@ -108,7 +108,7 @@ private fun ViewerFeedOwner.seededTriageFeed(
         val posts = current.cards.under(seed.filters)
         val shown = seed.filter(posts, decidedLengths(posts, decided))
         TriageFeedSnapshot(
-            seed.posts + shown, current.canLoadMore, loaded = current.results.size,
+            seed.posts + shown, current.canLoadMore, loaded = current.loadGeneration.toInt(),
             loadingMore = current.loadingMore, pageFailed = current.pageFailed,
         )
     }.distinctUntilChanged().flowOn(Dispatchers.Default)

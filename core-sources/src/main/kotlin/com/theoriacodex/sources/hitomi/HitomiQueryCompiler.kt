@@ -2,6 +2,7 @@ package com.theoriacodex.sources.hitomi
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
@@ -37,10 +38,10 @@ internal class HitomiQueryCompiler(
         }
         val language = includedLanguages.singleOrNull() ?: "all"
         val positiveTerms = includes.filterNot { term -> term.facet == SearchFacet.LANGUAGE }
-        val positiveIndexes = positiveTerms.map { term ->
+        val positiveIndexes = positiveTerms.mapConcurrent { term ->
             positiveIndex(term, query.sort, language, globalIndexVersion)
         }.distinctBy(CompiledIndex::key)
-        val exclusionIndexes = excludes.map { term ->
+        val exclusionIndexes = excludes.mapConcurrent { term ->
             exclusionIndex(term, language, globalIndexVersion)
         }.distinctBy { index -> index.newestUrl }
         val base = CompiledIndex(

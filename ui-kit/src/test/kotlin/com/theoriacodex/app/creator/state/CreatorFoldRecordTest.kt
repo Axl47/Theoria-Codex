@@ -73,7 +73,6 @@ class CreatorFoldRecordTest {
                         apply(CreatorAction.PageLoaded(load.request, Page(page, "more")))
                     }
                     load != null && random.nextInt(4) == 0 -> {
-                        if (load.pageToken == null) loaded[load.feed] = emptyList()
                         apply(CreatorAction.RequestFailed(load.request, "failed"))
                     }
                     stale.isNotEmpty() && random.nextBoolean() -> {

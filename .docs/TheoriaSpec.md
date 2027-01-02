@@ -4,6 +4,8 @@ updated_at: 2026-03-05T22:20
 ---
 # Theoria Codex — UI Spec v1 (Android / Portrait-only MVP)
 
+> **Historical.** The first MVP's design, kept for reference. Its tabs, sources and search flow no longer match the app. For how the app works now, see [docs/subsystems/](../docs/subsystems/README.md).
+
 ## 0) Purpose
 
 Theoria Codex is an Android-first, local-first, tag-driven art browser designed around two primary activities:

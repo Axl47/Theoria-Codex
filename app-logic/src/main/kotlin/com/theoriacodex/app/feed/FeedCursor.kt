@@ -30,10 +30,15 @@ data class FeedCursor(
     }
 }
 
-suspend fun UnifiedSearchOrchestrator.nextPage(cursor: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult = search(
+suspend fun UnifiedSearchOrchestrator.nextPage(
+    cursor: FeedCursor,
+    sources: Set<SourceKey>,
+    onPartial: (suspend (UnifiedSearchResult) -> Unit)? = null,
+): UnifiedSearchResult = search(
     query = cursor.query,
     enabledSources = sources,
     pageTokens = cursor.pageTokens.filterKeys { it in sources },
     weights = SourceWeightNormalization.normalize(sources, cursor.weights),
     queryOverridesBySource = cursor.queriesBySource.filterKeys { it in sources },
+    onPartial = onPartial,
 )

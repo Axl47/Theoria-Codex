@@ -77,6 +77,7 @@ class NhentaiSourceAdapter(
 
     private val pacer = RequestPacer(minRequestIntervalMs)
     private val tagInfoByKey = BoundedLruCache<String, List<NhentaiTagInfo>>(TAG_CACHE_MAX_KEYS)
+    private val missingTagKeys = BoundedLruCache<String, Unit>(TAG_CACHE_MAX_KEYS)
     private val mirror = NhentaiMirror(httpClient, pacer)
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall(callContext) {
@@ -354,9 +355,11 @@ class NhentaiSourceAdapter(
     private suspend fun resolveNhentaiTag(tag: String): NhentaiTagInfo? {
         val normalized = normalizeNhentaiTag(tag)
         if (normalized.isBlank()) return null
-        tagInfoByKey[tagCacheKey(normalized)]
+        val cacheKey = tagCacheKey(normalized)
+        tagInfoByKey[cacheKey]
             ?.firstOrNull(NhentaiTagInfo::isGeneralTag)
             ?.let { return it }
+        if (missingTagKeys[cacheKey] != null) return null
         val normalizedSlug = normalized.toNhentaiSlug()
         return requestTagSearch(normalized)
             .firstOrNull { info ->
@@ -365,6 +368,7 @@ class NhentaiSourceAdapter(
                         info.slug.equals(normalizedSlug, ignoreCase = true)
                     )
             }
+            .also { info -> if (info == null) missingTagKeys.update(cacheKey) { } }
     }
 
     private fun parseJsonObject(response: SourceHttpResponse): JsonObject =
