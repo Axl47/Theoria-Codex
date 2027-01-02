@@ -58,6 +58,7 @@ class ProfileDeletionServiceTest {
                 AtomicJsonFileStore(ioDispatcher = dispatcher), dispatcher)
             assertTrue(runCatching { owner.removeProfile(profile.profileId) }.exceptionOrNull() is ProfileDeletionPendingException)
             assertTrue(journal.exists())
+            assertTrue(owner.isPending)
             assertTrue(stored.observeSettings().first().recommendationProfiles.any { it.profileId == profile.profileId })
             assertTrue(library.codices.observeCodex(removed.codexId).first() == null)
             assertTrue(library.codices.observeCodex(other.codexId).first() != null)
@@ -69,6 +70,7 @@ class ProfileDeletionServiceTest {
             assertTrue(reopened.recoverPendingDeletion())
             assertFalse(reopened.recoverPendingDeletion())
             assertFalse(journal.exists())
+            assertFalse(owner.isPending)
             assertTrue(stored.observeSettings().first().recommendationProfiles.none { it.profileId == profile.profileId })
             assertTrue(runCatching { reopenedGuard.requireProfileWritable(profile.profileId) }.isFailure)
         } finally { directory.deleteRecursively() }

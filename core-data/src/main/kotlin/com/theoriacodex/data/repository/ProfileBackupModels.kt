@@ -35,6 +35,7 @@ data class ProfileBackup(
     val customSources: List<SiteProfile> = emptyList(),
     val extensionRepos: List<ExtensionRepo> = emptyList(),
     val profileStatistics: Map<String, ProfileStatisticsSnapshot>? = null,
+    val galleryReadingModes: GalleryReadingChoices = GalleryReadingChoices(),
 ) {
     init {
         require(statistics == null || profileStatistics == null) { "A backup holds one statistics format" }

@@ -45,6 +45,8 @@ class ProfileBackupService(
     private val extensionSources: suspend () -> SourceAvailability = { SourceAvailability() },
     private val learnSourceNames: suspend (Map<SourceKey, String>) -> Unit = {},
     private val flushPendingWrites: suspend () -> Unit = {},
+    private val profileRemovalPending: () -> Boolean = { false },
+    private val galleryReadingModes: GalleryReadingModeRepository = InMemoryGalleryReadingModeRepository(),
 ) {
     private val mutex = Mutex()
     private val journalStore = AtomicJsonFileStore()
@@ -60,15 +62,18 @@ class ProfileBackupService(
                 val pins = savedSearches.observeSavedSearches().first()
                 val positions = if (includeRecents) readingPositions.snapshot() else emptyList()
                 val allStatistics = statisticsFor(includeRecents)
+                val galleries = galleryReadingModes.choices()
                 val library = store.snapshot(includeRecents)
                 if (initialSettings == settings.observeSettings().first() &&
                     sites == siteProfiles.observeProfiles().first() &&
                     pins == savedSearches.observeSavedSearches().first() &&
                     allStatistics == statisticsFor(includeRecents) &&
+                    galleries == galleryReadingModes.choices() &&
                     (!includeRecents || positions == readingPositions.snapshot())
                 ) {
                     return@withLock codec.encode(
-                        profileBackupOf(clock(), initialSettings, library, pins, positions, sites, repos, allStatistics),
+                        profileBackupOf(clock(), initialSettings, library, pins, positions, sites, repos, allStatistics)
+                            .copy(galleryReadingModes = galleries),
                     )
                 }
             }
@@ -123,6 +128,7 @@ class ProfileBackupService(
                         pending.selectImportedProfile == selectImportedProfile) { "Finish the pending restore first" }
                     return@withLock finish(pending)
                 }
+                check(!profileRemovalPending()) { "Reopen Theoria to finish removing a profile, then restore again" }
                 val pending = PendingRestore(applyPreferences, backup, selectImportedProfile)
                 preflight(backup, applyPreferences)
                 preflightSites(backup)
@@ -144,7 +150,9 @@ class ProfileBackupService(
     }
 
     private suspend fun preflight(imported: ProfileBackup, applyPreferences: Boolean) {
-        settings.observeSettings().first().mergeRestoredSettings(imported.settings, applyPreferences)
+        settings.observeSettings().first().mergeRestoredSettings(imported.settings, applyPreferences).requireSettingsCapacity().also {
+            require(it.followedCreators.size <= MAX_FOLLOWED_CREATORS) { "Restore would exceed the followed-creator limit" }
+        }
         require(savedSearches.merged(imported.savedSearches).size <= MAX_SAVED_SEARCHES) {
             "Restore would exceed the $MAX_SAVED_SEARCHES pinned-search limit. Remove some pins first."
         }
@@ -161,11 +169,11 @@ class ProfileBackupService(
     private suspend fun finish(pending: PendingRestore): ProfileRestoreResult = withContext(NonCancellable) {
         runCatchingExceptionsPreservingCancellation {
             val imported = pending.backup
-            preflight(imported, pending.applyPreferences)
             val existingProfileIds = settings.observeSettings().first().recommendationProfiles.mapTo(mutableSetOf()) { it.profileId }
             val collectionsAdded = store.merge(imported.library)
-            savedSearches.merge(imported.savedSearches)
+            savedSearches.merge(pinsThatFit(imported.savedSearches))
             readingPositions.merge(imported.readingPositions)
+            galleryReadingModes.merge(imported.galleryReadingModes)
             val sites = siteProfiles.mergeRestored(imported.customSources)
             when {
                 imported.profileStatistics != null -> statistics?.mergeRestored(imported.profileStatistics)
@@ -176,11 +184,11 @@ class ProfileBackupService(
             }
             val repos = extensionRepos?.takeIf { imported.extensionRepos.isNotEmpty() }?.restoreFromBackup(imported.extensionRepos)
             settings.updateSettings {
-                val merged = it.mergeRestoredSettings(imported.settings, pending.applyPreferences)
+                val merged = it.mergeRestoredSettings(imported.settings, pending.applyPreferences).withinSettingsCapacity()
                 if (pending.selectImportedProfile) merged.copy(activeProfileId = imported.settings.activeProfileId) else merged
             }
             val persistedIds = settings.observeSettings().first().recommendationProfiles.mapTo(mutableSetOf()) { it.profileId }
-            check(imported.settings.recommendationProfiles.all { it.profileId in persistedIds }) {
+            check(imported.settings.recommendationProfiles.all { it.profileId in persistedIds } || persistedIds.size >= MAX_PERSISTED_RECOMMENDATION_PROFILES) {
                 "Restored profiles were not retained"
             }
             imported.settings.recommendationProfiles.forEach { writeGuard?.reinstate(it.profileId) }
@@ -196,6 +204,9 @@ class ProfileBackupService(
             throw ProfileRestorePendingException(failure)
         }
     }
+
+    private suspend fun pinsThatFit(imported: List<SavedSearchEntry>): List<SavedSearchEntry> =
+        (imported.size downTo 0).firstNotNullOf { kept -> imported.take(kept).takeIf { savedSearches.merged(it).size <= MAX_SAVED_SEARCHES } }
 
     private suspend fun writeJournal(pending: PendingRestore) {
         val record = buildJsonObject {
@@ -240,7 +251,6 @@ internal fun profileBackupOf(
 private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPreferences: Boolean): AppSettings {
     val existingProfileIds = recommendationProfiles.mapTo(mutableSetOf()) { it.profileId }
     val follows = (followedCreators + imported.followedCreators).distinctBy { it.creator.followKey() }
-    require(follows.size <= MAX_FOLLOWED_CREATORS) { "Restore would exceed the followed-creator limit" }
     val preferences = if (applyPreferences) imported else this
     return copy(
         oldSearchBar = preferences.oldSearchBar,
@@ -260,7 +270,7 @@ private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPrefer
         hiddenCreatorsByProfile = hiddenCreatorsByProfile.unionByProfile(imported.hiddenCreatorsByProfile, CreatorProfile::identityKey),
         followedCreators = follows,
         creatorAliases = normalizeCreatorAliases(creatorAliases + imported.creatorAliases),
-    ).requireSettingsCapacity()
+    )
 }
 
 private fun <T> Map<String, List<T>>.unionByProfile(imported: Map<String, List<T>>, key: (T) -> Any? = { it }): Map<String, List<T>> =
