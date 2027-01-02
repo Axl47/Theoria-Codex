@@ -30,12 +30,9 @@ class SmartCodexLibraryUiTest {
     @Test fun `a Smart tile is marked and its sheet offers no Share, Download, offline or Clean (ADR 0257)`() {
         compose.setContent { MaterialTheme {
             CodexListScreen(
-                codices = listOf(Codex(smartId, "Foxes", 1)), itemCounts = mapOf(smartId to 4), codexCoverCandidates = emptyMap(),
-                observeActionOptions = { flowOf(CodexActionOptions()) }, onOpenCodex = {}, onImportCodex = {},
-                onDownloadCodex = {}, onShareCodex = {}, onFilterByTag = {}, onCommitReorder = {},
-                onCreateCodex = {}, onRenameCodex = { _, _ -> }, onSetAutomaticTag = { _, _, _ -> }, onDeleteCodex = {},
-                likesCodexId = ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), onCleanCodex = { _, _ -> },
-                onMakeAvailableOffline = {},
+                testCodexLibrary(listOf(Codex(smartId, "Foxes", 1)), mapOf(smartId to 4)),
+                testCodexActions(makeAvailableOffline = {}),
+                onOpenCodex = {}, onImportCodex = {}, onCommitReorder = {}, onCreateCodex = {},
             )
         } }
         compose.onNodeWithContentDescription("Smart Codex").assertExists()

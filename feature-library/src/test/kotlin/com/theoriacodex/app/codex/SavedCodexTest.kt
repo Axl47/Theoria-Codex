@@ -23,10 +23,10 @@ class SavedCodexTest {
         val codices = listOf(Codex("ordinary", "Landscapes", 0), Codex(likesId, "Likes", 0))
         compose.setContent {
             MaterialTheme {
-                CodexListScreen(codices, mapOf("ordinary" to 2, likesId to 4), emptyMap(),
-                    { kotlinx.coroutines.flow.flowOf(CodexActionOptions()) },
-                    {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, { _, _, _ -> }, {},
-                    likesId, { _, _ -> })
+                CodexListScreen(
+                    testCodexLibrary(codices, mapOf("ordinary" to 2, likesId to 4), likesId), testCodexActions(),
+                    onOpenCodex = {}, onImportCodex = {}, onCommitReorder = {}, onCreateCodex = {},
+                )
             }
         }
         compose.onNodeWithText("Landscapes").assertIsDisplayed()

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.codex.CodexActions
 import com.theoriacodex.app.codex.CodexListScreen
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.tearDownJourney
@@ -132,22 +133,15 @@ class CodexLibraryScrollReturnTest {
                         if (it.screen == AppScreen.Home) {
                             CodexDestinationStateBoundary(data, graph.sources) { state ->
                                 CodexListScreen(
-                                    codices = state.visibleCodices,
-                                    itemCounts = state.itemCounts,
-                                    codexCoverCandidates = state.coverCandidates,
-                                    observeActionOptions = state.observeActionOptions,
-                                    likesCodexId = "system_likes_codex",
+                                    library = state.library,
+                                    codexActions = CodexActions(
+                                        download = {}, share = {}, filterByTag = {}, rename = { _, _ -> },
+                                        setAutomaticTag = { _, _, _ -> }, delete = {}, clean = { _, _ -> },
+                                    ),
                                     onOpenCodex = { navigation.push(AppScreen.CodexDetail("codex")) },
                                     onImportCodex = {},
-                                    onDownloadCodex = {},
-                                    onShareCodex = {},
-                                    onFilterByTag = {},
                                     onCommitReorder = {},
                                     onCreateCodex = {},
-                                    onRenameCodex = { _, _ -> },
-                                    onSetAutomaticTag = { _, _, _ -> },
-                                    onDeleteCodex = {},
-                                    onCleanCodex = { _, _ -> },
                                 )
                             }
                         } else {

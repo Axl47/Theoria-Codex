@@ -25,7 +25,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.LocalCodexSaveRelevanceLoader
 import com.theoriacodex.app.codex.CodexCollectionSource
-import com.theoriacodex.app.codex.CodexActionOptions
+import com.theoriacodex.app.codex.CodexActionLibrary
 import com.theoriacodex.app.codex.CodexUsage
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.latestSaveTimes
@@ -37,6 +37,7 @@ import com.theoriacodex.app.codex.rememberCodexPostUsage
 import com.theoriacodex.app.media.MediaDurationStates
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.CodexMembers
 import com.theoriacodex.app.codex.codexBelongsToProfile
@@ -94,12 +95,8 @@ internal data class RecentsDestinationState(
 )
 
 internal data class CodexDestinationState(
-    val visibleCodices: List<Codex>,
+    val library: CodexActionLibrary,
     val activeProfile: RecommendationProfile,
-    val itemCounts: Map<String, Int>,
-    val coverCandidates: Map<String, List<CodexCoverCandidate>>,
-    val observeActionOptions: (String) -> Flow<CodexActionOptions>,
-    val observeCleaningMatches: (String, List<String>) -> Flow<Map<String, Set<PostId>>>,
     val librarySort: com.theoriacodex.data.repository.CodexLibrarySort,
     val libraryUsage: Map<String, CodexUsage>?,
 )
@@ -207,13 +204,40 @@ internal fun browsingMetadataOwner(data: DataDependencies): BrowsingMetadataView
 internal fun activityViewModelStoreOwner(): ViewModelStoreOwner =
     LocalContext.current.findActivity() as? ViewModelStoreOwner ?: checkNotNull(LocalViewModelStoreOwner.current)
 
+internal typealias CodexCleaningCopies = (String, List<String>) -> Flow<Map<String, Set<PostId>>>
+
+private val NO_CLEANING_COPIES: CodexCleaningCopies = { _, _ -> flowOf(emptyMap()) }
+
 @Composable
 internal fun CodexDestinationStateBoundary(
     data: DataDependencies,
     sources: SourceDependencies,
     savedSortFor: (String) -> CodexSortMode = { CodexSortMode.NEWEST_SAVED },
     members: CodexMembers? = null,
+    observeCleaningCopies: CodexCleaningCopies = NO_CLEANING_COPIES,
     content: @Composable (CodexDestinationState) -> Unit,
+) = CodexActionLibraryBoundary(data, sources, members, observeCleaningCopies) { settings, library ->
+    val profile = settings.activeRecommendationProfile()
+    CodexContentWarmUp(data, library.itemCounts.filterKeys(ProfileLibraryIds::holdsItems), savedSortFor)
+    val libraryUsage = if (settings.codexLibrarySort.usesUsage) {
+        key(profile.profileId) {
+            rememberRetained("library-usage:${profile.profileId}") {
+                data.statisticsRepository.observeCodexLibraryUsage(profile.profileId)
+            }.value
+        }
+    } else {
+        null
+    }
+    content(CodexDestinationState(library, profile, settings.codexLibrarySort, libraryUsage))
+}
+
+@Composable
+internal fun CodexActionLibraryBoundary(
+    data: DataDependencies,
+    sources: SourceDependencies,
+    members: CodexMembers?,
+    observeCleaningCopies: CodexCleaningCopies,
+    content: @Composable (AppSettings, CodexActionLibrary) -> Unit,
 ) {
     val settingsState = rememberRetained("settings") { data.settingsRepository.observeSettings() }
     val settings = settingsState.value ?: return
@@ -244,27 +268,17 @@ internal fun CodexDestinationStateBoundary(
         val observeActions = remember(source, availableSources) {
             { id: String -> source.observeActionOptions(id, availableSources) }
         }
-        CodexContentWarmUp(data, itemCounts.filterKeys(ProfileLibraryIds::holdsItems), savedSortFor)
-        val libraryUsage = if (settings.codexLibrarySort.usesUsage) {
-            key(profile.profileId) {
-                rememberRetained("library-usage:${profile.profileId}") {
-                    data.statisticsRepository.observeCodexLibraryUsage(profile.profileId)
-                }.value
-            }
-        } else {
-            null
-        }
         content(
-            CodexDestinationState(
-                visibleCodices = visible,
-                activeProfile = profile,
+            settings,
+            CodexActionLibrary(
+                codices = visible,
                 itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedUnitCount()) +
                     (com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID to savedSearches.size),
                 coverCandidates = collection.coverCandidates,
-                observeActionOptions = observeActions,
+                likesCodexId = ProfileLibraryIds.likes(profile.profileId),
+                observeOptions = observeActions,
                 observeCleaningMatches = source::observeCleaningMatches,
-                librarySort = settings.codexLibrarySort,
-                libraryUsage = libraryUsage,
+                observeCleaningCopies = observeCleaningCopies,
             ),
         )
     }

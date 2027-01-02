@@ -33,8 +33,8 @@ import com.theoriacodex.domain.model.Codex
 
 @Composable
 internal fun CodexGrid(
-    presentation: CodexListPresentation,
-    state: CodexListUiState,
+    presentation: CodexListUiState,
+    state: CodexActionsState,
     actions: CodexListActions,
 ) {
     val deleting by rememberUpdatedState(presentation.pendingDeletes)
@@ -43,7 +43,7 @@ internal fun CodexGrid(
     LaunchedEffect(reorder, presentation.reorderFailures) { presentation.reorderFailures.collect(reorder::commitFailed) }
     if (presentation.awaitingSortInputs) return
     val sorted = sortCodicesForLibrary(
-        presentation.libraryCodices, presentation.librarySort, presentation.itemCounts, presentation.likesCodexId,
+        presentation.libraryCodices, presentation.librarySort, presentation.library.itemCounts, presentation.library.likesCodexId,
         presentation.libraryUsage.orEmpty(),
     )
     val presented = sorted.map(Codex::codexId)
@@ -85,8 +85,8 @@ private fun CodexVacatedTile(deletion: PendingRemoval, modifier: Modifier, onAct
 @Composable
 private fun CodexLibraryTile(
     codex: Codex,
-    presentation: CodexListPresentation,
-    state: CodexListUiState,
+    presentation: CodexListUiState,
+    state: CodexActionsState,
     actions: CodexListActions,
     modifier: Modifier,
     manual: Boolean,
@@ -94,8 +94,8 @@ private fun CodexLibraryTile(
     CodexCoverTile(
         codexId = codex.codexId,
         name = codex.name,
-        itemCount = presentation.itemCounts[codex.codexId] ?: 0.takeIf { ProfileLibraryIds.holdsItems(codex.codexId) },
-        covers = presentation.coverCandidates[codex.codexId].orEmpty(),
+        itemCount = presentation.library.itemCounts[codex.codexId] ?: 0.takeIf { ProfileLibraryIds.holdsItems(codex.codexId) },
+        covers = presentation.library.coverCandidates[codex.codexId].orEmpty(),
         onOpen = { actions.openCodex(codex.codexId) },
         onOpenActions = { state.actionTarget = codex },
         modifier = modifier.fillMaxWidth().height(CODEX_TILE_HEIGHT),
