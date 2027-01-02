@@ -41,7 +41,7 @@ uiAutomator = "2.4.1"
 kover = "0.9.11"
 detekt = "2.0.0-alpha.6"
 # On-device picture tagger runtime; CPU only (the phone's GPU gives wrong WD-ViT outputs at fp16).
-litert = "2.4.0"
+litert = "2.5.0"
 
 [libraries]
 litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
