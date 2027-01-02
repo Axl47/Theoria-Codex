@@ -26,6 +26,9 @@ class CodexSaver(
             if (newCollectionName != null) codices.ensureCodex(codexId, newCollectionName)
             transfer.save(codexId, posts, cacheFullImage)
         }.getOrElse { CodexSaveResult.Failure("Could not save posts. Please try again.") }
+        if (result !is CodexSaveResult.Success && newCollectionName != null) {
+            runCatchingPreservingCancellation { codices.deleteCodexIfEmpty(codexId) }
+        }
         if (result is CodexSaveResult.Success && fromForYou) {
             runCatchingPreservingCancellation { statistics.recordForYouSave(profileId) }
         }

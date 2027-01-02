@@ -178,7 +178,7 @@ class SavedSearchesCodexViewModelTest {
             val tag = query.includeTags.single()
             when (tag) {
                 "old" -> withContext(NonCancellable) { delay(1_000) }
-                "slow" -> delay(30_000)
+                "slow" -> delay(60_000)
                 else -> delay(1)
             }
             Page(listOf(testPost(SourceKey.PIXIV, tag)), null)
@@ -203,6 +203,16 @@ class SavedSearchesCodexViewModelTest {
             assertFalse(owner.state.value.loading)
             assertTrue(owner.state.value.posts.isEmpty())
             assertEquals(before, calls)
+        }
+    }
+
+    @Test fun `a saved search whose source takes twenty seconds still shows its posts`() = runTest {
+        val source = adapter(SourceKey.PIXIV) { _, _ -> delay(20_000); Page(listOf(testPost(SourceKey.PIXIV, "late")), null) }
+        withOwner(listOf(source)) { owner ->
+            owner.synchronize(listOf(entry("slow", "slow")), AppSettings(), setOf(SourceKey.PIXIV))
+            advanceUntilIdle()
+            assertEquals(listOf("late"), owner.state.value.posts.map { it.id.sourcePostId })
+            assertTrue(owner.state.value.errors.isEmpty())
         }
     }
 
